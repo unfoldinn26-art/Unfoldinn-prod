@@ -14,7 +14,7 @@ export default function TestimonialsPage() {
   const [editingId, setEditingId] = useState(null);
 
   const [formData, setFormData] = useState({
-    name: '', role: '', quote: '', order: 0, isApproved: true, isFeatured: false
+    name: '', role: '', quote: '', photoUrl: '', postUrl: '', order: 0, isApproved: true, isFeatured: false
   });
 
   useEffect(() => { fetchData(); }, []);
@@ -31,12 +31,16 @@ export default function TestimonialsPage() {
     if (item) {
       setEditingId(item._id);
       setFormData({
-        name: item.name, role: item.role, quote: item.quote,
+        name: item.name, role: item.role || '', quote: item.quote,
+        photoUrl: item.photoUrl || '', postUrl: item.postUrl || '',
         order: item.order || 0, isApproved: item.isApproved, isFeatured: item.isFeatured
       });
     } else {
       setEditingId(null);
-      setFormData({ name: '', role: '', quote: '', order: 0, isApproved: true, isFeatured: false });
+      setFormData({
+        name: '', role: '', quote: '', photoUrl: '', postUrl: '',
+        order: 0, isApproved: true, isFeatured: false
+      });
     }
     setIsModalOpen(true);
   };
@@ -160,6 +164,26 @@ export default function TestimonialsPage() {
               rows="4" 
               className="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#D97724]/20 focus:border-[#D97724] transition-all leading-relaxed" 
               placeholder="Write the mentee reflection or quote..."
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Photo URL</label>
+            <input 
+              type="text" 
+              value={formData.photoUrl} 
+              onChange={e => setFormData({...formData, photoUrl: e.target.value})} 
+              className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#D97724]/20 focus:border-[#D97724] transition-all" 
+              placeholder="https://... or /images/students/jia-soni.webp"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Link to Post (Optional)</label>
+            <input 
+              type="url" 
+              value={formData.postUrl} 
+              onChange={e => setFormData({...formData, postUrl: e.target.value})} 
+              className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#D97724]/20 focus:border-[#D97724] transition-all" 
+              placeholder="https://www.linkedin.com/posts/..."
             />
           </div>
           <div className="flex gap-6 p-3 bg-slate-50/70 border border-slate-100 rounded-xl text-sm text-slate-700">

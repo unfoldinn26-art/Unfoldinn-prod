@@ -81,3 +81,6 @@ mongodb_backup_*/
 
 # Local Encrypted PG Dump Vault
 backups_encrypted/
+
+# Android Studio local APK project
+apk_unfoldinn/

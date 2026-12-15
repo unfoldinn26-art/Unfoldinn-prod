@@ -34,10 +34,17 @@ router.get('/', optionalAdmin, async (req, res, next) => {
   }
 });
 
+const sanitizeSafeUrl = (val) => {
+  if (!val) return '';
+  const s = String(val).trim().slice(0, 500);
+  if (/^(https?:\/\/|\/)/i.test(s)) return s;
+  return '';
+};
+
 // POST /api/testimonials - Submit testimonial (Public or Admin)
 router.post('/', publicFormLimiter, honeypotMiddleware(), optionalAdmin, async (req, res, next) => {
   try {
-    const { name, role, quote, isApproved, isFeatured, order } = req.body;
+    const { name, role, quote, photoUrl, postUrl, isApproved, isFeatured, order } = req.body;
     if (!name || !quote) {
       return res.status(400).json({ success: false, error: 'Name and quote are required.' });
     }
@@ -46,6 +53,8 @@ router.post('/', publicFormLimiter, honeypotMiddleware(), optionalAdmin, async (
       name: String(name).trim().slice(0, 120),
       role: role ? String(role).trim().slice(0, 120) : '',
       quote: String(quote).trim().slice(0, 1000),
+      photoUrl: req.admin ? sanitizeSafeUrl(photoUrl) : '',
+      postUrl: req.admin ? sanitizeSafeUrl(postUrl) : '',
       // Only an authenticated Admin can immediately approve/feature on creation
       isApproved: req.admin ? Boolean(isApproved) : false,
       isFeatured: req.admin ? Boolean(isFeatured) : false,
@@ -62,14 +71,16 @@ router.post('/', publicFormLimiter, honeypotMiddleware(), optionalAdmin, async (
 // PATCH /api/testimonials/:id - Update testimonial (Admin Only)
 router.patch('/:id', protectAdmin, async (req, res, next) => {
   try {
-    const { isApproved, isFeatured, order, name, role, quote } = req.body;
+    const { isApproved, isFeatured, order, name, role, quote, photoUrl, postUrl } = req.body;
     const updateData = {};
     if (isApproved !== undefined) updateData.isApproved = isApproved;
     if (isFeatured !== undefined) updateData.isFeatured = isFeatured;
     if (order !== undefined) updateData.order = order;
     if (name) updateData.name = name;
-    if (role) updateData.role = role;
+    if (role !== undefined) updateData.role = role;
     if (quote) updateData.quote = quote;
+    if (photoUrl !== undefined) updateData.photoUrl = sanitizeSafeUrl(photoUrl);
+    if (postUrl !== undefined) updateData.postUrl = sanitizeSafeUrl(postUrl);
 
     const testimonial = await Testimonial.findByIdAndUpdate(
       req.params.id,

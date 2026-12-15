@@ -1,38 +1,95 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { ChevronDown, ChevronRight, Users, Sparkles, Compass } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { ArrowUpRight, CheckCircle2, ChevronDown, Compass, Sparkles, Star, Users, ChevronRight } from 'lucide-react';
 import LogoIntroOverlay from './LogoIntroOverlay';
 
-const CLARITY_PROMPTS = [
+// Authoritative Figma Smart Animate transitions extracted from get_interaction_context (1:3444)
+const FIGMA_EASE_OUT_500 = { duration: 0.5, ease: [0.16, 1, 0.3, 1] };
+const FIGMA_EASE_OUT_300 = { duration: 0.3, ease: [0.16, 1, 0.3, 1] };
+const FIGMA_GENTLE_640 = { duration: 0.6388, ease: [0.22, 1, 0.36, 1] };
+const FIGMA_GENTLE_1280 = { duration: 1.2776, ease: [0.22, 1, 0.36, 1] };
+const FIGMA_SLOW_1250 = { duration: 1.2501, ease: [0.25, 0.9, 0.3, 1] };
+const FIGMA_GENTLE_2555 = { duration: 2.5552, delay: 0.3, ease: [0.22, 1, 0.36, 1] };
+
+const KEY_FEATURES = [
   {
+    title: 'Personal Guidance',
+    desc: 'A space to talk through your questions, understand your situation, and explore what matters to you.',
+    iconOuter: '/figma-home/43f36420dbb87815.svg',
+    iconOuterW: 28,
+    iconOuterH: 29,
+    iconInner: '/figma-home/31afd609cfacdbb8.svg',
+    iconInnerW: 24,
+    iconInnerH: 25,
+  },
+  {
+    title: 'Wider Perspectives',
+    desc: 'Look beyond familiar choices, discover new possibilities, and consider different ways forward.',
+    iconOuter: '/figma-home/cab2fa8592db090a.svg',
+    iconOuterW: 33,
+    iconOuterH: 32,
+    iconInner: '/figma-home/bfeb401bc1dd91d6.svg',
+    iconInnerW: 29,
+    iconInnerH: 28,
+  },
+  {
+    title: 'Meaningful Action',
+    desc: 'Turn reflection into considered decisions and practical next steps that feel right for you.',
+    iconOuter: '/figma-home/44033ad6189b8724.svg',
+    iconOuterW: 27,
+    iconOuterH: 27,
+    iconInner: '/figma-home/35f9260eecc31613.svg',
+    iconInnerW: 23,
+    iconInnerH: 23,
+  },
+];
+
+// Exact 2-column staggered Clarity Prompts from Figma Html -> Body (1:3446)
+const CLARITY_COL_LEFT = [
+  {
+    id: 'left-1',
     title: 'Setbacks & changing direction',
     subtitle: 'The plan changed. What now?',
     topic: 'setbacks',
   },
   {
-    title: 'Exposure & opportunities',
-    subtitle: "I don't know what is possible yet.",
-    topic: 'exposure',
-  },
-  {
+    id: 'left-2',
     title: 'Family expectations',
-    subtitle: "We care, but we don't always agree.",
+    subtitle: 'We care, but we don’t always agree.',
     topic: 'family',
   },
   {
-    title: 'Confidence & self-understanding',
-    subtitle: 'I doubt myself more than I would like.',
-    topic: 'confidence',
-  },
-  {
+    id: 'left-3',
     title: 'Something hard to explain',
     subtitle: 'I know something feels stuck.',
     topic: 'stuck',
   },
   {
+    id: 'left-4',
+    title: 'Confidence & self-understanding',
+    subtitle: 'I doubt myself more than I would like.',
+    topic: 'confidence',
+  },
+];
+
+const CLARITY_COL_RIGHT = [
+  {
+    id: 'right-1',
+    title: 'Exposure & opportunities',
+    subtitle: 'I don’t know what is possible yet.',
+    topic: 'exposure',
+  },
+  {
+    id: 'right-2',
+    title: 'Decisions & next steps',
+    subtitle: 'Comparing paths and choosing my own.',
+    topic: 'decisions',
+  },
+  {
+    id: 'right-3',
     title: 'College to work',
     subtitle: 'What comes after education?',
     topic: 'transition',
@@ -43,7 +100,7 @@ const PROCESS_STEPS = [
   {
     step: '01',
     title: 'Talk',
-    desc: "Begin with what's on your mind.",
+    desc: 'Begin with what’s on your mind.',
   },
   {
     step: '02',
@@ -100,55 +157,50 @@ const OUTCOMES = [
   },
 ];
 
-const STUDENT_CARDS = [
+// Exact student carousel cards from Figma Frame 1015 / Component 1 (1:3056 / 1:3670)
+const STUDENT_MARQUEE_CARDS = [
   {
     name: 'Jia Soni',
-    meta: 'BBA 2022-2025 Batch',
+    meta: 'BBA 2022–2025 Batch',
     img: '/images/students/jia-soni.webp',
-    quote:
-      'You built our character and prepared us for reality--not just exams.',
+    quote: 'You built our character and prepared us for reality—not just exams.',
   },
   {
     name: 'Jaya Sodhani',
-    meta: 'B.Des 2021-2025 Batch',
+    meta: 'B.Des 2021–2025 Batch',
     img: '/images/students/jaya-sodhani.webp',
-    quote:
-      'Conversations that helped me trust my own perspective when everything felt loud.',
+    quote: 'Conversations that helped me trust my own perspective when everything felt loud.',
   },
   {
     name: 'Aaditya Kakkar',
     meta: 'UX Designer at GoDaddy Inc',
     img: '/images/students/aaditya-kakkar.webp',
-    quote:
-      'Learned how to think independently about craft, career, and life decisions.',
+    quote: 'Learned how to think independently about craft, career, and life decisions.',
   },
   {
     name: 'Bismanpreet Singh',
-    meta: 'B.Tech Batch 2019-2023',
+    meta: 'BBA 2020–2023 Batch',
     img: '/images/students/bismanpreet-singh.webp',
-    quote:
-      'You saw potential in me before I did and gave me the confidence to lead.',
+    quote: 'You saw potential in me before I did and gave me the confidence to lead.',
   },
   {
     name: 'Rashi Gothwal',
-    meta: 'BBA 2020-2023 Batch',
+    meta: 'Founder at SONICORE',
     img: '/images/students/rashi-gothwal.webp',
-    quote:
-      'A calm space to ask real questions without being handed generic templates.',
+    quote: 'A calm space to ask real questions without being handed generic templates.',
   },
   {
     name: 'Vaibhav Khandelwal',
-    meta: 'Founder at SONICORE',
+    meta: 'IIIT Hyderabad',
     img: '/images/students/vaibhav-khandelwal.webp',
-    quote:
-      'Guidance that respects your curiosity and helps you own the next step.',
+    quote: 'Guidance that respects your curiosity and helps you own the next step.',
   },
 ];
 
 const FAQS = [
   {
     q: 'How do I know if Unfoldinn mentoring is right for me?',
-    a: 'If you are between 16 and 25 and navigating choices around studies, career direction, transitions, or self-doubt--and want a calm, honest conversation rather than generic advice--Unfoldinn is built for you.',
+    a: 'If you are between 16 and 25 and navigating choices around studies, career direction, transitions, or self-doubt—and want a calm, honest conversation rather than generic advice—Unfoldinn is built for you.',
   },
   {
     q: 'What can I expect during my first mentoring session?',
@@ -156,7 +208,7 @@ const FAQS = [
   },
   {
     q: 'Are my mentoring sessions completely confidential?',
-    a: 'Yes. Conversations are private and protected by clear professional boundaries, with explicit consent standards under DPDP 2023/2025.',
+    a: 'Yes. Conversations are private and protected by clear professional boundaries, with explicit safeguarding and consent standards.',
   },
   {
     q: 'How long does it take to see clarity from a conversation?',
@@ -168,470 +220,896 @@ const FAQS = [
   },
 ];
 
+function BrushUnderline({ className = '' }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`pointer-events-none absolute -bottom-1.5 left-0 h-[12px] w-full -rotate-2 rounded-[24px] bg-[#f6b47d] opacity-65 ${className}`}
+    />
+  );
+}
+
+/**
+ * Reusable Figma Primary CTA Link (node 1:3 -> ON_HOVER CHANGE_TO 1:10, SMART_ANIMATE 0.5s EASE_OUT)
+ */
+function FigmaPrimaryLink({ href, label, widthClass = 'min-w-[235px]', reducedMotion = false }) {
+  return (
+    <motion.div
+      whileHover={reducedMotion ? undefined : { scale: 1.025, y: -1.5 }}
+      whileTap={reducedMotion ? undefined : { scale: 0.985 }}
+      transition={FIGMA_EASE_OUT_500}
+      className="inline-block"
+    >
+      <Link
+        href={href}
+        className={`group inline-flex h-[48px] ${widthClass} items-center justify-center gap-3 rounded-[100px] bg-[#29253a] px-7 font-wix-text text-[14px] font-semibold leading-[21px] text-white shadow-[0_4px_14px_rgba(41,37,58,0.14)] transition-colors duration-500 hover:bg-[#38324f] dark:bg-[#f6b47d] dark:text-[#29253a] dark:hover:bg-[#ffd0a6]`}
+      >
+        <span>{label}</span>
+        <span className="inline-flex h-[20px] w-[20px] items-center justify-center transition-transform duration-500 ease-out group-hover:translate-x-1">
+          <img
+            src="/figma-home/eeea6ffe2aff6cf4.svg"
+            alt=""
+            width={20}
+            height={20}
+            aria-hidden="true"
+            className="dark:invert"
+          />
+        </span>
+      </Link>
+    </motion.div>
+  );
+}
+
+function ClarityPromptButton({ item, active, onActivate, reducedMotion }) {
+  return (
+    <motion.div
+      whileHover={reducedMotion ? undefined : { y: -3, scale: 1.01 }}
+      transition={FIGMA_GENTLE_1280}
+      className="w-full sm:w-[326px]"
+    >
+      <Link
+        href={`/book?topic=${item.topic}`}
+        onMouseEnter={onActivate}
+        className={`group relative flex h-[93px] w-full items-center justify-between rounded-[15px] border px-[29px] transition-all duration-500 ${
+          active
+            ? 'border-[#765c9c] bg-[#faf8ff] shadow-[0_12px_28px_-6px_rgba(41,37,58,0.1)] dark:border-[#f6b47d] dark:bg-[#241f35]'
+            : 'border-[#e5dfef] bg-white hover:border-[#765c9c]/70 hover:bg-[#faf8ff]/70 dark:border-[#342d49] dark:bg-[#1d192b]'
+        }`}
+      >
+        <div className="pr-3">
+          <div className="font-wix-display text-[15px] font-semibold leading-[19px] text-[#29253a] dark:text-white">
+            {item.title}
+          </div>
+          <div className="mt-1.5 font-wix-text text-[11px] leading-[14.85px] text-[#686579] dark:text-[#c9c3d5]">
+            {item.subtitle}
+          </div>
+        </div>
+        <span className="inline-flex h-[24px] w-[24px] shrink-0 rotate-180 -scale-y-100 items-center justify-center transition-transform duration-500 group-hover:translate-x-1">
+          <img
+            src="/figma-home/b351e24df73fb21d.svg"
+            alt=""
+            width={24}
+            height={24}
+            aria-hidden="true"
+            className="dark:invert"
+          />
+        </span>
+      </Link>
+    </motion.div>
+  );
+}
+
 export default function FigmaHomepage() {
-  const [selectedClarity, setSelectedClarity] = useState(0);
+  const prefersReducedMotion = useReducedMotion();
+  const rm = Boolean(prefersReducedMotion);
+
+  const [heroCollageHovered, setHeroCollageHovered] = useState(false);
+  const [bentoExpanded, setBentoExpanded] = useState(false);
+  const [selectedClarity, setSelectedClarity] = useState('left-1');
+  const [clarityCollageHovered, setClarityCollageHovered] = useState(false);
+  const [pillsSettled, setPillsSettled] = useState(false);
+  const [activeProcessStep, setActiveProcessStep] = useState(0);
+  const [processHovered, setProcessHovered] = useState(false);
+  const [marqueePaused, setMarqueePaused] = useState(false);
+  const [testimonials, setTestimonials] = useState(STUDENT_MARQUEE_CARDS);
   const [openFaq, setOpenFaq] = useState(0);
 
+  // Load admin-managed testimonials (photo, quote, post link) with curated fallback
+  useEffect(() => {
+    const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+    let cancelled = false;
+    fetch(`${apiBase}/testimonials`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (cancelled || !json?.data?.length) return;
+        const mapped = json.data
+          .filter((t) => t.name && t.quote)
+          .map((t, idx) => ({
+            name: t.name,
+            meta: t.role || 'Unfoldinn Mentee',
+            img:
+              t.photoUrl ||
+              STUDENT_MARQUEE_CARDS[idx % STUDENT_MARQUEE_CARDS.length].img,
+            quote: t.quote,
+            postUrl: t.postUrl || '',
+          }));
+        if (mapped.length > 0) setTestimonials(mapped);
+      })
+      .catch(() => {
+        // Keep curated marquee cards when API is unavailable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Figma AFTER_DELAY 0.3s -> CHANGE_TO 1:363 (2.555s GENTLE) for Perspective thought pills
+  useEffect(() => {
+    if (rm) {
+      setPillsSettled(true);
+      setBentoExpanded(true);
+      return;
+    }
+    const timer = setTimeout(() => setPillsSettled(true), 300);
+    return () => clearTimeout(timer);
+  }, [rm]);
+
+  // Subtle step progression on Process timeline when not actively hovered
+  useEffect(() => {
+    if (rm || processHovered) return;
+    const interval = setInterval(() => {
+      setActiveProcessStep((prev) => (prev + 1) % PROCESS_STEPS.length);
+    }, 3200);
+    return () => clearInterval(interval);
+  }, [rm, processHovered]);
+
   return (
-    <MotionConfig reducedMotion="never">
+    <>
       <LogoIntroOverlay />
-      <div className="w-full overflow-x-clip bg-white text-[#29253a]">
-        {/* 1. HERO SECTION */}
-        <section className="px-3 pt-24 pb-10 sm:px-6 md:px-10 md:pt-28">
+      <div className="w-full overflow-x-clip bg-white text-[#29253a] dark:bg-[#14111e] dark:text-[#faf8ff]">
+        {/* =====================================================================
+            1. HERO SECTION (Figma 1:3445 / 1:19 — 1240x628 rounded-[36px])
+           ===================================================================== */}
+        <section className="px-3 pt-24 pb-8 sm:px-6 md:px-10 md:pt-[100px]">
           <div
-            className="relative mx-auto max-w-[1240px] overflow-hidden rounded-[28px] px-6 py-12 sm:px-10 md:px-14 md:py-16"
+            data-node-id="1:19"
+            className="relative mx-auto max-w-[1240px] overflow-hidden rounded-[36px] px-6 py-12 sm:px-10 lg:min-h-[628px] lg:px-[60px] lg:py-[52px]"
             style={{
               backgroundImage:
-                'linear-gradient(153deg, rgb(238, 230, 255) 0%, rgb(245, 233, 242) 62%, rgb(248, 209, 173) 100%)',
+                'radial-gradient(420px 360px at 85% 12%, rgba(255, 231, 154, 0.85) 0%, rgba(255, 231, 154, 0) 72%), linear-gradient(153.14deg, rgb(238, 230, 255) 0%, rgb(245, 233, 242) 62%, rgb(248, 209, 173) 100%)',
             }}
           >
-            <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
-              {/* Left Copy */}
+            {/* Figma ambient decorative orbs & subtle dot-grid texture */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -left-[35px] bottom-[55px] h-[110px] w-[110px] rounded-full bg-[#f6b47d]/45 blur-[1px]"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-[8px] left-[48%] h-[60px] w-[60px] rounded-full bg-white/60 blur-[1px]"
+            />
+            <img
+              src="/figma-home/28fe5c212fdfd82a.webp"
+              alt=""
+              width={150}
+              height={150}
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 left-0 h-[150px] w-[150px] object-cover opacity-20"
+            />
+            {/* Right-side Figma dashed orbital path vector (1:52) */}
+            <img
+              src="/figma-home/e98614d686c919e2.svg"
+              alt=""
+              width={543}
+              height={550}
+              aria-hidden="true"
+              className="pointer-events-none absolute top-[33px] right-[44px] hidden lg:block"
+            />
+
+            <div className="relative grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
+              {/* Left Copy Column (w=577px in Figma) */}
               <motion.div
-                initial={{ opacity: 0, y: 18 }}
+                initial={rm ? false : { opacity: 0, y: 18 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.55 }}
+                transition={FIGMA_EASE_OUT_500}
                 className="lg:col-span-6"
               >
-                <div className="inline-flex items-center gap-2 font-wix-text text-[12px] font-semibold uppercase tracking-[0.12em] text-[#686579]">
-                  <span className="h-2 w-2 rounded-full bg-[#e39a5d]" />
-                  <span>Personal mentoring &middot; Ages 16&ndash;25 &middot; Jaipur</span>
+                <div className="inline-flex items-center gap-[8px]">
+                  <span className="h-[7px] w-[7px] rounded-full bg-[#f6b47d]" />
+                  <span className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#29253a]">
+                    Personal mentoring &middot; Ages 16&ndash;25 &middot; Jaipur
+                  </span>
                 </div>
 
-                <h1 className="mt-5 font-wix-display text-[2.5rem] font-medium leading-[1.05] tracking-[-0.03em] text-[#29253a] sm:text-[3.5rem] lg:text-[4rem]">
-                  You don&rsquo;t have to figure it all out{' '}
-                  <span className="relative inline-block italic">
-                    alone.
-                    <span
-                      aria-hidden="true"
-                      className="absolute -bottom-1 left-0 h-3 w-full -rotate-1 rounded-full bg-[#f6b47d]/65"
-                    />
+                <h1 className="mt-[26px] max-w-[577px] font-wix-display text-[2.5rem] font-medium leading-[1.18] tracking-[-0.05em] text-[#29253a] sm:text-[3.35rem] lg:text-[60px] lg:leading-[77.22px] lg:tracking-[-3.12px]">
+                  You don&rsquo;t have to
+                  <br className="hidden sm:inline" /> figure it all out
+                  <br className="hidden sm:inline" />{' '}
+                  <span className="relative inline-block">
+                    <span className="relative z-10">alone.</span>
+                    <BrushUnderline />
                   </span>
                 </h1>
 
-                <p className="mt-6 max-w-[46ch] font-wix-text text-[16px] leading-[1.65] text-[#4c465d] sm:text-[17px]">
-                  Sometimes, the right conversation can help you understand what&rsquo;s on your mind,
-                  explore possibilities and find your next step.
+                <p className="mt-6 max-w-[552px] font-wix-text text-[17px] leading-[1.5] text-[#686579] sm:text-[18px]">
+                  Sometimes, the right conversation can help you understand what&rsquo;s on your
+                  mind, explore possibilities and find your next step.
                 </p>
 
-                <div className="mt-8 flex flex-wrap items-center gap-4">
-                  <Link
-                    href="/book"
-                    className="group inline-flex h-12 items-center justify-center gap-2.5 rounded-[100px] bg-[#29253a] px-7 font-wix-text text-[14px] font-semibold text-white transition-all hover:bg-[#3a3451] active:scale-[0.98]"
-                  >
-                    <span>Start a conversation</span>
-                    <img
-                      src="/icons/arrow-right-circle-white.svg"
-                      alt=""
-                      width={20}
-                      height={20}
-                      aria-hidden="true"
-                      className="h-5 w-5 transition-transform group-hover:translate-x-0.5"
-                    />
-                  </Link>
+                <div className="mt-9 flex flex-wrap items-center gap-[23px]">
+                  <FigmaPrimaryLink href="/book" label="Start a conversation" reducedMotion={rm} />
 
-                  <a
-                    href="#approach"
-                    className="group inline-flex h-12 items-center justify-center gap-2.5 rounded-[100px] border border-[#e5dfef] bg-white/85 px-7 font-wix-text text-[14px] font-semibold text-[#29253a] transition-all hover:bg-white"
+                  <motion.div
+                    whileHover={rm ? undefined : { scale: 1.02, y: -1 }}
+                    transition={FIGMA_EASE_OUT_500}
                   >
-                    <span>Explore Unfoldinn</span>
-                    <img
-                      src="/icons/arrow-right-circle-dark.svg"
-                      alt=""
-                      width={20}
-                      height={20}
-                      aria-hidden="true"
-                      className="h-5 w-5 transition-transform group-hover:translate-x-0.5"
-                    />
-                  </a>
+                    <a
+                      href="#approach"
+                      className="group inline-flex h-[48px] min-w-[235px] items-center justify-center gap-3 rounded-[100px] border border-[#e5dfef] bg-white/75 px-7 font-wix-text text-[14px] font-semibold leading-[21px] text-[#29253a] backdrop-blur-sm transition-colors hover:bg-white"
+                    >
+                      <span>Explore Unfoldinn</span>
+                      <span className="inline-flex h-[20px] w-[20px] items-center justify-center transition-transform duration-500 group-hover:translate-x-1">
+                        <img
+                          src="/figma-home/5827daae4045ce4f.svg"
+                          alt=""
+                          width={20}
+                          height={20}
+                          aria-hidden="true"
+                        />
+                      </span>
+                    </a>
+                  </motion.div>
                 </div>
 
-                <div className="mt-8 flex items-center gap-3 text-[13px] text-[#5e5870]">
-                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#ffe79a] text-[#29253a]">
-                    &#10022;
+                <div className="relative mt-9 flex items-center gap-3.5">
+                  <span className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-[#ffe79a] text-[#29253a]">
+                    <Compass className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
                   </span>
-                  <span className="font-wix-text">
-                    You can begin with a question&mdash;even if you don&rsquo;t have all the words yet.
+                  <span className="font-wix-text text-[12px] leading-[20.4px] text-[#686579]">
+                    You can begin with a question&mdash;even if you don&rsquo;t have all the words
+                    yet.
                   </span>
                 </div>
               </motion.div>
 
-              {/* Right 4-Panel Geometric Photo Collage */}
-              <motion.div
-                initial={{ opacity: 0, scale: 0.97 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.65, delay: 0.1 }}
-                className="relative mx-auto w-full max-w-[490px] lg:col-span-6"
-              >
-                {/* Decorative corner ribbons */}
-                <div
-                  aria-hidden="true"
-                  className="absolute -top-3 -left-3 h-36 w-36 rounded-tl-[28px] bg-[#765c9c]/25"
-                />
-                <div
-                  aria-hidden="true"
-                  className="absolute -right-3 -bottom-3 h-40 w-40 rounded-br-[28px] bg-[#29253a]"
-                />
+              {/* Right 4-Panel Asymmetric Geometric Photo Collage (Figma 1:56 -> ON_HOVER CHANGE_TO 1:79, GENTLE 1.28s) */}
+              <div className="lg:col-span-6">
+                <motion.div
+                  onMouseEnter={() => setHeroCollageHovered(true)}
+                  onMouseLeave={() => setHeroCollageHovered(false)}
+                  initial={rm ? false : { opacity: 0, scale: 0.97 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={FIGMA_GENTLE_1280}
+                  className="relative mx-auto w-full max-w-[460px]"
+                >
+                  {/* Top-Left Muted Lavender Ribbon Accent (148x148 rounded-tl-[74px]) */}
+                  <motion.div
+                    aria-hidden="true"
+                    animate={
+                      !rm && heroCollageHovered
+                        ? { x: -6, y: -6, scale: 1.03 }
+                        : { x: 0, y: 0, scale: 1 }
+                    }
+                    transition={FIGMA_GENTLE_1280}
+                    className="absolute -top-3 -left-3 h-[148px] w-[148px] rounded-tl-[74px] bg-[#9692af]"
+                  />
+                  {/* Bottom-Right Deep Plum Ribbon Accent (161x161 rounded-br-[74px]) */}
+                  <motion.div
+                    aria-hidden="true"
+                    animate={
+                      !rm && heroCollageHovered
+                        ? { x: 6, y: 6, scale: 1.03 }
+                        : { x: 0, y: 0, scale: 1 }
+                    }
+                    transition={FIGMA_GENTLE_1280}
+                    className="absolute -right-3.5 -bottom-3 h-[161px] w-[161px] rounded-br-[74px] bg-[#29253a]"
+                  />
 
-                <div className="relative grid grid-cols-12 gap-3.5">
-                  <div className="col-span-7 aspect-square overflow-hidden rounded-[20px] bg-white shadow-md">
-                    <img
-                      src="/images/hero/hero-collage-1.webp"
-                      alt="Mentoring conversation with students"
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
-                  <div className="col-span-5 aspect-[3/4] overflow-hidden rounded-[20px] bg-white shadow-md">
-                    <img
-                      src="/images/hero/hero-collage-2.webp"
-                      alt="Reflective student session"
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
-                  <div className="col-span-5 aspect-square overflow-hidden rounded-[20px] bg-white shadow-md">
-                    <img
-                      src="/images/hero/hero-collage-3.webp"
-                      alt="Students collaborating together"
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
-                  <div className="col-span-7 aspect-[16/10] overflow-hidden rounded-[20px] bg-white shadow-md">
-                    <img
-                      src="/images/hero/hero-collage-4.webp"
-                      alt="One-on-one conversation"
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
-                </div>
+                  {/* Asymmetric 2-Row Collage matching exact Figma proportions & corner radii */}
+                  <div className="relative space-y-4">
+                    {/* Top Row: 261px + 182px */}
+                    <div className="grid grid-cols-12 gap-4">
+                      <motion.div
+                        animate={!rm && heroCollageHovered ? { y: -4 } : { y: 0 }}
+                        transition={FIGMA_GENTLE_1280}
+                        className="col-span-7 aspect-square overflow-hidden rounded-tl-[67px] rounded-tr-[10px] rounded-br-[10px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm"
+                      >
+                        <img
+                          src="/figma-home/52240b74c9be3314.webp"
+                          alt="Mentoring conversation with young people"
+                          className="h-full w-full object-cover transition-transform duration-1000 hover:scale-105"
+                        />
+                      </motion.div>
+                      <motion.div
+                        animate={!rm && heroCollageHovered ? { x: 4, y: -4 } : { x: 0, y: 0 }}
+                        transition={FIGMA_GENTLE_1280}
+                        className="col-span-5 overflow-hidden rounded-tl-[10px] rounded-tr-[67px] rounded-br-[10px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm"
+                      >
+                        <img
+                          src="/figma-home/a0ca396a553f6c4a.webp"
+                          alt="Reflective student thinking outdoors"
+                          className="h-full w-full object-cover transition-transform duration-1000 hover:scale-105"
+                        />
+                      </motion.div>
+                    </div>
 
-                <img
-                  src="/icons/sparkle-star.svg"
-                  alt=""
-                  width={40}
-                  height={40}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -bottom-5 -left-5 h-10 w-10"
-                />
-              </motion.div>
+                    {/* Bottom Row: 168px + 264px */}
+                    <div className="grid grid-cols-12 gap-4">
+                      <motion.div
+                        animate={!rm && heroCollageHovered ? { x: -4, y: 4 } : { x: 0, y: 0 }}
+                        transition={FIGMA_GENTLE_1280}
+                        className="relative col-span-5 aspect-square overflow-hidden rounded-tl-[10px] rounded-tr-[10px] rounded-br-[10px] rounded-bl-[34px] bg-[#f1f5f9] shadow-sm"
+                      >
+                        <img
+                          src="/figma-home/618a9ab11a7e1a52.webp"
+                          alt="Students discussing ideas around table"
+                          className="h-full w-full object-cover transition-transform duration-1000 hover:scale-105"
+                        />
+                        <img
+                          src="/figma-home/2ba3bbb90f36a593.svg"
+                          alt=""
+                          width={36}
+                          height={36}
+                          aria-hidden="true"
+                          className="pointer-events-none absolute bottom-1 left-0"
+                        />
+                      </motion.div>
+                      <motion.div
+                        animate={!rm && heroCollageHovered ? { x: 4, y: 4 } : { x: 0, y: 0 }}
+                        transition={FIGMA_GENTLE_1280}
+                        className="col-span-7 overflow-hidden rounded-tl-[10px] rounded-tr-[10px] rounded-br-[60.5px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm"
+                      >
+                        <img
+                          src="/figma-home/0d8a788dcc413e35.webp"
+                          alt="Two students listening attentively"
+                          className="h-full min-h-[168px] w-full object-cover transition-transform duration-1000 hover:scale-105"
+                        />
+                      </motion.div>
+                    </div>
+                  </div>
+
+                  {/* Triple Sparkle Cluster Bottom-Left (Figma 1:73) */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -bottom-4 -left-7 flex items-end"
+                  >
+                    <img src="/icons/sparkle-star.svg" alt="" width={40} height={40} />
+                    <img
+                      src="/icons/sparkle-star.svg"
+                      alt=""
+                      width={17}
+                      height={17}
+                      className="-mt-6 -ml-10 opacity-85"
+                    />
+                    <img
+                      src="/icons/sparkle-star.svg"
+                      alt=""
+                      width={12}
+                      height={12}
+                      className="ml-6 mb-1 opacity-75"
+                    />
+                  </div>
+                </motion.div>
+              </div>
             </div>
           </div>
         </section>
 
-        {/* 2. THREE PILLARS + BENTO APPROACH ROW */}
-        <section id="approach" className="mx-auto max-w-[1240px] px-6 py-12 sm:px-10">
-          <div className="grid grid-cols-1 gap-8 border-b border-[#e5dfef] pb-10 md:grid-cols-3">
-            {[
-              {
-                title: 'Personal Guidance',
-                desc: 'A space to talk through your questions, understand your situation, and explore what matters to you.',
-              },
-              {
-                title: 'Wider Perspectives',
-                desc: 'Look beyond familiar choices, discover new possibilities, and consider different ways forward.',
-              },
-              {
-                title: 'Meaningful Action',
-                desc: 'Turn reflection into considered decisions and practical next steps that feel right for you.',
-              },
-            ].map((pillar) => (
-              <div key={pillar.title} className="space-y-2">
-                <h2 className="font-wix-display text-[18px] font-semibold text-[#29253a]">
-                  {pillar.title}
-                </h2>
-                <p className="font-wix-text text-[14px] leading-[1.6] text-[#686579]">
-                  {pillar.desc}
-                </p>
+        {/* =====================================================================
+            2. KEY FEATURES + 5-CARD ANIMATED BENTO GRID (Figma 1:3563 -> 1:2829)
+               MOUSE_ENTER / whileInView -> CHANGE_TO 1:919 (SLOW 1.25s)
+           ===================================================================== */}
+        <motion.section
+          id="approach"
+          onViewportEnter={() => setBentoExpanded(true)}
+          onMouseEnter={() => setBentoExpanded(true)}
+          viewport={{ once: true, amount: 0.25 }}
+          className="mx-auto max-w-[1176px] px-6 pt-12 pb-14 sm:px-8 lg:px-0"
+        >
+          {/* KeyFeaturesRow (Figma 1:856) */}
+          <div className="grid grid-cols-1 gap-8 md:grid-cols-3 md:gap-12">
+            {KEY_FEATURES.map((feat) => (
+              <div key={feat.title} className="flex items-start gap-3.5">
+                <div className="relative mt-0.5 flex h-[30px] w-[30px] shrink-0 items-center justify-center">
+                  <img
+                    src={feat.iconOuter}
+                    alt=""
+                    width={feat.iconOuterW}
+                    height={feat.iconOuterH}
+                    aria-hidden="true"
+                    className="absolute"
+                  />
+                  <img
+                    src={feat.iconInner}
+                    alt=""
+                    width={feat.iconInnerW}
+                    height={feat.iconInnerH}
+                    aria-hidden="true"
+                    className="relative"
+                  />
+                </div>
+                <div>
+                  <h2 className="font-wix-display text-[20px] font-bold leading-[28px] text-[#0f172a] dark:text-white">
+                    {feat.title}
+                  </h2>
+                  <p className="mt-2.5 font-wix-display text-[14px] leading-[22.75px] text-[#64748b] dark:text-[#b4acc6]">
+                    {feat.desc}
+                  </p>
+                </div>
               </div>
             ))}
           </div>
 
-          {/* 4-Card Bento Strip */}
-          <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="flex flex-col justify-between rounded-[24px] bg-[#29253a] p-6 text-white">
+          {/* BentoShowcaseGrid: 5 columns (279 | 179.3 | 179.3 | 179.3 | 279, gap 20px, h=226px) */}
+          <div className="mt-10 grid grid-cols-1 items-center gap-[20px] sm:grid-cols-2 lg:grid-cols-[279px_179.33px_179.33px_179.33px_279px]">
+            {/* Bento Card 1: Dark Slate Card (279x226) */}
+            <div className="flex h-[226px] flex-col justify-between rounded-[26px] bg-[#29253a] p-[27px] text-white shadow-[0_10px_15px_-3px_rgba(0,0,0,0.1),0_4px_6px_-4px_rgba(0,0,0,0.1)]">
               <div>
-                <p className="font-wix-text text-[10px] font-bold uppercase tracking-[0.14em] text-[#f6b47d]">
-                  The Guidance Approach
+                <p className="font-wix-display text-[11px] font-semibold uppercase leading-[16.5px] tracking-[0.55px] text-[#94a3b8]">
+                  THE GUIDANCE APPROACH
                 </p>
-                <h3 className="mt-3 font-wix-display text-[22px] font-medium leading-[1.2] text-white">
+                <h3 className="mt-1.5 font-wix-display text-[24px] font-bold leading-[33px] tracking-[-0.6px] text-white">
                   Discover Your Own Way Forward
                 </h3>
-                <p className="mt-3 font-wix-text text-[13px] leading-[1.6] text-[#c9c3d5]">
+                <p className="mt-2 font-wix-display text-[10px] leading-[1.45] text-[#94a3b8]">
                   Understand yourself. Explore possibilities. Make thoughtful choices.
                 </p>
               </div>
               <Link
                 href="/how-it-works"
-                className="mt-6 inline-flex w-fit items-center gap-2 rounded-full bg-white/10 px-4 py-2 font-wix-text text-[12px] font-semibold text-white transition hover:bg-white/20"
+                className="group inline-flex h-[33px] w-[145px] items-center justify-center gap-2 rounded-full border border-[#e5dfef] bg-[#f1e6ff] font-wix-text text-[10px] font-semibold text-[#29253a] transition-transform duration-300 hover:scale-[1.03]"
               >
                 <span>Explore Approach</span>
-                <ChevronRight className="h-3.5 w-3.5" />
+                <img
+                  src="/figma-home/1918119bed6d775f.svg"
+                  alt=""
+                  width={14}
+                  height={14}
+                  aria-hidden="true"
+                  className="transition-transform group-hover:translate-x-0.5"
+                />
               </Link>
             </div>
 
-            <div className="overflow-hidden rounded-[24px] bg-[#f5f0ff]">
-              <img
-                src="/images/approach/approach-1.webp"
-                alt="Group discussion session"
-                className="h-full min-h-[220px] w-full object-cover"
-              />
+            {/* Bento Card 2: Two Stacked Mini Photos (starts compact 71px -> expands to 226px via SLOW 1.25s) */}
+            <div className="flex h-[226px] items-center justify-center">
+              <motion.div
+                initial={false}
+                animate={
+                  bentoExpanded
+                    ? { height: 226, width: '100%' }
+                    : { height: 72, width: '48%' }
+                }
+                transition={FIGMA_SLOW_1250}
+                className="flex flex-col justify-between gap-[16px]"
+              >
+                <div className="flex-1 overflow-hidden rounded-[18px] bg-[#f1f5f9] shadow-sm">
+                  <img
+                    src="/figma-home/254b1ba0b8753fb1.webp"
+                    alt="Students sharing perspectives"
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+                <div className="flex-1 overflow-hidden rounded-[18px] bg-[#f1f5f9] shadow-sm">
+                  <img
+                    src="/figma-home/05d6f00d77f5789e.webp"
+                    alt="Group mentoring table"
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+              </motion.div>
             </div>
 
-            <div className="overflow-hidden rounded-[24px] bg-[#fcf8ee]">
-              <img
-                src="/images/approach/approach-2.webp"
-                alt="Mentoring dialogue"
-                className="h-full min-h-[220px] w-full object-cover"
-              />
-            </div>
-
-            <div className="flex flex-col justify-between rounded-[24px] border border-[#e5dfef] bg-[#faf8ff] p-6">
-              <div>
-                <span className="font-wix-text text-[11px] font-semibold text-[#765c9c]">
-                  One-to-one
-                </span>
-                <h3 className="mt-2 font-wix-display text-[26px] font-medium text-[#29253a]">
-                  Personal
-                </h3>
-                <p className="mt-2 font-wix-text text-[13px] leading-[1.6] text-[#686579]">
-                  Guidance shaped around your questions and circumstances.
-                </p>
-              </div>
-              <div className="mt-4 h-24 overflow-hidden rounded-xl">
-                <img
-                  src="/images/approach/approach-3.webp"
-                  alt="Personal 1:1 session"
-                  className="h-full w-full object-cover"
-                />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 3. WHEN THE WAY FORWARD FEELS UNCERTAIN */}
-        <section className="mx-auto max-w-[1240px] px-6 py-16 sm:px-10">
-          <div className="flex flex-wrap items-start justify-between gap-6">
-            <h2 className="max-w-[900px] font-wix-display text-[2.25rem] font-medium leading-[1.08] tracking-[-0.03em] text-[#29253a] sm:text-[3.5rem]">
-              When the way forward feels{' '}
-              <span className="relative inline-block">
-                uncertain.
-                <span
-                  aria-hidden="true"
-                  className="absolute -bottom-1 left-0 h-3 w-full -rotate-1 rounded-full bg-[#f6b47d]/65"
-                />
-              </span>
-            </h2>
-            <div aria-hidden="true" className="relative hidden h-14 w-16 sm:block">
-              <div className="absolute top-0 right-0 h-8 w-8 rounded-[3px] bg-[#ffe79a]" />
-              <div className="absolute bottom-0 left-0 h-8 w-8 rounded-[3px] bg-[#f3e8f6]" />
-            </div>
-          </div>
-
-          <div className="mt-12 grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
-            <div className="overflow-hidden rounded-[16px] border border-[#f5f5f5] bg-[#f5f5f5] shadow-sm lg:col-span-5">
-              <img
-                src="/images/uncertain/uncertain-left.webp"
-                alt="Looking out over the city"
-                className="h-[320px] w-full object-cover grayscale"
-              />
-            </div>
-
-            <div className="flex flex-col items-center text-center lg:col-span-4 lg:items-start lg:text-left">
-              <p className="font-wix-text text-[14px] leading-[1.65] text-[#5a635b]">
-                Life doesn&apos;t always follow a straight path. Changing plans, unfamiliar choices,
-                and expectations can leave you wondering what comes next. Sometimes, exploring a
-                different perspective can help you see possibilities you hadn&apos;t considered.
-              </p>
-              <Link
-                href="/book"
-                aria-label="Start a conversation"
-                className="mt-8 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#29253a] text-white shadow-sm transition-transform hover:scale-105"
+            {/* Bento Card 3: Solo Portrait Card (starts compact 71px -> expands to 226px via SLOW 1.25s) */}
+            <div className="flex h-[226px] items-center justify-center">
+              <motion.div
+                initial={false}
+                animate={
+                  bentoExpanded
+                    ? { height: 226, width: '100%', borderRadius: 24 }
+                    : { height: 72, width: '48%', borderRadius: 10 }
+                }
+                transition={FIGMA_SLOW_1250}
+                className="overflow-hidden bg-[#f1f5f9] shadow-sm"
               >
                 <img
-                  src="/icons/arrow-up-right-white.svg"
-                  alt=""
-                  width={20}
-                  height={20}
-                  aria-hidden="true"
+                  src="/figma-home/9efdd055ae6755b4.webp"
+                  alt="One-to-one student reflection"
+                  className="h-full w-full object-cover"
                 />
-              </Link>
+              </motion.div>
             </div>
 
-            <div className="overflow-hidden rounded-[16px] border border-[#f5f5f5] bg-[#f5f5f5] shadow-sm lg:col-span-3">
-              <img
-                src="/images/uncertain/uncertain-right.webp"
-                alt="Reviewing options together"
-                className="h-[200px] w-full object-cover grayscale"
-              />
+            {/* Bento Card 4: One-to-one Personal Typography Card (179x226) */}
+            <div className="flex h-[226px] flex-col justify-between rounded-[26px] border border-[#f1f5f9] bg-[#f4f6f8] p-[24px] shadow-[0_1px_2px_rgba(0,0,0,0.05)] dark:border-[#342d49] dark:bg-[#1d192b]">
+              <p className="pt-2 font-wix-display text-[14px] font-semibold leading-[20px] text-[#1e293b] dark:text-[#ddd6eb]">
+                One-to-one
+              </p>
+              <p className="font-wix-display text-[32px] font-extrabold leading-[42px] tracking-[-1.2px] text-[#0f172a] dark:text-white">
+                Personal
+              </p>
+              <p className="font-wix-display text-[11px] leading-[1.5] text-[#5a635b] dark:text-[#b4acc6]">
+                Guidance shaped around your questions and circumstances.
+              </p>
             </div>
+
+            {/* Bento Card 5: Wide Mentoring Group Photo (starts compact 85px -> expands to 226px via SLOW 1.25s) */}
+            <div className="flex h-[226px] items-center justify-center sm:col-span-2 lg:col-span-1">
+              <motion.div
+                initial={false}
+                animate={
+                  bentoExpanded
+                    ? { height: 226, width: '100%', borderRadius: 26 }
+                    : { height: 85, width: '45%', borderRadius: 12 }
+                }
+                transition={FIGMA_SLOW_1250}
+                className="overflow-hidden border border-[#e2e8f0] bg-[#f8fafc] shadow-sm"
+              >
+                <img
+                  src="/figma-home/cc965d558966251d.webp"
+                  alt="Warm group conversation"
+                  className="h-full w-full object-cover"
+                />
+              </motion.div>
+            </div>
+          </div>
+        </motion.section>
+
+        {/* =====================================================================
+            3. WHEN THE WAY FORWARD FEELS UNCERTAIN (Figma TopSection 1:3564)
+               ON_HOVER -> CHANGE_TO 1:985 / 1:990 (GENTLE 0.64s)
+           ===================================================================== */}
+        <section className="relative mx-auto max-w-[1280px] px-6 py-16 sm:px-10 lg:px-[80px]">
+          <div className="relative flex flex-wrap items-center justify-between gap-6">
+            {/* Thin left decorative lime horizontal line (Figma 1:3569) */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-[28px] -left-[80px] hidden h-[1.5px] w-[80px] bg-[#d4e89b] lg:block"
+            />
+
+            <h2 className="max-w-[1015px] font-wix-display text-[2.25rem] font-medium leading-[1.06] tracking-[-0.04em] text-[#29253a] sm:text-[3.25rem] lg:text-[60px] lg:leading-[62.4px] lg:tracking-[-2.4px] dark:text-white">
+              When the way forward feels{' '}
+              <span className="relative inline-block">
+                <span className="relative z-10">uncertain.</span>
+                <BrushUnderline />
+              </span>
+            </h2>
+
+            {/* Overlapping Geometric Squares Accent (Figma 1:3571: 36x36 each) */}
+            <div aria-hidden="true" className="relative hidden h-[64px] w-[64px] shrink-0 sm:block">
+              <div className="absolute top-0 right-0 h-[36px] w-[36px] rounded-[3px] bg-[#ffe79a]" />
+              <div className="absolute bottom-0 left-0 h-[36px] w-[36px] rounded-[3px] bg-[#f3e8f6]" />
+            </div>
+          </div>
+
+          <div className="mt-11 grid grid-cols-1 items-center gap-8 lg:grid-cols-[448px_1fr_256px]">
+            {/* Left Grayscale Photo -> Hover Smart Animate (GENTLE 0.64s) */}
+            <motion.div
+              whileHover={rm ? undefined : { scale: 1.015 }}
+              transition={FIGMA_GENTLE_640}
+              className="group h-[320px] overflow-hidden rounded-[16px] border border-[#f5f5f5] bg-[#f5f5f5] shadow-[0_1px_2px_rgba(0,0,0,0.05)] sm:h-[352px]"
+            >
+              <img
+                src="/figma-home/acecb85f7823324c.webp"
+                alt="Young person looking out over the city"
+                className="h-full w-full object-cover object-bottom grayscale transition-all duration-700 group-hover:scale-105 group-hover:grayscale-0"
+              />
+            </motion.div>
+
+            {/* Middle Explanatory Paragraph + Circular Stamp Arrow Button */}
+            <div className="mx-auto flex max-w-[320px] flex-col items-center lg:items-start">
+              <p className="font-wix-text text-[13.5px] leading-[21.94px] text-[#5a635b] dark:text-[#c9c3d5]">
+                Life doesn&apos;t always follow a straight path. Changing plans, unfamiliar
+                choices, and expectations can leave you wondering what comes next. Sometimes,
+                exploring a different perspective can help you see possibilities you hadn&apos;t
+                considered.
+              </p>
+
+              <div className="mt-10 flex w-full justify-center">
+                <motion.div
+                  whileHover={rm ? undefined : { scale: 1.08, rotate: 12 }}
+                  transition={FIGMA_EASE_OUT_500}
+                >
+                  <Link
+                    href="/book"
+                    aria-label="Start a conversation"
+                    className="inline-flex h-[48px] w-[48px] items-center justify-center rounded-full bg-[#29253a] shadow-sm transition-colors hover:bg-[#3b3553] dark:bg-[#f6b47d]"
+                  >
+                    <img
+                      src="/figma-home/dd381150caf93da0.svg"
+                      alt=""
+                      width={20}
+                      height={20}
+                      aria-hidden="true"
+                      className="dark:invert"
+                    />
+                  </Link>
+                </motion.div>
+              </div>
+            </div>
+
+            {/* Right Secondary Grayscale Photo (256x197) -> Hover Smart Animate (GENTLE 0.64s) */}
+            <motion.div
+              whileHover={rm ? undefined : { scale: 1.02 }}
+              transition={FIGMA_GENTLE_640}
+              className="group mx-auto h-[197px] w-full max-w-[256px] overflow-hidden rounded-[16px] border border-[#f5f5f5] bg-[#f5f5f5] shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
+            >
+              <img
+                src="/figma-home/139952ee8211c0c0.webp"
+                alt="Students reviewing choices together"
+                className="h-full w-full object-cover grayscale transition-all duration-700 group-hover:scale-105 group-hover:grayscale-0"
+              />
+            </motion.div>
           </div>
         </section>
 
-        {/* 4. WHAT WOULD YOU LIKE CLARITY ON? */}
-        <section className="mx-auto max-w-[1240px] px-6 py-16 sm:px-10">
-          <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
-            <div>
-              <p className="font-wix-text text-[11px] font-bold uppercase tracking-[0.12em] text-[#765c9c]">
+        {/* =====================================================================
+            4. WHAT WOULD YOU LIKE CLARITY ON? (Figma Html -> Body 1:3446)
+               7 Prompt Cards (ON_HOVER GENTLE 1.28s) + 6-Card Floating Collage (MOUSE_ENTER GENTLE 1.28s)
+           ===================================================================== */}
+        <section className="mx-auto max-w-[1280px] px-6 py-16 sm:px-10 lg:px-[72px]">
+          <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+            <div className="max-w-[754px]">
+              <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#765c9c] dark:text-[#c7b1ea]">
                 Start where you are
               </p>
-              <h2 className="mt-3 font-wix-display text-[2.25rem] font-medium leading-[1.08] tracking-[-0.03em] text-[#29253a] sm:text-[3.5rem]">
+              <h2 className="mt-3.5 font-wix-display text-[2.25rem] font-medium leading-[1.06] tracking-[-0.04em] text-[#29253a] sm:text-[3.25rem] lg:text-[60px] lg:leading-[62.4px] lg:tracking-[-2.4px] dark:text-white">
                 What would you like{' '}
-                <span className="relative inline-block text-[#e39a5d]">
-                  clarity
-                  <span
-                    aria-hidden="true"
-                    className="absolute -bottom-1 left-0 h-2.5 w-full -rotate-1 rounded-full bg-[#f6b47d]/40"
-                  />
-                </span>{' '}
-                on?
+                <span className="relative inline-block">
+                  <span className="relative z-10">clarity</span>
+                  <BrushUnderline />
+                </span>
+                <br className="hidden sm:inline" /> on?
               </h2>
             </div>
-            <p className="max-w-[300px] font-wix-text text-[14px] leading-[1.6] text-[#686579]">
+
+            <p className="max-w-[380px] font-wix-text text-[16px] leading-[27.2px] text-[#686579] dark:text-[#c9c3d5]">
               There is no right way to begin. Choose what feels closest to what is on your mind.
             </p>
           </div>
 
-          <div className="mt-10 grid grid-cols-1 items-start gap-10 lg:grid-cols-12">
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:col-span-7">
-              {CLARITY_PROMPTS.map((item, idx) => {
-                const active = selectedClarity === idx;
-                return (
-                  <Link
-                    key={item.title}
-                    href={`/book?topic=${item.topic}`}
-                    onMouseEnter={() => setSelectedClarity(idx)}
-                    className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 transition-all ${
-                      active
-                        ? 'border-[#29253a] bg-[#f5f0ff]/60 shadow-sm'
-                        : 'border-[#e5dfef] bg-white hover:border-[#765c9c]'
-                    }`}
-                  >
-                    <div>
-                      <div className="font-wix-text text-[14px] font-semibold text-[#29253a]">
-                        {item.title}
-                      </div>
-                      <div className="mt-0.5 font-wix-text text-[12px] text-[#686579]">
-                        {item.subtitle}
-                      </div>
-                    </div>
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#e5dfef] text-[#29253a] transition-colors group-hover:bg-[#29253a] group-hover:text-white">
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </span>
-                  </Link>
-                );
-              })}
+          <div className="mt-12 grid grid-cols-1 items-start gap-12 xl:grid-cols-[672px_1fr]">
+            {/* Left 2-Column Prompt Stack (4 left + 3 right, gap-x 20px, gap-y 30px) */}
+            <div className="flex flex-col gap-[20px] sm:flex-row sm:items-start">
+              <div className="flex flex-col gap-[24px] sm:gap-[30px]">
+                {CLARITY_COL_LEFT.map((item) => (
+                  <ClarityPromptButton
+                    key={item.id}
+                    item={item}
+                    active={selectedClarity === item.id}
+                    onActivate={() => setSelectedClarity(item.id)}
+                    reducedMotion={rm}
+                  />
+                ))}
+              </div>
+              <div className="flex flex-col gap-[24px] sm:gap-[30px]">
+                {CLARITY_COL_RIGHT.map((item) => (
+                  <ClarityPromptButton
+                    key={item.id}
+                    item={item}
+                    active={selectedClarity === item.id}
+                    onActivate={() => setSelectedClarity(item.id)}
+                    reducedMotion={rm}
+                  />
+                ))}
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3.5 lg:col-span-5">
-              <div className="space-y-3.5">
-                <div className="overflow-hidden rounded-2xl">
-                  <img
-                    src="/images/clarity/clarity-1.webp"
-                    alt="Group mentoring"
-                    className="h-36 w-full object-cover"
-                  />
+            {/* Right 6-Card Floating Illustration Collage (Figma 1:288 -> MOUSE_ENTER CHANGE_TO 1:310, GENTLE 1.28s) */}
+            <motion.div
+              onMouseEnter={() => setClarityCollageHovered(true)}
+              onMouseLeave={() => setClarityCollageHovered(false)}
+              className="relative mx-auto h-[502px] w-full max-w-[460px]"
+            >
+              {/* Center Warm Gradient Backdrop Card (1:290) */}
+              <div
+                className="absolute top-[55px] right-[10%] left-[24%] h-[388px] rounded-[26px] border-[3.24px] border-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.1)]"
+                style={{
+                  backgroundImage:
+                    'radial-gradient(140px 140px at 85% 12%, rgba(255,231,154,0.88) 0%, rgba(255,231,154,0) 70%), linear-gradient(126deg, rgba(238,230,255,0.65) 0%, rgba(245,233,242,0.65) 62%, rgba(248,209,173,0.65) 100%)',
+                }}
+              />
+
+              {/* Card 1: Top-Left (195x195, 1:296) */}
+              <motion.div
+                animate={!rm && clarityCollageHovered ? { x: -8, y: -8 } : { x: 0, y: 0 }}
+                transition={FIGMA_GENTLE_1280}
+                className="absolute top-0 left-[4%] h-[185px] w-[185px] overflow-hidden rounded-[19.5px] border-[5px] border-white bg-white shadow-[0_8px_16px_-2px_rgba(0,0,0,0.12)] sm:h-[195px] sm:w-[195px]"
+              >
+                <img
+                  src="/figma-home/2402ac9a1c34f069.webp"
+                  alt="Family and mentor discussion illustration"
+                  className="h-full w-full object-cover"
+                />
+              </motion.div>
+
+              {/* Card 2: Top-Right (150x150, 1:300) */}
+              <motion.div
+                animate={!rm && clarityCollageHovered ? { x: 8, y: -6 } : { x: 0, y: 0 }}
+                transition={FIGMA_GENTLE_1280}
+                className="absolute top-[22px] right-[2%] h-[144px] w-[144px] overflow-hidden rounded-[19.5px] border-[5px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:h-[150px] sm:w-[150px]"
+              >
+                <img
+                  src="/figma-home/1340c5e7e74e32a4.webp"
+                  alt="Finding perspective spotlight illustration"
+                  className="h-full w-full object-cover"
+                />
+              </motion.div>
+
+              {/* Card 3: Center Window Portal (101x99, 1:292) */}
+              <motion.div
+                animate={!rm && clarityCollageHovered ? { scale: 1.07 } : { scale: 1 }}
+                transition={FIGMA_GENTLE_1280}
+                className="absolute top-[186px] left-[54%] h-[99px] w-[101px] overflow-hidden rounded-[19.5px] border-[5px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)]"
+              >
+                <img
+                  src="/figma-home/7c5983fe63a9af31.webp"
+                  alt="Opening new horizons illustration"
+                  className="h-full w-full object-cover"
+                />
+              </motion.div>
+
+              {/* Card 4: Far-Right Mirror Reflection (114x112, 1:298) */}
+              <motion.div
+                animate={!rm && clarityCollageHovered ? { x: 10, y: 2 } : { x: 0, y: 0 }}
+                transition={FIGMA_GENTLE_1280}
+                className="absolute top-[198px] -right-2 h-[108px] w-[110px] overflow-hidden rounded-[19.5px] border-[5px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:-right-6"
+              >
+                <img
+                  src="/figma-home/51ed4346e5854ea6.webp"
+                  alt="Self-understanding mirror illustration"
+                  className="h-full w-full object-cover"
+                />
+              </motion.div>
+
+              {/* Card 5: Bottom-Left Crossroads (189x189, 1:294) */}
+              <motion.div
+                animate={!rm && clarityCollageHovered ? { x: -6, y: 4 } : { x: 0, y: 0 }}
+                transition={FIGMA_GENTLE_1280}
+                className="absolute bottom-[82px] left-[2%] h-[180px] w-[180px] overflow-hidden rounded-[19.5px] border-[5px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:h-[189px] sm:w-[189px]"
+              >
+                <img
+                  src="/figma-home/25459a8accfc78fd.webp"
+                  alt="Student standing at crossroads illustration"
+                  className="h-full w-full object-cover"
+                />
+              </motion.div>
+
+              {/* Card 6: Bottom-Right Classroom Confidence (190x191, 1:308) */}
+              <motion.div
+                animate={!rm && clarityCollageHovered ? { x: 8, y: 8 } : { x: 0, y: 0 }}
+                transition={FIGMA_GENTLE_1280}
+                className="absolute right-0 -bottom-3 h-[184px] w-[184px] overflow-hidden rounded-[19.5px] border-[5px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:h-[191px] sm:w-[190px]"
+              >
+                <img
+                  src="/figma-home/1cab50dba88094c3.webp"
+                  alt="Speaking with confidence in classroom"
+                  className="h-full w-full object-cover"
+                />
+              </motion.div>
+
+              {/* Floating Bottom-Left Pill Badge (Figma 1:302 — bg-[#6b638c] 239x69 rounded-[15px]) */}
+              <motion.div
+                animate={!rm && clarityCollageHovered ? { y: 4 } : { y: 0 }}
+                transition={FIGMA_GENTLE_1280}
+                className="absolute bottom-0 left-0 flex h-[69px] w-[239px] flex-col justify-center rounded-[15px] bg-[#6b638c] px-5 shadow-md"
+              >
+                <div className="font-wix-display text-[20px] font-bold leading-[26px] tracking-[-0.6px] text-white">
+                  Beyond the Obvious
                 </div>
-                <div className="overflow-hidden rounded-2xl">
-                  <img
-                    src="/images/clarity/clarity-2.webp"
-                    alt="Exploring new paths"
-                    className="h-44 w-full object-cover"
-                  />
+                <div className="mt-0.5 font-wix-text text-[10px] font-medium tracking-[0.24px] text-[#ccfbf1]">
+                  Room to Discover
                 </div>
-                <div className="rounded-xl bg-[#29253a] px-4 py-3 text-white">
-                  <div className="font-wix-display text-[15px] font-medium">Beyond the Obvious</div>
-                  <div className="font-wix-text text-[11px] text-[#c9c3d5]">
-                    Room to Discover
-                  </div>
-                </div>
-              </div>
-              <div className="space-y-3.5 pt-6">
-                <div className="overflow-hidden rounded-2xl">
-                  <img
-                    src="/images/clarity/clarity-3.webp"
-                    alt="Student reflection"
-                    className="h-36 w-full object-cover"
-                  />
-                </div>
-                <div className="overflow-hidden rounded-2xl">
-                  <img
-                    src="/images/clarity/clarity-4.webp"
-                    alt="University campus transition"
-                    className="h-44 w-full object-cover"
-                  />
-                </div>
-              </div>
-            </div>
+              </motion.div>
+            </motion.div>
           </div>
         </section>
 
-        {/* 5. SOMETIMES A DIFFERENT PERSPECTIVE CHANGES EVERYTHING */}
-        <section className="bg-[#f5f0ff] py-20">
-          <div className="mx-auto grid max-w-[1240px] grid-cols-1 items-center gap-12 px-6 sm:px-10 lg:grid-cols-12">
+        {/* =====================================================================
+            5. WHY CONVERSATION MATTERS / PAUSE ORB (Figma 1:3472 -> 1:2599)
+               AFTER_DELAY 0.3s -> CHANGE_TO 1:363 (GENTLE 2.56s) + Group 18 ON_HOVER (0.3s EASE_OUT)
+           ===================================================================== */}
+        <section className="bg-[#f5f0ff] py-20 dark:bg-[#1d192b]">
+          <div className="mx-auto grid max-w-[1280px] grid-cols-1 items-center gap-12 px-6 sm:px-10 lg:grid-cols-12 lg:px-[80px]">
             <div className="lg:col-span-6">
-              <p className="font-wix-text text-[11px] font-bold uppercase tracking-[1.32px] text-[#765c9c]">
+              <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#765c9c] dark:text-[#c7b1ea]">
                 Why conversation matters
               </p>
-              <h2 className="mt-4 font-wix-display text-[2.25rem] font-medium leading-[1.06] tracking-[-0.03em] text-[#29253a] sm:text-[3.5rem]">
+              <h2 className="mt-4 max-w-[584px] font-wix-display text-[2.25rem] font-medium leading-[1.06] tracking-[-0.04em] text-[#29253a] sm:text-[3.25rem] lg:text-[60px] lg:leading-[62.4px] lg:tracking-[-2.4px] dark:text-white">
                 Sometimes, a different perspective changes everything.
               </h2>
-              <p className="mt-6 max-w-[40ch] font-wix-text text-[16px] leading-[1.7] text-[#686579]">
+              <p className="mt-6 max-w-[394px] font-wix-text text-[16px] leading-[27.2px] text-[#686579] dark:text-[#c9c3d5]">
                 Advice, comparison and endless options can make an important decision feel even
                 louder. A thoughtful conversation creates space to pause, notice what is really
                 going on and move with intention.
               </p>
             </div>
 
-            <div className="relative flex min-h-[380px] items-center justify-center lg:col-span-6">
-              {/* Orbiting Question Pills */}
-              <motion.span
-                initial={false}
-                animate={{ y: [0, -6, 0] }}
-                transition={{ repeat: Infinity, duration: 4.5, ease: 'easeInOut' }}
-                className="absolute top-4 left-2 -rotate-6 rounded-full border border-[#e5dfef] bg-white px-4 py-2.5 font-wix-text text-[11px] text-[#686579] shadow-sm sm:left-8"
-              >
-                &ldquo;Choose something safe.&rdquo;
-              </motion.span>
-              <motion.span
-                initial={false}
-                animate={{ y: [0, 6, 0] }}
-                transition={{ repeat: Infinity, duration: 5.2, ease: 'easeInOut', delay: 0.5 }}
-                className="absolute top-6 right-2 rounded-full border border-[#e5dfef] bg-white px-4 py-2.5 font-wix-text text-[11px] text-[#686579] shadow-sm sm:right-8"
-              >
-                Too many options
-              </motion.span>
-              <motion.span
-                initial={false}
-                animate={{ y: [0, -5, 0] }}
-                transition={{ repeat: Infinity, duration: 4.8, ease: 'easeInOut', delay: 1.0 }}
-                className="absolute bottom-6 left-4 rounded-full border border-[#e5dfef] bg-white px-4 py-2.5 font-wix-text text-[11px] text-[#686579] shadow-sm sm:left-10"
-              >
-                What if I get it wrong?
-              </motion.span>
-              <motion.span
-                initial={false}
-                animate={{ y: [0, 5, 0] }}
-                transition={{ repeat: Infinity, duration: 5.5, ease: 'easeInOut', delay: 1.4 }}
-                className="absolute right-2 bottom-4 rotate-3 rounded-full border border-[#e5dfef] bg-white px-4 py-2.5 font-wix-text text-[11px] text-[#686579] shadow-sm sm:right-6"
-              >
-                What is everyone else doing?
-              </motion.span>
-
-              {/* Central Pause Circle */}
+            <div className="relative mx-auto flex h-[430px] w-full max-w-[560px] items-center justify-center lg:col-span-6">
+              {/* Pill 1: Top-Left ("Choose something safe." -38.51deg -> -26deg) */}
               <motion.div
-                initial={{ opacity: 0, scale: 0.9 }}
-                whileInView={{ opacity: 1, scale: 1 }}
-                viewport={{ once: true, amount: 0.2 }}
-                transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-                whileHover={{ scale: 1.04 }}
-                className="flex h-[270px] w-[270px] flex-col items-center justify-center rounded-full bg-[#ffe79a] p-7 text-center shadow-[0_0_0_24px_rgba(255,255,255,0.4)]"
+                initial={false}
+                animate={
+                  pillsSettled
+                    ? { rotate: -26, x: 0, y: 0 }
+                    : { rotate: -38.51, x: -12, y: -10 }
+                }
+                transition={FIGMA_GENTLE_2555}
+                className="absolute top-6 left-0 flex h-[44px] items-center justify-center rounded-full border border-[#e5dfef] bg-white px-6 shadow-[0_4px_25px_rgba(41,37,58,0.07)] sm:left-2 dark:border-[#342d49] dark:bg-[#262138]"
               >
-                <span className="font-wix-text text-[12px] font-bold uppercase tracking-[2.3px] text-[#29253a]">
+                <span className="font-wix-text text-[11px] text-[#686579] whitespace-nowrap dark:text-[#ddd6eb]">
+                  &ldquo;Choose something safe.&rdquo;
+                </span>
+              </motion.div>
+
+              {/* Pill 2: Top-Right ("Too many options" +45deg -> +32deg) */}
+              <motion.div
+                initial={false}
+                animate={
+                  pillsSettled
+                    ? { rotate: 32, x: 0, y: 0 }
+                    : { rotate: 45, x: 10, y: -8 }
+                }
+                transition={FIGMA_GENTLE_2555}
+                className="absolute top-10 right-0 flex h-[44px] items-center justify-center rounded-full border border-[#e5dfef] bg-white px-6 shadow-[0_4px_25px_rgba(41,37,58,0.07)] sm:right-4 dark:border-[#342d49] dark:bg-[#262138]"
+              >
+                <span className="font-wix-text text-[11px] text-[#686579] whitespace-nowrap dark:text-[#ddd6eb]">
+                  Too many options
+                </span>
+              </motion.div>
+
+              {/* Pill 3: Bottom-Left ("What if I get it wrong?" +19.65deg -> +14deg) */}
+              <motion.div
+                initial={false}
+                animate={
+                  pillsSettled
+                    ? { rotate: 14, x: 0, y: 0 }
+                    : { rotate: 19.65, x: -10, y: 10 }
+                }
+                transition={FIGMA_GENTLE_2555}
+                className="absolute bottom-6 left-2 flex h-[44px] items-center justify-center rounded-full border border-[#e5dfef] bg-white px-6 shadow-[0_4px_25px_rgba(41,37,58,0.07)] sm:left-6 dark:border-[#342d49] dark:bg-[#262138]"
+              >
+                <span className="font-wix-text text-[11px] text-[#686579] whitespace-nowrap dark:text-[#ddd6eb]">
+                  What if I get it wrong?
+                </span>
+              </motion.div>
+
+              {/* Pill 4: Bottom-Right ("What is everyone else doing?" -30deg -> -22deg) */}
+              <motion.div
+                initial={false}
+                animate={
+                  pillsSettled
+                    ? { rotate: -22, x: 0, y: 0 }
+                    : { rotate: -30, x: 12, y: 8 }
+                }
+                transition={FIGMA_GENTLE_2555}
+                className="absolute right-0 bottom-10 flex h-[44px] items-center justify-center rounded-full border border-[#e5dfef] bg-white px-6 shadow-[0_4px_25px_rgba(41,37,58,0.07)] sm:right-2 dark:border-[#342d49] dark:bg-[#262138]"
+              >
+                <span className="font-wix-text text-[11px] text-[#686579] whitespace-nowrap dark:text-[#ddd6eb]">
+                  What is everyone else doing?
+                </span>
+              </motion.div>
+
+              {/* Central PAUSE Circle (Group 18: 280x280 bg-[#ffe79a] + 30px #eee8f8 halo -> ON_HOVER 0.3s EASE_OUT) */}
+              <motion.div
+                whileHover={
+                  rm
+                    ? undefined
+                    : {
+                        scale: 1.045,
+                        boxShadow: '0px 0px 0px 38px rgba(238, 232, 248, 0.95)',
+                      }
+                }
+                transition={FIGMA_EASE_OUT_300}
+                className="relative z-10 flex h-[280px] w-[280px] flex-col items-center justify-center rounded-full bg-[#ffe79a] px-8 text-center shadow-[0_0_0_30px_#eee8f8] dark:shadow-[0_0_0_30px_rgba(118,92,156,0.25)]"
+              >
+                <span className="font-wix-text text-[12.8px] font-bold uppercase leading-[19.2px] tracking-[2.3px] text-[#29253a]">
                   PAUSE
                 </span>
-                <p className="mt-3 font-wix-display text-[23px] font-medium leading-[1.35] text-[#29253a]">
+                <p className="mt-4 font-wix-display text-[25px] font-medium leading-[1.45] text-[#29253a]">
                   Your perspective belongs in the picture.
                 </p>
-                <span className="mt-4 font-wix-text text-[10px] text-[#29253a]/80">
+                <span className="mt-5 font-wix-text text-[10px] leading-[15px] text-[#29253a]">
                   understand &rarr; explore &rarr; choose
                 </span>
               </motion.div>
@@ -639,181 +1117,268 @@ export default function FigmaHomepage() {
           </div>
         </section>
 
-        {/* 6. MEET DEEPAK SOGANI */}
+        {/* =====================================================================
+            6. MEET DEEPAK SOGANI (Figma 1:3478 -> 1:2619)
+               Arch Portrait MOUSE_ENTER / whileInView -> CHANGE_TO 1:400 (GENTLE 1.28s)
+           ===================================================================== */}
         <section className="mx-auto max-w-[1240px] px-6 py-20 sm:px-10">
           <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
-            <div className="relative mx-auto w-full max-w-[390px] lg:col-span-5">
-              <div className="overflow-hidden rounded-t-[200px] rounded-b-[26px] bg-[#eee6ff]">
-                <img
-                  src="/images/founder/deepak-sogani.webp"
-                  alt="Deepak Sogani smiling"
-                  className="h-[480px] w-full object-cover"
-                />
-              </div>
-              <div className="absolute -right-2 bottom-6 -rotate-6 flex h-28 w-28 flex-col items-center justify-center rounded-full bg-[#ffe79a] p-3 text-center shadow-md">
-                <span className="font-wix-text text-[10px] leading-[1.4] text-[#29253a]">
-                  Founder &amp; mentor
-                  <br />
-                  Jaipur, India
-                </span>
-              </div>
+            <div className="lg:col-span-5">
+              <motion.div
+                initial={rm ? false : { scale: 0.72, opacity: 0.85 }}
+                whileInView={{ scale: 1, opacity: 1 }}
+                whileHover={rm ? undefined : { scale: 1.02 }}
+                viewport={{ once: true, amount: 0.3 }}
+                transition={FIGMA_GENTLE_1280}
+                style={{ transformOrigin: 'center center' }}
+                className="relative mx-auto w-full max-w-[397px]"
+              >
+                <div className="overflow-hidden rounded-t-[198px] rounded-b-[26px] bg-[#eee6ff]">
+                  <img
+                    src="/figma-home/9c21621e512e9899.webp"
+                    alt="Deepak Sogani smiling"
+                    className="h-[460px] w-full object-cover sm:h-[544px]"
+                  />
+                </div>
+                <div className="absolute right-3 bottom-4 flex h-[118px] w-[118px] -rotate-6 flex-col items-center justify-center rounded-full bg-[#ffe79a] p-3 text-center shadow-md sm:h-[129px] sm:w-[129px]">
+                  <span className="font-wix-text text-[11px] font-medium leading-[1.45] text-[#29253a]">
+                    Founder &amp; mentor
+                    <br />
+                    Jaipur, India
+                  </span>
+                </div>
+              </motion.div>
             </div>
 
             <div className="lg:col-span-7">
-              <p className="font-wix-text text-[11px] font-bold uppercase tracking-[1.32px] text-[#765c9c]">
+              <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#765c9c] dark:text-[#c7b1ea]">
                 Meet Deepak Sogani
               </p>
-              <h2 className="mt-3 font-wix-display text-[2.5rem] font-medium leading-[1.06] tracking-[-0.03em] text-[#29253a] sm:text-[3.5rem]">
+              <h2 className="mt-3.5 max-w-[657px] font-wix-display text-[2.5rem] font-medium leading-[1.06] tracking-[-0.04em] text-[#29253a] sm:text-[3.5rem] lg:text-[60px] lg:leading-[62.4px] lg:tracking-[-2.4px] dark:text-white">
+                Experience, offered with{' '}
                 <span className="relative inline-block">
-                  Experience,
-                  <span
-                    aria-hidden="true"
-                    className="absolute -bottom-1 left-0 h-3 w-full -rotate-1 rounded-full bg-[#f6b47d]/65"
-                  />
-                </span>{' '}
-                offered with curiosity.
+                  <span className="relative z-10">curiosity.</span>
+                  <BrushUnderline />
+                </span>
               </h2>
 
-              <p className="mt-6 max-w-[56ch] font-wix-text text-[17px] leading-[1.7] text-[#686579]">
+              <p className="mt-7 max-w-[600px] font-wix-text text-[17px] leading-[28.9px] text-[#686579] dark:text-[#c9c3d5]">
                 After decades across corporate leadership, entrepreneurship and higher education,
                 Deepak chose to dedicate his next chapter to helping young people think through the
                 questions that shape their lives.
               </p>
 
-              <blockquote className="mt-6 border-l-[3px] border-[#f6b47d] pl-5 font-wix-display text-[22px] font-medium leading-[1.45] text-[#29253a]">
-                &ldquo;My role is not to hand over answers. It is to listen, ask useful questions and
-                help a young person see more clearly for themselves.&rdquo;
+              <blockquote className="mt-7 max-w-[620px] border-l-[3px] border-[#f6b47d] pl-[22px] font-wix-display text-[22px] font-medium leading-[31.9px] text-[#29253a] dark:text-white">
+                &ldquo;My role is not to hand over answers. It is to listen, ask useful questions
+                and help a young person see more clearly for themselves.&rdquo;
               </blockquote>
 
-              <div className="mt-7 flex items-center gap-4">
-                <span className="font-wix-display text-[42px] font-semibold leading-none text-[#29253a]">
+              <div className="mt-8 flex items-center gap-4">
+                <span className="font-wix-display text-[42px] font-semibold leading-none text-[#29253a] dark:text-white">
                   35+
                 </span>
-                <span className="max-w-[220px] font-wix-text text-[12px] leading-[1.45] text-[#686579]">
+                <span className="max-w-[220px] font-wix-text text-[11px] leading-[16.5px] text-[#686579] dark:text-[#b4acc6]">
                   years of lived, professional and educational experience
                 </span>
               </div>
 
-              <Link
-                href="/about"
-                className="group mt-8 inline-flex h-12 items-center justify-center gap-2.5 rounded-[100px] bg-[#29253a] px-7 font-wix-text text-[14px] font-semibold text-white transition-all hover:bg-[#3a3451]"
-              >
-                <span>Read Founder&rsquo;s story</span>
-                <img
-                  src="/icons/arrow-right-circle-founder.svg"
-                  alt=""
-                  width={20}
-                  height={20}
-                  aria-hidden="true"
-                  className="h-5 w-5 transition-transform group-hover:translate-x-0.5"
+              <div className="mt-8">
+                <FigmaPrimaryLink
+                  href="/about"
+                  label="Read Founder’s story"
+                  widthClass="min-w-[256px]"
+                  reducedMotion={rm}
                 />
-              </Link>
+              </div>
             </div>
           </div>
         </section>
 
-        {/* 7. HOW A CONVERSATION MOVES FORWARD */}
-        <section className="bg-[#29253a] py-20 text-white">
-          <div className="mx-auto max-w-[1240px] px-6 sm:px-10">
-            <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
-              <div>
-                <p className="font-wix-text text-[11px] font-bold uppercase tracking-[1.32px] text-[#f6b47d]">
+        {/* =====================================================================
+            7. HOW A CONVERSATION MOVES FORWARD (Figma Process 1:3479)
+               42px SVG Step Rings + Active Outer Halo + 1px Connector Line + ON_HOVER GENTLE 1.28s
+           ===================================================================== */}
+        <section
+          onMouseEnter={() => setProcessHovered(true)}
+          onMouseLeave={() => setProcessHovered(false)}
+          className="bg-[#29253a] py-24 text-white"
+        >
+          <div className="mx-auto max-w-[1184px] px-6 sm:px-10 lg:px-0">
+            <div className="flex flex-col justify-between gap-8 lg:flex-row lg:items-end">
+              <div className="max-w-[720px]">
+                <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#f6b47d]">
                   A human process, not a formula
                 </p>
-                <h2 className="mt-3 font-wix-display text-[2.25rem] font-medium leading-[1.08] tracking-[-0.03em] text-white sm:text-[3.25rem]">
-                  How a conversation moves forward.
+                <h2 className="mt-3.5 font-wix-display text-[2.25rem] font-medium leading-[1.06] tracking-[-0.04em] text-white sm:text-[3.25rem] lg:text-[60px] lg:leading-[62.4px] lg:tracking-[-2.4px]">
+                  How a conversation
+                  <br />
+                  moves forward.
                 </h2>
               </div>
-              <p className="max-w-[340px] font-wix-text text-[14px] leading-[1.6] text-[#c9c3d5]">
+              <p className="max-w-[380px] font-wix-text text-[16px] leading-[27.2px] text-[#bdb7c9]">
                 Structured enough to create momentum. Flexible enough to meet the young person where
                 they are.
               </p>
             </div>
 
-            <div className="mt-12 grid grid-cols-1 gap-6 border-t border-white/15 pt-10 sm:grid-cols-2 lg:grid-cols-5">
-              {PROCESS_STEPS.map((s, idx) => (
-                <motion.div
-                  key={s.step}
-                  initial={{ opacity: 0, y: 20 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.2 }}
-                  transition={{ duration: 0.45, delay: idx * 0.08 }}
-                  className="space-y-3"
-                >
-                  <span className="font-mono text-[12px] text-[#f6b47d]">{s.step}</span>
-                  <h3 className="font-wix-display text-[22px] font-medium text-white">
-                    {s.title}
-                  </h3>
-                  <p className="font-wix-text text-[13px] leading-[1.6] text-[#c9c3d5]">
-                    {s.desc}
-                  </p>
-                </motion.div>
-              ))}
+            <div className="mt-16 grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-5 lg:gap-[22px]">
+              {PROCESS_STEPS.map((s, idx) => {
+                const isActive = activeProcessStep === idx;
+                return (
+                  <div
+                    key={s.step}
+                    onMouseEnter={() => setActiveProcessStep(idx)}
+                    className="group cursor-pointer"
+                  >
+                    {/* 42px Ring + Glowing Halo + Horizontal Line */}
+                    <div className="flex items-center gap-[10px]">
+                      <div className="relative flex h-[42px] w-[42px] shrink-0 items-center justify-center">
+                        {isActive && (
+                          <motion.img
+                            layoutId="process-step-halo"
+                            transition={FIGMA_GENTLE_1280}
+                            src="/figma-home/b5f3ec77d29ac5bf.svg"
+                            alt=""
+                            width={52}
+                            height={52}
+                            aria-hidden="true"
+                            className="pointer-events-none absolute -inset-[5px] max-w-none"
+                          />
+                        )}
+                        <img
+                          src={
+                            isActive
+                              ? '/figma-home/35c11bd6b6b935c3.svg'
+                              : '/figma-home/1af2cd797ab74266.svg'
+                          }
+                          alt=""
+                          width={42}
+                          height={42}
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0"
+                        />
+                        <span
+                          className={`relative z-10 font-wix-text text-[11px] transition-colors duration-500 ${
+                            isActive ? 'font-semibold text-white' : 'text-[#7f788e]'
+                          }`}
+                        >
+                          {s.step}
+                        </span>
+                      </div>
+                      <div className="h-px flex-1 bg-[#5c566a]" />
+                    </div>
+
+                    <h3
+                      className={`mt-6 font-wix-display text-[24px] leading-[36px] tracking-[-0.96px] transition-colors duration-500 ${
+                        isActive ? 'font-semibold text-white' : 'font-normal text-[#646175] group-hover:text-white/85'
+                      }`}
+                    >
+                      {s.title}
+                    </h3>
+                    <p className="mt-2 font-wix-text text-[13px] leading-[22.1px] text-[#bdb7c9]">
+                      {s.desc}
+                    </p>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </section>
 
-        {/* 8. WHAT CAN CHANGE THROUGH MENTORING? */}
-        <section className="mx-auto max-w-[1240px] px-6 py-20 sm:px-10">
-          <h2 className="max-w-[680px] font-wix-display text-[2.25rem] font-medium leading-[1.08] tracking-[-0.03em] text-[#29253a] sm:text-[3.25rem]">
-            What can change through{' '}
-            <span className="relative inline-block">
-              mentoring?
-              <span
-                aria-hidden="true"
-                className="absolute -bottom-1 left-0 h-3 w-full -rotate-1 rounded-full bg-[#f6b47d]/65"
-              />
-            </span>
-          </h2>
+        {/* =====================================================================
+            7B. CONTINUOUS LOOP VIDEO (Figma Slide 16:9 - 1, id 1:3178 / 1:3676)
+           ===================================================================== */}
+        <section className="w-full overflow-hidden bg-white">
+          <video
+            src="/videos/unfoldinn-loop.mp4"
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="auto"
+            aria-label="Untangling perspectives into clarity"
+            className="block h-auto w-full object-cover"
+          />
+        </section>
 
-          <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        {/* =====================================================================
+            8. WHAT CAN CHANGE THROUGH MENTORING? (Figma 1:2704 / 1:3493)
+               5 Article Cards (227x231) -> ON_HOVER CHANGE_TO 1:708..1:791 (GENTLE 1.28s)
+           ===================================================================== */}
+        <section className="mx-auto max-w-[1240px] px-6 py-20 sm:px-10">
+          <div className="max-w-[760px]">
+            <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#765c9c] dark:text-[#c7b1ea]">
+              Possibilities, not promises
+            </p>
+            <h2 className="mt-3.5 font-wix-display text-[2.25rem] font-medium leading-[1.06] tracking-[-0.04em] text-[#29253a] sm:text-[3.25rem] lg:text-[60px] lg:leading-[62.4px] lg:tracking-[-2.4px] dark:text-white">
+              What can change through
+              <br />
+              <span className="relative inline-block">
+                <span className="relative z-10">mentoring?</span>
+                <BrushUnderline />
+              </span>
+            </h2>
+          </div>
+
+          <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
             {OUTCOMES.map((o) => {
               const Icon = o.icon;
               return (
-                <div
+                <motion.article
                   key={o.num}
-                  className="flex flex-col justify-between rounded-2xl border border-[#e5dfef] bg-white p-5 transition-shadow hover:shadow-md"
+                  whileHover={rm ? undefined : { y: -6, scale: 1.015 }}
+                  transition={FIGMA_GENTLE_1280}
+                  className="group flex min-h-[231px] flex-col justify-between rounded-[22px] border border-[#e5dfef] bg-white p-6 shadow-[0_2px_10px_rgba(41,37,58,0.03)] transition-colors duration-500 hover:border-[#765c9c]/60 hover:bg-[#faf8ff] dark:border-[#342d49] dark:bg-[#1d192b] dark:hover:bg-[#251f38]"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[11px] font-semibold text-[#765c9c]">
+                    <span className="font-mono text-[11px] font-semibold text-[#765c9c] dark:text-[#c7b1ea]">
                       {o.num}
                     </span>
-                    <Icon className="h-4 w-4 text-[#e39a5d]" />
+                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#f5f0ff] text-[#e39a5d] transition-colors duration-500 group-hover:bg-[#29253a] group-hover:text-[#ffe79a] dark:bg-[#262138]">
+                      <Icon className="h-4 w-4" />
+                    </span>
                   </div>
-                  <div className="mt-6">
-                    <h3 className="font-wix-display text-[20px] font-medium text-[#29253a]">
+                  <div className="mt-8">
+                    <h3 className="font-wix-display text-[22px] font-medium text-[#29253a] dark:text-white">
                       {o.title}
                     </h3>
-                    <p className="mt-1.5 font-wix-text text-[13px] leading-[1.55] text-[#686579]">
+                    <p className="mt-2 font-wix-text text-[13px] leading-[1.6] text-[#686579] dark:text-[#c9c3d5]">
                       {o.desc}
                     </p>
                   </div>
-                </div>
+                </motion.article>
               );
             })}
           </div>
         </section>
 
-        {/* 9. FOR PARENTS & FOR INSTITUTIONS SPLIT CARDS */}
+        {/* =====================================================================
+            9. FOR PARENTS & FOR INSTITUTIONS SPLIT CARDS (Figma 1:2753 / 1:3512)
+               583x380 each -> ON_HOVER CHANGE_TO 1:814 / 1:841 (GENTLE 1.28s)
+           ===================================================================== */}
         <section className="mx-auto max-w-[1240px] px-6 py-8 sm:px-10">
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-[24px] md:grid-cols-2">
             {/* For Parents */}
-            <div className="flex flex-col justify-between rounded-[28px] bg-[#eee6ff] p-8 sm:p-12">
+            <motion.div
+              whileHover={rm ? undefined : { y: -5 }}
+              transition={FIGMA_GENTLE_1280}
+              className="flex min-h-[380px] flex-col justify-between rounded-[28px] bg-[#eee6ff] p-8 sm:p-[55px]"
+            >
               <div>
-                <p className="font-wix-text text-[13px] font-extrabold uppercase tracking-[1.32px] text-[#524588]">
+                <p className="font-wix-text text-[12px] font-extrabold uppercase tracking-[1.32px] text-[#524588]">
                   For parents
                 </p>
-                <h3 className="mt-4 font-wix-display text-[28px] font-medium leading-[1.2] tracking-[-0.02em] text-[#29253a] sm:text-[34px]">
+                <h3 className="mt-4 font-wix-display text-[28px] font-medium leading-[1.18] tracking-[-0.02em] text-[#29253a] sm:text-[34px]">
                   Support their thinking, not just their decision.
                 </h3>
-                <p className="mt-4 font-wix-text text-[16px] leading-[1.65] text-[#686579]">
-                  Second Innings complements a parent&rsquo;s role by making space for reflection,
+                <p className="mt-4 max-w-[473px] font-wix-text text-[16px] leading-[1.65] text-[#686579]">
+                  Unfoldinn complements a parent&rsquo;s role by making space for reflection,
                   exploration and growing independence.
                 </p>
               </div>
               <Link
                 href="/for-parents"
-                className="mt-8 inline-flex h-12 w-fit items-center gap-2.5 rounded-[100px] border border-[#e5dfef] bg-white/80 px-6 font-wix-text text-[14px] font-semibold text-[#29253a] transition hover:bg-white"
+                className="group mt-8 inline-flex h-[48px] w-fit min-w-[256px] items-center justify-center gap-3 rounded-[100px] border border-[#e5dfef] bg-white/85 px-7 font-wix-text text-[14px] font-semibold text-[#29253a] transition-all duration-500 hover:bg-white"
               >
                 <span>Understand the approach</span>
                 <img
@@ -822,27 +1387,32 @@ export default function FigmaHomepage() {
                   width={20}
                   height={20}
                   aria-hidden="true"
+                  className="transition-transform duration-500 group-hover:translate-x-1"
                 />
               </Link>
-            </div>
+            </motion.div>
 
             {/* For Institutions */}
-            <div className="flex flex-col justify-between rounded-[28px] bg-[#f6b47d] p-8 sm:p-12">
+            <motion.div
+              whileHover={rm ? undefined : { y: -5 }}
+              transition={FIGMA_GENTLE_1280}
+              className="flex min-h-[380px] flex-col justify-between rounded-[28px] bg-[#f6b47d] p-8 sm:p-[55px]"
+            >
               <div>
-                <p className="font-wix-text text-[13px] font-extrabold uppercase tracking-[1.32px] text-[#524588]">
+                <p className="font-wix-text text-[12px] font-extrabold uppercase tracking-[1.32px] text-[#524588]">
                   For institutions
                 </p>
-                <h3 className="mt-4 font-wix-display text-[28px] font-medium leading-[1.2] tracking-[-0.02em] text-[#29253a] sm:text-[34px]">
+                <h3 className="mt-4 font-wix-display text-[28px] font-medium leading-[1.18] tracking-[-0.02em] text-[#29253a] sm:text-[34px]">
                   Life readiness belongs alongside academics.
                 </h3>
-                <p className="mt-4 font-wix-text text-[16px] leading-[1.65] text-[#4c4050]">
+                <p className="mt-4 max-w-[473px] font-wix-text text-[16px] leading-[1.65] text-[#4c4050]">
                   Explore thoughtful mentoring conversations and programmes for students navigating
                   choices and transitions.
                 </p>
               </div>
               <Link
                 href="/for-institutions"
-                className="mt-8 inline-flex h-12 w-fit items-center gap-2.5 rounded-[100px] bg-[#29253a] px-6 font-wix-text text-[14px] font-semibold text-white transition hover:bg-[#3a3451]"
+                className="group mt-8 inline-flex h-[48px] w-fit min-w-[256px] items-center justify-center gap-3 rounded-[100px] bg-[#29253a] px-7 font-wix-text text-[14px] font-semibold text-white transition-all duration-500 hover:bg-[#3a3451]"
               >
                 <span>Explore a collaboration</span>
                 <img
@@ -851,190 +1421,392 @@ export default function FigmaHomepage() {
                   width={20}
                   height={20}
                   aria-hidden="true"
+                  className="transition-transform duration-500 group-hover:translate-x-1"
                 />
               </Link>
-            </div>
+            </motion.div>
           </div>
         </section>
 
-        {/* 10. STUDENT VOICES */}
-        <section className="mx-auto max-w-[1240px] px-6 py-20 sm:px-10">
-          <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
-            <div>
-              <p className="font-wix-text text-[11px] font-bold uppercase tracking-[1.32px] text-[#765c9c]">
-                Possibilities, not promises
-              </p>
-              <h2 className="mt-3 font-wix-display text-[2.25rem] font-medium leading-[1.08] tracking-[-0.03em] text-[#29253a] sm:text-[3.25rem]">
-                Voices from students &amp; alumni.
-              </h2>
+        {/* =====================================================================
+            10. STUDENT VOICES + FLOATING BADGE PORTRAIT + CONTINUOUS MARQUEE
+                (Figma 1:2974 / 1:3643: Group 38 ON_HOVER 0.5s EASE_OUT +
+                 Component 1 AFTER_DELAY 0.5s -> LINEAR 10s marquee)
+           ===================================================================== */}
+        <section className="relative overflow-hidden py-20">
+          {/* Figma background soft ellipses (Ellipse 4 & Ellipse 3) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-40 left-10 h-[520px] w-[520px] rounded-full bg-[#f5f0ff]/75 blur-3xl dark:bg-[#251f38]/40"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute right-10 bottom-0 h-[560px] w-[560px] rounded-full bg-[#fcefee]/70 blur-3xl dark:bg-[#3d2c2e]/30"
+          />
+
+          <div className="relative mx-auto max-w-[1240px] px-6 sm:px-10">
+            <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
+              <div>
+                <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#765c9c] dark:text-[#c7b1ea]">
+                  Possibilities, not promises
+                </p>
+                <h2 className="mt-3.5 font-wix-display text-[2.25rem] font-medium leading-[1.06] tracking-[-0.04em] text-[#29253a] sm:text-[3.25rem] lg:text-[60px] lg:leading-[62.4px] lg:tracking-[-2.4px] dark:text-white">
+                  Voices from students
+                  <br />
+                  &amp; <span className="relative inline-block">alumni.<BrushUnderline /></span>
+                </h2>
+              </div>
+
+              {/* Social Proof Avatars (Figma 1:2989) */}
+              <div className="flex items-center gap-3.5 pb-2">
+                <div className="flex -space-x-2.5">
+                  {[
+                    '/images/students/avatar-1.webp',
+                    '/images/students/avatar-2.webp',
+                    '/images/students/avatar-3.webp',
+                    '/images/students/avatar-4.webp',
+                  ].map((src) => (
+                    <img
+                      key={src}
+                      src={src}
+                      alt=""
+                      width={37}
+                      height={37}
+                      className="h-[37px] w-[37px] rounded-full border-2 border-white object-cover shadow-sm"
+                    />
+                  ))}
+                </div>
+                <span className="font-wix-text text-[14px] font-semibold text-[#29253a] dark:text-white">
+                  Trusted by 3k+ Students Globally
+                </span>
+              </div>
             </div>
 
-            <div className="flex items-center gap-3">
-              <div className="flex -space-x-2">
-                {[
-                  '/images/students/avatar-1.webp',
-                  '/images/students/avatar-2.webp',
-                  '/images/students/avatar-3.webp',
-                  '/images/students/avatar-4.webp',
-                ].map((src) => (
+            <div className="mt-12 grid grid-cols-1 items-end gap-10 lg:grid-cols-12">
+              {/* Left HeroVisualsAndBadges / Group 38 (Figma 1:3400 -> ON_HOVER 0.5s EASE_OUT) */}
+              <motion.div
+                whileHover={rm ? undefined : 'hovered'}
+                className="relative mx-auto flex h-[430px] w-full max-w-[480px] items-center justify-center lg:col-span-5"
+              >
+                {/* Subtle circular backdrop (430x430) */}
+                <div
+                  aria-hidden="true"
+                  className="absolute h-[360px] w-[360px] rounded-full bg-[#f1ecfb] sm:h-[410px] sm:w-[410px] dark:bg-[#241e36]"
+                />
+
+                {/* Portrait Image Card (334x417) */}
+                <div className="relative h-[390px] w-[310px] overflow-hidden rounded-[26px] bg-[#eee6ff] shadow-md sm:h-[417px] sm:w-[334px]">
                   <img
-                    key={src}
-                    src={src}
-                    alt=""
-                    className="h-8 w-8 rounded-full border-2 border-white object-cover"
+                    src="/images/students/group-featured.webp"
+                    alt="Deepak Sogani mentoring students"
+                    className="h-full w-full object-cover"
                   />
-                ))}
-              </div>
-              <span className="font-wix-text text-[13px] font-semibold text-[#29253a]">
-                Trusted by 3k+ Students Globally
-              </span>
-            </div>
-          </div>
+                </div>
 
-          <div className="mt-10 grid grid-cols-1 gap-5 lg:grid-cols-12">
-            {/* Featured Group Photo */}
-            <div className="relative overflow-hidden rounded-[24px] bg-[#f5f0ff] lg:col-span-5">
-              <img
-                src="/images/students/group-featured.webp"
-                alt="Deepak Sogani with students"
-                className="h-full min-h-[340px] w-full object-cover"
-              />
-              <div className="absolute inset-x-4 bottom-4 flex flex-wrap gap-2">
-                {['Exposure', 'Confidence', 'Choices', 'Meaningful perspectives'].map((tag) => (
-                  <span
-                    key={tag}
-                    className="rounded-full bg-white/95 px-3 py-1 font-wix-text text-[11px] font-semibold text-[#29253a] shadow-sm"
-                  >
-                    {tag}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            {/* Student Cards Grid */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-7 lg:grid-cols-3">
-              {STUDENT_CARDS.map((s, idx) => (
+                {/* Floating Badge 1: Top-Left ("Guided by / Experience", Figma 1:3404) */}
                 <motion.div
-                  key={s.name}
-                  initial={{ opacity: 0, y: 20 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.15 }}
-                  transition={{ duration: 0.45, delay: idx * 0.06 }}
-                  whileHover={{ y: -4 }}
-                  className="group relative overflow-hidden rounded-[20px] bg-[#29253a] text-white"
+                  variants={{ hovered: { x: -6, y: -4 } }}
+                  transition={FIGMA_EASE_OUT_500}
+                  className="absolute top-14 left-0 flex items-center gap-2.5 rounded-2xl border border-[#e5dfef] bg-white px-3.5 py-2.5 shadow-[0_10px_25px_rgba(41,37,58,0.1)] dark:border-[#342d49] dark:bg-[#1d192b]"
                 >
-                  <img
-                    src={s.img}
-                    alt={s.name}
-                    className="h-52 w-full object-cover opacity-80 transition-transform duration-500 group-hover:scale-105"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#29253a] via-[#29253a]/40 to-transparent" />
-                  <div className="absolute inset-x-4 bottom-4">
-                    <p className="line-clamp-2 font-wix-text text-[11px] leading-[1.45] text-[#e5dfef]">
-                      &ldquo;{s.quote}&rdquo;
-                    </p>
-                    <div className="mt-2 font-wix-display text-[15px] font-medium text-white">
-                      {s.name}
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#ffe79a] text-[#29253a]">
+                    <Star className="h-3.5 w-3.5 fill-current" />
+                  </span>
+                  <div>
+                    <div className="font-wix-text text-[10px] text-[#686579] dark:text-[#b4acc6]">
+                      Guided by
                     </div>
-                    <div className="font-wix-text text-[10px] text-[#f6b47d]">{s.meta}</div>
+                    <div className="font-wix-display text-[13px] font-bold text-[#29253a] dark:text-white">
+                      Experience
+                    </div>
                   </div>
                 </motion.div>
-              ))}
+
+                {/* Floating Badge 2: Bottom-Left ("Real conversations. / Meaningful perspectives.", Figma 1:3412) */}
+                <motion.div
+                  variants={{ hovered: { x: -6, y: 4 } }}
+                  transition={FIGMA_EASE_OUT_500}
+                  className="absolute bottom-10 left-0 flex items-center gap-2.5 rounded-2xl border border-[#e5dfef] bg-white px-4 py-2.5 shadow-[0_10px_25px_rgba(41,37,58,0.1)] dark:border-[#342d49] dark:bg-[#1d192b]"
+                >
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-[#3d734f]" />
+                  <div>
+                    <div className="font-wix-text text-[10px] text-[#686579] dark:text-[#b4acc6]">
+                      Real conversations.
+                    </div>
+                    <div className="font-wix-display text-[12.5px] font-bold text-[#29253a] dark:text-white">
+                      Meaningful perspectives.
+                    </div>
+                  </div>
+                </motion.div>
+
+                {/* Floating Badge 3: Middle-Right ("Confidence / to make your own / Choices", Figma 1:3418) */}
+                <motion.div
+                  variants={{ hovered: { x: 6, y: -4 } }}
+                  transition={FIGMA_EASE_OUT_500}
+                  className="absolute top-10 right-0 rounded-2xl border border-[#e5dfef] bg-white px-4 py-3.5 shadow-[0_12px_28px_rgba(41,37,58,0.12)] dark:border-[#342d49] dark:bg-[#1d192b]"
+                >
+                  <div className="font-wix-display text-[15px] font-bold text-[#29253a] dark:text-white">
+                    Confidence
+                  </div>
+                  <div className="mt-0.5 font-wix-text text-[10.5px] text-[#686579] dark:text-[#b4acc6]">
+                    to make your own
+                  </div>
+                  <div className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[#f5f0ff] px-2.5 py-0.5 font-wix-display text-[13px] font-bold text-[#765c9c] dark:bg-[#262138] dark:text-[#f6b47d]">
+                    <span>Choices</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden="true" />
+                  </div>
+                </motion.div>
+              </motion.div>
+
+              {/* Right Continuous Horizontal Student Carousel / Marquee (Component 1: 211x276 cards, LINEAR) */}
+              <div
+                onMouseEnter={() => setMarqueePaused(true)}
+                onMouseLeave={() => setMarqueePaused(false)}
+                className="overflow-hidden lg:col-span-7"
+              >
+                <div
+                  className="flex w-max gap-[15px]"
+                  style={
+                    rm
+                      ? undefined
+                      : {
+                          animation: 'marquee 28s linear infinite',
+                          animationPlayState: marqueePaused ? 'paused' : 'running',
+                        }
+                  }
+                >
+                  {[...testimonials, ...testimonials].map((s, idx) => {
+                    const cardInner = (
+                      <>
+                        <img
+                          src={s.img}
+                          alt={s.name}
+                          className="h-full w-full object-cover opacity-85 grayscale transition-all duration-700 group-hover:scale-105 group-hover:grayscale-0"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#29253a] via-[#29253a]/35 to-transparent" />
+
+                        {/* Top-right 24px circular arrow indicator (opens postUrl if provided) */}
+                        <div className="absolute top-4 right-4 flex h-[24px] w-[24px] items-center justify-center rounded-full bg-white/20 backdrop-blur-sm transition-transform duration-300 group-hover:scale-110 group-hover:bg-white/35">
+                          <img
+                            src="/figma-home/dd381150caf93da0.svg"
+                            alt=""
+                            width={12}
+                            height={12}
+                            aria-hidden="true"
+                          />
+                        </div>
+
+                        {/* Bottom copy & subtle indicator dots (Figma Frame 1014) */}
+                        <div className="absolute inset-x-4 bottom-4">
+                          <p className="line-clamp-2 font-wix-text text-[11px] leading-[1.45] text-[#e5dfef]">
+                            &ldquo;{s.quote}&rdquo;
+                          </p>
+                          <div className="mt-2 flex items-end justify-between gap-2">
+                            <div>
+                              <div className="font-wix-display text-[14.5px] font-semibold leading-tight text-white">
+                                {s.name}
+                              </div>
+                              <div className="mt-0.5 font-wix-text text-[10px] text-[#f6b47d]">
+                                {s.meta}
+                              </div>
+                            </div>
+                            <div aria-hidden="true" className="flex items-center gap-1 pb-1">
+                              <span className="h-1.5 w-3 rounded-full bg-[#ffe79a]" />
+                              <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
+                              <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    );
+
+                    return s.postUrl ? (
+                      <a
+                        key={`${s.name}-${idx}`}
+                        href={s.postUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Read ${s.name}'s post`}
+                        className="group relative block h-[276px] w-[211px] shrink-0 overflow-hidden rounded-[20px] bg-[#29253a] text-white shadow-sm"
+                      >
+                        {cardInner}
+                      </a>
+                    ) : (
+                      <div
+                        key={`${s.name}-${idx}`}
+                        className="group relative h-[276px] w-[211px] shrink-0 overflow-hidden rounded-[20px] bg-[#29253a] text-white shadow-sm"
+                      >
+                        {cardInner}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
         </section>
 
-        {/* 11. FREQUENTLY ASKED QUESTIONS */}
-        <section className="relative overflow-hidden bg-[#29253a] py-20 text-white">
+        {/* =====================================================================
+            11. FREQUENTLY ASKED QUESTIONS (Figma Frame 1016 / 1:2920)
+                Outer textured canvas + Rounded inner container + Left Illustration + Right Accordion
+           ===================================================================== */}
+        <section className="relative overflow-hidden bg-[#29253a] px-4 py-14 text-white sm:px-10 sm:py-16">
           <img
             src="/images/faq/faq-backdrop.webp"
             alt=""
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20"
           />
-          <div className="relative mx-auto grid max-w-[1240px] grid-cols-1 gap-12 px-6 sm:px-10 lg:grid-cols-12">
-            <div className="lg:col-span-5">
-              <h2 className="font-wix-display text-[2.25rem] font-medium leading-[1.1] text-white sm:text-[3rem]">
-                Frequently asked questions
-              </h2>
-            </div>
 
-            <div className="divide-y divide-white/15 lg:col-span-7">
-              {FAQS.map((item, idx) => {
-                const open = openFaq === idx;
-                return (
-                  <div key={item.q} className="py-5">
-                    <button
-                      type="button"
-                      onClick={() => setOpenFaq(open ? -1 : idx)}
-                      className="flex w-full items-center justify-between gap-4 text-left"
-                    >
-                      <span className="font-wix-display text-[18px] font-medium text-white sm:text-[20px]">
-                        {item.q}
-                      </span>
-                      <ChevronDown
-                        className={`h-5 w-5 shrink-0 text-[#f6b47d] transition-transform ${
-                          open ? 'rotate-180' : ''
-                        }`}
-                      />
-                    </button>
-                    <AnimatePresence>
-                      {open && (
-                        <motion.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: 'auto', opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{ duration: 0.25 }}
-                          className="overflow-hidden"
-                        >
-                          <p className="mt-3 font-wix-text text-[14px] leading-[1.65] text-[#c9c3d5]">
-                            {item.a}
-                          </p>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                );
-              })}
+          <div className="relative mx-auto max-w-[1122px] rounded-[32px] border border-white/12 bg-[#231f33]/85 px-6 py-12 backdrop-blur-md sm:px-12 sm:py-14 lg:px-[72px]">
+            <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-12">
+              {/* Left Column: Title + Custom Hand-Crafted Sitting Person & Question-Mark SVG Illustration (Figma 1:2928) */}
+              <div className="lg:col-span-5">
+                <p className="font-wix-text text-[11px] font-bold uppercase tracking-[1.32px] text-[#f6b47d]">
+                  Common questions
+                </p>
+                <h2 className="mt-3 font-wix-display text-[2.25rem] font-medium leading-[1.1] text-white sm:text-[2.85rem]">
+                  Frequently asked questions
+                </h2>
+
+                {/* Custom vector illustration matching Figma node 1:2928 ("Sitting user with laptop thinking below large question mark") */}
+                <div className="mt-8 flex justify-center lg:justify-start">
+                  <svg
+                    width="270"
+                    height="250"
+                    viewBox="0 0 270 250"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                    className="max-w-full"
+                  >
+                    {/* Soft ambient glow */}
+                    <circle cx="132" cy="132" r="96" fill="#765C9C" fillOpacity="0.18" />
+                    {/* Floating Large Question Mark above character */}
+                    <path
+                      d="M120 42C120 30 129 22 141 22C153 22 161 30 161 40C161 49 153 54 145 59C141 62 140 66 140 72"
+                      stroke="#FFE79A"
+                      strokeWidth="5"
+                      strokeLinecap="round"
+                    />
+                    <circle cx="140" cy="85" r="3.5" fill="#F6B47D" />
+                    {/* Small sparkle accents */}
+                    <path
+                      d="M84 62L86.5 68.5L93 71L86.5 73.5L84 80L81.5 73.5L75 71L81.5 68.5L84 62Z"
+                      fill="#F6B47D"
+                      fillOpacity="0.85"
+                    />
+                    <circle cx="192" cy="66" r="4" fill="#EEE6FF" fillOpacity="0.6" />
+                    {/* Cushioned seat / floor line */}
+                    <ellipse cx="134" cy="222" rx="84" ry="12" fill="#181524" />
+                    {/* Seated young person silhouette with warm editorial strokes */}
+                    <circle cx="122" cy="118" r="16" fill="#F6B47D" />
+                    <path
+                      d="M108 112C110 101 126 98 135 106C139 109 140 115 138 119C132 114 118 114 108 112Z"
+                      fill="#29253A"
+                    />
+                    {/* Torso */}
+                    <path
+                      d="M98 156C98 143 108 136 122 136C136 136 146 144 148 158L152 194H94L98 156Z"
+                      fill="#EEE6FF"
+                    />
+                    {/* Crossed legs */}
+                    <path
+                      d="M86 204C86 196 98 190 132 190C166 190 180 196 180 205C180 213 164 217 132 217C100 217 86 212 86 204Z"
+                      fill="#765C9C"
+                    />
+                    {/* Laptop resting on lap */}
+                    <rect
+                      x="116"
+                      y="156"
+                      width="54"
+                      height="34"
+                      rx="6"
+                      fill="#FFE79A"
+                      stroke="#29253A"
+                      strokeWidth="2.5"
+                    />
+                    <circle cx="143" cy="173" r="4" fill="#29253A" />
+                    <path
+                      d="M108 190H176"
+                      stroke="#FAF8FF"
+                      strokeWidth="4"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </div>
+              </div>
+
+              {/* Right Column: Clean FAQ Accordion List (Figma 1:2931) */}
+              <div className="divide-y divide-white/15 lg:col-span-7">
+                {FAQS.map((item, idx) => {
+                  const open = openFaq === idx;
+                  return (
+                    <div key={item.q} className="py-5 first:pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setOpenFaq(open ? -1 : idx)}
+                        aria-expanded={open}
+                        className="flex w-full items-center justify-between gap-4 text-left"
+                      >
+                        <span className="font-wix-display text-[18px] font-medium leading-[1.35] text-white sm:text-[19.5px]">
+                          {item.q}
+                        </span>
+                        <ChevronDown
+                          className={`h-5 w-5 shrink-0 text-[#f6b47d] transition-transform duration-300 ${
+                            open ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                      <AnimatePresence initial={false}>
+                        {open && (
+                          <motion.div
+                            initial={{ height: 0, opacity: 0 }}
+                            animate={{ height: 'auto', opacity: 1 }}
+                            exit={{ height: 0, opacity: 0 }}
+                            transition={FIGMA_EASE_OUT_300}
+                            className="overflow-hidden"
+                          >
+                            <p className="mt-3.5 max-w-[480px] font-wix-text text-[14px] leading-[1.68] text-[#c9c3d5]">
+                              {item.a}
+                            </p>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </section>
 
-        {/* 12. FINAL CTA */}
+        {/* =====================================================================
+            12. FINAL CTA (Figma 1:3167 / 1:3671 — 1280x343)
+           ===================================================================== */}
         <section
-          className="px-6 py-20 text-center sm:px-10"
+          className="flex min-h-[343px] items-center justify-center px-6 py-16 text-center sm:px-10"
           style={{
             backgroundImage:
               'linear-gradient(165deg, rgb(238, 230, 255) 0%, rgb(248, 213, 194) 100%)',
           }}
         >
-          <div className="mx-auto max-w-[780px]">
+          <div className="mx-auto max-w-[868px]">
             <p className="font-wix-text text-[11px] font-bold uppercase tracking-[1.36px] text-[#765c9c]">
               A gentle place to begin
             </p>
-            <h2 className="mt-4 font-wix-display text-[2.25rem] font-normal leading-[1.1] tracking-[-0.03em] text-[#29253a] sm:text-[3.25rem]">
+            <h2 className="mt-3.5 font-wix-display text-[2.25rem] font-medium leading-[1.1] tracking-[-0.03em] text-[#29253a] sm:text-[3.35rem]">
               Your first step doesn&rsquo;t have to be a big one.
             </h2>
-            <p className="mt-4 font-wix-text text-[18px] text-[#686579]">
+            <p className="mt-3.5 font-wix-text text-[18px] text-[#686579]">
               Sometimes, it can simply be a conversation.
             </p>
-            <Link
-              href="/book"
-              className="group mt-8 inline-flex h-12 items-center justify-center gap-2.5 rounded-[100px] bg-[#29253a] px-7 font-wix-text text-[14px] font-semibold text-white transition-all hover:bg-[#3a3451]"
-            >
-              <span>Start a conversation</span>
-              <img
-                src="/icons/arrow-right-circle-cta.svg"
-                alt=""
-                width={20}
-                height={20}
-                aria-hidden="true"
-                className="h-5 w-5 transition-transform group-hover:translate-x-0.5"
-              />
-            </Link>
+            <div className="mt-8">
+              <FigmaPrimaryLink href="/book" label="Start a conversation" reducedMotion={rm} />
+            </div>
           </div>
         </section>
       </div>
-    </MotionConfig>
+    </>
   );
 }
