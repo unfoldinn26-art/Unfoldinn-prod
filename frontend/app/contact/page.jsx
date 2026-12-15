@@ -109,6 +109,8 @@ export default function Contact() {
         meta={['Get in Touch', 'Direct Channels', 'Jaipur, India']}
         title="Direct, human perspective."
         lede="Whether you are a student exploring next steps, a parent looking to support your child, or an institution evaluating our student development layer, we are here to talk."
+        image="/images/approach/approach-4.webp"
+        imageAlt="Warm mentoring conversation space"
       />
 
       {/* S2: Contact Channels */}

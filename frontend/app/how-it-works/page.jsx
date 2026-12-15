@@ -89,6 +89,8 @@ export default function HowItWorksPage() {
         meta={['A Human Process, Not a Formula', '5 Steps', '1:1 Mentoring']}
         title="How a conversation moves forward."
         lede="Structured enough to create momentum. Flexible enough to meet a young person where they actually are."
+        image="/images/hero/hero-collage-1.webp"
+        imageAlt="One-to-one mentoring conversation"
       >
         <Link
           href="/book"

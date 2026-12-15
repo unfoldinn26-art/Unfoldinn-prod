@@ -62,6 +62,8 @@ export default function ResourcesPage() {
         meta={['Perspectives', 'Frameworks', 'Articles']}
         title="Perspectives, frameworks &amp; insights."
         lede="Ideas, reflection models, and practical frameworks to help you think, decide, and grow."
+        image="/images/clarity/clarity-6.webp"
+        imageAlt="Student learning and reflection"
       />
 
       {/* S2: Category Tabs */}

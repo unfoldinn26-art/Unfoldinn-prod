@@ -384,3 +384,24 @@ div[id*="g_id"] iframe {
   color-scheme: light dark !important;
 }
 
+/* Continuous horizontal testimonial marquee (never tree-shaken by Tailwind) */
+@keyframes unfoldinn-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.unfoldinn-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: unfoldinn-marquee 26s linear infinite;
+}
+
+.unfoldinn-marquee-track:hover {
+  animation-play-state: paused;
+}
+

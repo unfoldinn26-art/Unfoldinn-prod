@@ -95,6 +95,8 @@ export default function ForParentsPage() {
         meta={['For Parents', 'Ages 16–25', 'Safeguarded Space']}
         title="Support their thinking, not just their decision."
         lede="Unfoldinn complements a parent’s role by offering an objective, calm sounding board where young people can reflect honestly and grow into independent decision-makers."
+        image="/images/clarity/clarity-1.webp"
+        imageAlt="Supportive mentoring conversation with family perspective"
       >
         <div className="flex flex-wrap items-center gap-4">
           <Link

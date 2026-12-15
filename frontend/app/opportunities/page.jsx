@@ -237,6 +237,8 @@ export default function OpportunitiesPage() {
         meta={['Curated Knowledge Bank', 'Hand-Selected', 'Verified Pathways']}
         title="Curated opportunities. Not random links."
         lede="Every opportunity here is hand-selected for relevance to your mentoring journey. We help you understand fit, eligibility, and the practical next step."
+        image="/images/clarity/clarity-2.webp"
+        imageAlt="Exploring wider opportunities and pathways"
       />
 
       {/* S2: Filter Chips */}

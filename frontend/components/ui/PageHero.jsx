@@ -3,13 +3,16 @@ import Breadcrumbs from './Breadcrumbs';
 
 /**
  * Shared interior-page hero styled to match the Figma Unfoldinn theme:
- * Lavender-to-peach rounded container, Wix Madefor Display heading, and plum-charcoal ink.
+ * Lavender-to-peach rounded container, Wix Madefor Display heading, plum-charcoal ink,
+ * and optional right-hand editorial photo card.
  */
 export default function PageHero({
   breadcrumbs,
   meta = [],
   title,
   lede,
+  image,
+  imageAlt = '',
   children,
   className = '',
 }) {
@@ -23,36 +26,56 @@ export default function PageHero({
         }}
       >
         {breadcrumbs && <Breadcrumbs items={breadcrumbs} />}
-        <RevealGroup>
-          {meta.length > 0 && (
-            <RevealItem className="mb-4 sm:mb-6 flex flex-wrap items-center gap-x-3 sm:gap-x-5 gap-y-1.5">
-              {meta.map((m, i) => (
-                <span
-                  key={i}
-                  className="inline-flex items-center gap-3 font-wix-text text-[11px] font-bold uppercase tracking-[0.12em] text-[#765c9c]"
-                >
-                  {i > 0 && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#e39a5d]" />}
-                  {m}
-                </span>
-              ))}
-            </RevealItem>
-          )}
-          <RevealItem
-            as="h1"
-            className="max-w-[72rem] font-wix-display text-[clamp(2.1rem,5vw,4.25rem)] font-medium leading-[1.06] tracking-[-0.03em] text-[#29253a] break-words"
-          >
-            {title}
-          </RevealItem>
-          {lede && (
+        <div
+          className={
+            image
+              ? 'grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-10'
+              : undefined
+          }
+        >
+          <RevealGroup className={image ? 'lg:col-span-7' : undefined}>
+            {meta.length > 0 && (
+              <RevealItem className="mb-4 sm:mb-6 flex flex-wrap items-center gap-x-3 sm:gap-x-5 gap-y-1.5">
+                {meta.map((m, i) => (
+                  <span
+                    key={i}
+                    className="inline-flex items-center gap-3 font-wix-text text-[11px] font-bold uppercase tracking-[0.12em] text-[#765c9c]"
+                  >
+                    {i > 0 && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#e39a5d]" />}
+                    {m}
+                  </span>
+                ))}
+              </RevealItem>
+            )}
             <RevealItem
-              as="p"
-              className="mt-5 max-w-[60ch] font-wix-text text-[1rem] leading-[1.65] text-[#4c465d] sm:text-[1.0625rem]"
+              as="h1"
+              className="max-w-[72rem] font-wix-display text-[clamp(2.1rem,5vw,4.25rem)] font-medium leading-[1.06] tracking-[-0.03em] text-[#29253a] break-words"
             >
-              {lede}
+              {title}
             </RevealItem>
+            {lede && (
+              <RevealItem
+                as="p"
+                className="mt-5 max-w-[60ch] font-wix-text text-[1rem] leading-[1.65] text-[#4c465d] sm:text-[1.0625rem]"
+              >
+                {lede}
+              </RevealItem>
+            )}
+            {children && <RevealItem className="mt-6 sm:mt-8">{children}</RevealItem>}
+          </RevealGroup>
+
+          {image && (
+            <div className="lg:col-span-5">
+              <div className="overflow-hidden rounded-[24px] border-[4px] border-white/80 bg-white shadow-[0_14px_30px_-8px_rgba(41,37,58,0.16)] aspect-[4/3]">
+                <img
+                  src={image}
+                  alt={imageAlt}
+                  className="h-full w-full object-cover"
+                />
+              </div>
+            </div>
           )}
-          {children && <RevealItem className="mt-6 sm:mt-8">{children}</RevealItem>}
-        </RevealGroup>
+        </div>
       </div>
     </section>
   );

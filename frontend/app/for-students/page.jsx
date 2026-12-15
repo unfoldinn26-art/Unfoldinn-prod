@@ -95,6 +95,8 @@ export default function ForStudentsPage() {
         meta={['For Students', 'Ages 16–25', '1:1 Mentoring']}
         title="You have the information. What you need is perspective."
         lede="A calm, honest space to talk through what is on your mind, see beyond familiar options, and choose a next step you actually own."
+        image="/images/hero/hero-collage-3.webp"
+        imageAlt="Students discussing choices and perspectives together"
       >
         <div className="flex flex-wrap items-center gap-4">
           <Link
