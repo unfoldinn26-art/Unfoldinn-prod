@@ -319,7 +319,7 @@ function requireInternalApiKeyMiddleware(req, res, next) {
   const expected = (process.env.INTERNAL_API_SECRET || '').trim();
   if (!expected) return next();
   if (req.method === 'OPTIONS') return next();
-  if (INTERNAL_KEY_EXEMPT_PATHS.has(req.path)) return next();
+  if (INTERNAL_KEY_EXEMPT_PATHS.has(req.path) || req.path.startsWith('/api/cron/')) return next();
 
   const provided = String(req.headers['x-unfoldinn-internal-key'] || '').trim();
   if (!provided || provided.length !== expected.length) {

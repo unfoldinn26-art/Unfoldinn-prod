@@ -15,5 +15,15 @@
   ],
   "env": {
     "NODE_ENV": "production"
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/notifications",
+      "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/cron/reconcile",
+      "schedule": "30 2 * * *"
+    }
+  ]
 }

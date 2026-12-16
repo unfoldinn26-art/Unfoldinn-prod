@@ -7,6 +7,7 @@ const {
   sendBookingStatusUpdateEmail,
   sendSevenDayFollowUpEmail
 } = require('../services/emailService');
+const { enqueueAndTryDeliver } = require('../services/notificationQueue');
 const {
   ensureBookingCalendarAndMeet,
   updateBookingCalendarEvent,
@@ -180,8 +181,9 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
     }
 
     const topicText = String(req.body.topic || req.body.concern || '').trim();
-    const dedupKey = req.body.idempotencyKey
-      ? String(req.body.idempotencyKey).trim()
+    const headerIdempotencyKey = req.headers['x-idempotency-key'];
+    const dedupKey = (headerIdempotencyKey || req.body.idempotencyKey)
+      ? String(headerIdempotencyKey || req.body.idempotencyKey).trim()
       : computeDedupFingerprint([user?.id || resolvedPhone, topicText, req.body.preferredDate, req.body.preferredTime]);
 
     if (!isAdminManual) {
@@ -338,17 +340,24 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
     }
 
     const formatted = formatBooking(booking);
-    // Dispatch confirmation emails without blocking the HTTP response
-    sendBookingConfirmationEmails(formatted, {
-      stage: formatted.status === 'confirmed' ? 'confirmed' : 'created'
-    }).catch((err) => console.warn('[Bookings] Async email notice:', err.message));
+    const emailStage = formatted.status === 'confirmed' ? 'confirmed' : 'created';
+    // Durably persist in NotificationJob outbox and attempt immediate bounded delivery
+    const delivery = await enqueueAndTryDeliver({
+      idempotencyKey: `booking:${formatted.id}:${emailStage}`,
+      jobType: emailStage === 'confirmed' ? 'BOOKING_CONFIRMED' : 'BOOKING_CREATED',
+      recipient: formatted.email || process.env.ADMIN_NOTIFICATION_EMAIL || 'unfoldinn26@gmail.com',
+      payload: { booking: formatted, stage: emailStage },
+      immediateTimeoutMs: 3500
+    });
 
     res.status(201).json({
       success: true,
       data: formatted,
       emailNotifications: {
         userNotified: true,
-        adminNotified: true
+        adminNotified: true,
+        deliveredImmediately: Boolean(delivery.deliveredNow),
+        queuedForRetry: Boolean(delivery.deferredToCron)
       }
     });
   } catch (error) {

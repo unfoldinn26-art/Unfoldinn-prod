@@ -1,5 +1,16 @@
 const { Cashfree, CFEnvironment } = require('cashfree-pg');
 
+const CASHFREE_CREATE_TIMEOUT_MS = 6500;
+const CASHFREE_FETCH_TIMEOUT_MS = 5000;
+
+function withTimeout(promise, ms, label) {
+  let timer;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
+}
+
 /**
  * Cashfree Payment Gateway Service
  * Handles order creation, payment status polling, and webhook verification.
@@ -72,12 +83,13 @@ async function createPaymentOrder({
   };
 
   // Cashfree in PRODUCTION strictly requires notify_url to be an HTTPS URL.
-  // Only include notify_url if it is a valid https URL.
+  // Never silently fall back to a stale legacy deployment domain in production.
+  const isProduction = (process.env.CASHFREE_ENVIRONMENT || 'PRODUCTION').toUpperCase() === 'PRODUCTION';
   let resolvedNotify = notifyUrl;
   if (!resolvedNotify && process.env.BACKEND_URL && process.env.BACKEND_URL.startsWith('https://')) {
-    resolvedNotify = `${process.env.BACKEND_URL}/api/payment/webhook`;
-  } else if (!resolvedNotify) {
-    resolvedNotify = 'https://second-innings-eight.vercel.app/api/payment/webhook';
+    resolvedNotify = `${process.env.BACKEND_URL.replace(/\/+$/, '')}/api/payment/webhook`;
+  } else if (!resolvedNotify && isProduction) {
+    throw new Error('BACKEND_URL (https) must be configured in production for Cashfree webhook delivery.');
   }
 
   if (resolvedNotify && resolvedNotify.startsWith('https://')) {
@@ -99,7 +111,11 @@ async function createPaymentOrder({
   };
 
   try {
-    const response = await client.PGCreateOrder(orderRequest);
+    const response = await withTimeout(
+      client.PGCreateOrder(orderRequest),
+      CASHFREE_CREATE_TIMEOUT_MS,
+      'Cashfree PGCreateOrder'
+    );
     return response.data;
   } catch (error) {
     const errorDetails = error.response ? error.response.data : error.message;
@@ -117,7 +133,11 @@ async function getOrderDetails(orderId) {
   if (!client) throw new Error('Cashfree not configured');
 
   try {
-    const response = await client.PGFetchOrder(orderId);
+    const response = await withTimeout(
+      client.PGFetchOrder(orderId),
+      CASHFREE_FETCH_TIMEOUT_MS,
+      'Cashfree PGFetchOrder'
+    );
     return response.data;
   } catch (error) {
     const errorDetails = error.response ? error.response.data : error.message;
@@ -135,7 +155,11 @@ async function getOrderPayments(orderId) {
   if (!client) throw new Error('Cashfree not configured');
 
   try {
-    const response = await client.PGOrderFetchPayments(orderId);
+    const response = await withTimeout(
+      client.PGOrderFetchPayments(orderId),
+      CASHFREE_FETCH_TIMEOUT_MS,
+      'Cashfree PGOrderFetchPayments'
+    );
     return response.data;
   } catch (error) {
     const errorDetails = error.response ? error.response.data : error.message;

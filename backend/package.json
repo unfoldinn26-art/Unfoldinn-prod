@@ -10,9 +10,11 @@
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push",
     "migrate:neon": "node scripts/migrateMongoToNeon.js",
+    "migrate:r2": "node scripts/migrateTestimonialsToR2.js",
     "backup:dr": "node scripts/drBackupWorker.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1191.0",
     "@prisma/client": "^6.19.3",
     "bcryptjs": "^3.0.3",
     "cashfree-pg": "^6.0.6",

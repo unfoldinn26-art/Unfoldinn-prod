@@ -1,7 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const { prisma } = require('../config/prisma');
+const { RedisKeys, getCachedJson, setCachedJson, invalidateCacheKeys } = require('../config/redis');
 const { withId, withIds } = require('../utils/prismaCompat');
+
+const CACHE_KEY_RESOURCES = RedisKeys.cachePublic('resources:published');
+const invalidateResourceCaches = () => invalidateCacheKeys(CACHE_KEY_RESOURCES);
 const { protectAdmin, optionalAdmin } = require('../middleware/auth');
 
 function pickResourceFields(body, isUpdate = false) {
@@ -31,6 +35,17 @@ router.get('/', optionalAdmin, async (req, res, next) => {
   try {
     const { category, all, includeUnpublished } = req.query;
     const isAdminRequest = Boolean(req.admin) && (all === 'true' || includeUnpublished === 'true');
+    const isDefaultPublicQuery = !isAdminRequest && !category && !req.query.limit;
+
+    if (isDefaultPublicQuery) {
+      const cached = await getCachedJson(CACHE_KEY_RESOURCES);
+      if (cached) {
+        res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=600');
+        res.set('X-Cache', 'HIT');
+        return res.status(200).json(cached);
+      }
+    }
+
     const where = {};
 
     if (!isAdminRequest) where.isPublished = true;
@@ -42,10 +57,15 @@ router.get('/', optionalAdmin, async (req, res, next) => {
       orderBy: { createdAt: 'desc' },
       take: limit
     });
+    const payload = { success: true, count: resources.length, data: withIds(resources) };
+    if (isDefaultPublicQuery) {
+      await setCachedJson(CACHE_KEY_RESOURCES, payload, 300);
+    }
     if (!isAdminRequest) {
       res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=600');
+      res.set('X-Cache', 'MISS');
     }
-    res.status(200).json({ success: true, count: resources.length, data: withIds(resources) });
+    res.status(200).json(payload);
   } catch (error) {
     next(error);
   }
@@ -85,6 +105,7 @@ router.post('/', protectAdmin, async (req, res, next) => {
     const resource = await prisma.resource.create({
       data: pickResourceFields(req.body, false)
     });
+    await invalidateResourceCaches();
     res.status(201).json({ success: true, data: withId(resource) });
   } catch (error) {
     next(error);
@@ -98,6 +119,7 @@ router.put('/:id', protectAdmin, async (req, res, next) => {
       where: { id: req.params.id },
       data: pickResourceFields(req.body, true)
     });
+    await invalidateResourceCaches();
     res.status(200).json({ success: true, data: withId(resource) });
   } catch (error) {
     if (error.code === 'P2025') {
@@ -111,6 +133,7 @@ router.put('/:id', protectAdmin, async (req, res, next) => {
 router.delete('/:id', protectAdmin, async (req, res, next) => {
   try {
     await prisma.resource.delete({ where: { id: req.params.id } });
+    await invalidateResourceCaches();
     res.status(200).json({ success: true, message: 'Resource deleted' });
   } catch (error) {
     if (error.code === 'P2025') {

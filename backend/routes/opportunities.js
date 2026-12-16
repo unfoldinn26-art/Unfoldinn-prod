@@ -1,7 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const { prisma } = require('../config/prisma');
+const { RedisKeys, getCachedJson, setCachedJson, invalidateCacheKeys } = require('../config/redis');
 const { withId, withIds } = require('../utils/prismaCompat');
+
+const CACHE_KEY_FEATURED = RedisKeys.cachePublic('opportunities:featured');
+const CACHE_KEY_ACTIVE = RedisKeys.cachePublic('opportunities:active');
+const invalidateOpportunityCaches = () => invalidateCacheKeys(CACHE_KEY_FEATURED, CACHE_KEY_ACTIVE);
 const { protectAdmin, optionalAdmin } = require('../middleware/auth');
 
 function pickOpportunityFields(body, isUpdate = false) {
@@ -32,12 +37,23 @@ function pickOpportunityFields(body, isUpdate = false) {
 // GET /api/opportunities/featured - Get featured opportunities (Public)
 router.get('/featured', async (req, res, next) => {
   try {
+    const cached = await getCachedJson(CACHE_KEY_FEATURED);
+    if (cached) {
+      res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=600');
+      res.set('X-Cache', 'HIT');
+      return res.status(200).json(cached);
+    }
+
     const opportunities = await prisma.opportunity.findMany({
       where: { isActive: true, isFeatured: true },
       orderBy: { createdAt: 'desc' },
       take: 24
     });
-    res.status(200).json({ success: true, count: opportunities.length, data: withIds(opportunities) });
+    const payload = { success: true, count: opportunities.length, data: withIds(opportunities) };
+    await setCachedJson(CACHE_KEY_FEATURED, payload, 300);
+    res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=600');
+    res.set('X-Cache', 'MISS');
+    res.status(200).json(payload);
   } catch (error) {
     next(error);
   }
@@ -48,6 +64,17 @@ router.get('/', optionalAdmin, async (req, res, next) => {
   try {
     const { category, locationMode, search, all, includeInactive } = req.query;
     const isAdminRequest = Boolean(req.admin) && (all === 'true' || includeInactive === 'true');
+    const isDefaultPublicQuery = !isAdminRequest && !category && !locationMode && !search && !req.query.limit;
+
+    if (isDefaultPublicQuery) {
+      const cached = await getCachedJson(CACHE_KEY_ACTIVE);
+      if (cached) {
+        res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=600');
+        res.set('X-Cache', 'HIT');
+        return res.status(200).json(cached);
+      }
+    }
+
     const where = {};
 
     if (!isAdminRequest) where.isActive = true;
@@ -63,10 +90,15 @@ router.get('/', optionalAdmin, async (req, res, next) => {
       orderBy: { createdAt: 'desc' },
       take: limit
     });
+    const payload = { success: true, count: opportunities.length, data: withIds(opportunities) };
+    if (isDefaultPublicQuery) {
+      await setCachedJson(CACHE_KEY_ACTIVE, payload, 300);
+    }
     if (!isAdminRequest) {
       res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=600');
+      res.set('X-Cache', 'MISS');
     }
-    res.status(200).json({ success: true, count: opportunities.length, data: withIds(opportunities) });
+    res.status(200).json(payload);
   } catch (error) {
     next(error);
   }
@@ -91,6 +123,7 @@ router.post('/', protectAdmin, async (req, res, next) => {
     const opportunity = await prisma.opportunity.create({
       data: pickOpportunityFields(req.body, false)
     });
+    await invalidateOpportunityCaches();
     res.status(201).json({ success: true, data: withId(opportunity) });
   } catch (error) {
     next(error);
@@ -104,6 +137,7 @@ router.put('/:id', protectAdmin, async (req, res, next) => {
       where: { id: req.params.id },
       data: pickOpportunityFields(req.body, true)
     });
+    await invalidateOpportunityCaches();
     res.status(200).json({ success: true, data: withId(opportunity) });
   } catch (error) {
     if (error.code === 'P2025') {
@@ -120,6 +154,7 @@ router.delete('/:id', protectAdmin, async (req, res, next) => {
       where: { id: req.params.id },
       data: { isActive: false }
     });
+    await invalidateOpportunityCaches();
     res.status(200).json({ success: true, data: {} });
   } catch (error) {
     if (error.code === 'P2025') {

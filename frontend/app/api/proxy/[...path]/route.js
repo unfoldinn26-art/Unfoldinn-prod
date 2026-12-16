@@ -32,6 +32,9 @@ async function proxyRequest(request, { params }) {
     if (val) headers.set(name, val);
   }
 
+  const requestId = request.headers.get('x-request-id') || crypto.randomUUID();
+  headers.set('x-request-id', requestId);
+
   // Server-only secret key — NEVER exposed to client browser JS or DevTools
   if (INTERNAL_SECRET) {
     headers.set('x-unfoldinn-internal-key', INTERNAL_SECRET);
@@ -60,6 +63,7 @@ async function proxyRequest(request, { params }) {
     if (contentType) resHeaders.set('content-type', contentType);
     const cacheControl = backendRes.headers.get('cache-control');
     if (cacheControl) resHeaders.set('cache-control', cacheControl);
+    resHeaders.set('x-request-id', backendRes.headers.get('x-request-id') || requestId);
 
     return new NextResponse(responseText, {
       status: backendRes.status,

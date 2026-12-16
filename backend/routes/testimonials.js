@@ -1,9 +1,28 @@
 const express = require('express');
 const router = express.Router();
 const { prisma } = require('../config/prisma');
+const { RedisKeys, getCachedJson, setCachedJson, invalidateCacheKeys } = require('../config/redis');
 const { withId, withIds } = require('../utils/prismaCompat');
 const { protectAdmin, optionalAdmin } = require('../middleware/auth');
 const { publicFormLimiter, honeypotMiddleware } = require('../middleware/security');
+const { isR2Configured, uploadBase64ImageToR2 } = require('../services/r2Storage');
+
+const CACHE_KEY_FEATURED = RedisKeys.cachePublic('testimonials:featured');
+const CACHE_KEY_APPROVED = RedisKeys.cachePublic('testimonials:approved');
+const invalidateTestimonialCaches = () => invalidateCacheKeys(CACHE_KEY_FEATURED, CACHE_KEY_APPROVED);
+
+async function resolveTestimonialPhotoUrl(rawPhotoUrl, nameHint) {
+  const sanitized = sanitizeSafeUrl(rawPhotoUrl, true);
+  if (!sanitized) return '';
+  if (sanitized.startsWith('data:image/') && isR2Configured()) {
+    const uploaded = await uploadBase64ImageToR2(sanitized, {
+      folder: 'testimonials',
+      prefix: nameHint || 'student'
+    });
+    if (uploaded?.url) return uploaded.url;
+  }
+  return sanitized;
+}
 
 const sanitizeSafeUrl = (val, allowDataImage = false) => {
   if (!val) return '';
@@ -19,13 +38,23 @@ const sanitizeSafeUrl = (val, allowDataImage = false) => {
 // GET /api/testimonials/featured - Get featured testimonials (Public)
 router.get('/featured', async (req, res, next) => {
   try {
+    const cached = await getCachedJson(CACHE_KEY_FEATURED);
+    if (cached) {
+      res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=600');
+      res.set('X-Cache', 'HIT');
+      return res.status(200).json(cached);
+    }
+
     const testimonials = await prisma.testimonial.findMany({
       where: { isApproved: true, isFeatured: true },
       orderBy: [{ order: 'asc' }, { createdAt: 'desc' }],
       take: 30
     });
+    const payload = { success: true, count: testimonials.length, data: withIds(testimonials) };
+    await setCachedJson(CACHE_KEY_FEATURED, payload, 300);
     res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=600');
-    res.status(200).json({ success: true, count: testimonials.length, data: withIds(testimonials) });
+    res.set('X-Cache', 'MISS');
+    res.status(200).json(payload);
   } catch (error) {
     next(error);
   }
@@ -36,6 +65,17 @@ router.get('/', optionalAdmin, async (req, res, next) => {
   try {
     const { all } = req.query;
     const isAdminRequest = Boolean(req.admin) && all === 'true';
+    const isDefaultPublicQuery = !isAdminRequest && !req.query.limit;
+
+    if (isDefaultPublicQuery) {
+      const cached = await getCachedJson(CACHE_KEY_APPROVED);
+      if (cached) {
+        res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=600');
+        res.set('X-Cache', 'HIT');
+        return res.status(200).json(cached);
+      }
+    }
+
     const where = isAdminRequest ? {} : { isApproved: true };
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 250);
 
@@ -44,10 +84,15 @@ router.get('/', optionalAdmin, async (req, res, next) => {
       orderBy: [{ order: 'asc' }, { createdAt: 'desc' }],
       take: limit
     });
+    const payload = { success: true, count: testimonials.length, data: withIds(testimonials) };
+    if (isDefaultPublicQuery) {
+      await setCachedJson(CACHE_KEY_APPROVED, payload, 300);
+    }
     if (!isAdminRequest) {
       res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=600');
+      res.set('X-Cache', 'MISS');
     }
-    res.status(200).json({ success: true, count: testimonials.length, data: withIds(testimonials) });
+    res.status(200).json(payload);
   } catch (error) {
     next(error);
   }
@@ -61,18 +106,21 @@ router.post('/', publicFormLimiter, honeypotMiddleware(), optionalAdmin, async (
       return res.status(400).json({ success: false, error: 'Name and quote are required.' });
     }
 
+    const resolvedPhotoUrl = req.admin ? await resolveTestimonialPhotoUrl(photoUrl, name) : '';
+
     const testimonial = await prisma.testimonial.create({
       data: {
         name: String(name).trim().slice(0, 120),
         role: role ? String(role).trim().slice(0, 120) : '',
         quote: String(quote).trim().slice(0, 3000),
-        photoUrl: req.admin ? sanitizeSafeUrl(photoUrl, true) : '',
+        photoUrl: resolvedPhotoUrl,
         postUrl: req.admin ? sanitizeSafeUrl(postUrl, false) : '',
         isApproved: req.admin ? Boolean(isApproved) : false,
         isFeatured: req.admin ? Boolean(isFeatured) : false,
         order: req.admin && order !== undefined ? Number(order) : 0
       }
     });
+    await invalidateTestimonialCaches();
     res.status(201).json({ success: true, data: withId(testimonial) });
   } catch (error) {
     next(error);
@@ -90,13 +138,14 @@ router.patch('/:id', protectAdmin, async (req, res, next) => {
     if (name) data.name = String(name).trim().slice(0, 120);
     if (role !== undefined) data.role = String(role).trim().slice(0, 120);
     if (quote) data.quote = String(quote).trim().slice(0, 3000);
-    if (photoUrl !== undefined) data.photoUrl = sanitizeSafeUrl(photoUrl, true);
+    if (photoUrl !== undefined) data.photoUrl = await resolveTestimonialPhotoUrl(photoUrl, name || req.params.id);
     if (postUrl !== undefined) data.postUrl = sanitizeSafeUrl(postUrl, false);
 
     const testimonial = await prisma.testimonial.update({
       where: { id: req.params.id },
       data
     });
+    await invalidateTestimonialCaches();
     res.status(200).json({ success: true, data: withId(testimonial) });
   } catch (error) {
     if (error.code === 'P2025') {
@@ -110,6 +159,7 @@ router.patch('/:id', protectAdmin, async (req, res, next) => {
 router.delete('/:id', protectAdmin, async (req, res, next) => {
   try {
     await prisma.testimonial.delete({ where: { id: req.params.id } });
+    await invalidateTestimonialCaches();
     res.status(200).json({ success: true, message: 'Testimonial deleted' });
   } catch (error) {
     if (error.code === 'P2025') {

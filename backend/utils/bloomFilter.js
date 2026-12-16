@@ -1,11 +1,14 @@
 const crypto = require('crypto');
 const { prisma } = require('../config/prisma');
+const { getRedisClient, isRedisConnected } = require('../config/redis');
 
-const BITSET_SIZE = 32768; // 4 KB bitset (< 0.01% false-positive rate for thousands of emails)
+// 32,768 bits = 4 KB in Redis BITFIELD/SETBIT storage (< 0.01% false-positive rate for thousands of emails)
+const BITSET_SIZE = 32768;
 const HASH_COUNT = 4;
+const REDIS_BLOOM_KEY = 'bloom:emails:v1';
+const REDIS_BLOOM_WARMED_KEY = 'bloom:emails:v1:warmed';
+const WARM_TTL_SECONDS = 3600; // Re-verify once per hour in case of Redis eviction
 
-const bitset = new Uint8Array(BITSET_SIZE);
-let isWarmed = false;
 let warmPromise = null;
 
 function getBitPositions(value) {
@@ -20,26 +23,22 @@ function getBitPositions(value) {
   return positions;
 }
 
-function setBits(email) {
-  if (!email) return;
-  for (const pos of getBitPositions(email)) {
-    bitset[pos] = 1;
-  }
-}
-
-function hasBits(email) {
-  if (!email) return false;
-  for (const pos of getBitPositions(email)) {
-    if (bitset[pos] !== 1) return false;
-  }
-  return true;
-}
-
 /**
- * Warm the in-memory Bloom Filter once per serverless instance from Neon PostgreSQL.
+ * Ensure the shared Redis Bloom Filter is warmed from Neon PostgreSQL.
+ * Runs across all Vercel lambdas without cold-start full-table scans once warmed.
  */
 async function ensureBloomWarmed() {
-  if (isWarmed) return;
+  if (!isRedisConnected()) return false;
+  const redis = getRedisClient();
+  if (!redis) return false;
+
+  try {
+    const alreadyWarmed = await redis.get(REDIS_BLOOM_WARMED_KEY);
+    if (alreadyWarmed === '1') return true;
+  } catch (_) {
+    return false;
+  }
+
   if (warmPromise) return warmPromise;
 
   warmPromise = (async () => {
@@ -48,11 +47,26 @@ async function ensureBloomWarmed() {
         prisma.user.findMany({ select: { email: true } }),
         prisma.admin.findMany({ select: { email: true } })
       ]);
-      for (const u of users) setBits(u.email);
-      for (const a of admins) setBits(a.email);
-      isWarmed = true;
+
+      const pipeline = redis.pipeline();
+      for (const u of users) {
+        if (!u.email) continue;
+        for (const pos of getBitPositions(u.email)) {
+          pipeline.setbit(REDIS_BLOOM_KEY, pos, 1);
+        }
+      }
+      for (const a of admins) {
+        if (!a.email) continue;
+        for (const pos of getBitPositions(a.email)) {
+          pipeline.setbit(REDIS_BLOOM_KEY, pos, 1);
+        }
+      }
+      pipeline.setex(REDIS_BLOOM_WARMED_KEY, WARM_TTL_SECONDS, '1');
+      await pipeline.exec();
+      return true;
     } catch (err) {
-      console.warn('[BloomFilter] Warm-up skipped:', err.message);
+      console.warn('[BloomFilter] Redis warm-up skipped:', err.message);
+      return false;
     } finally {
       warmPromise = null;
     }
@@ -62,21 +76,58 @@ async function ensureBloomWarmed() {
 }
 
 /**
- * Returns false if the email definitely does NOT exist (skips DB query).
- * Returns true if the email might exist (proceed to DB lookup).
+ * Returns false ONLY if Redis is warmed and the email definitely does NOT exist (skips DB query).
+ * Always fails-open (returns true -> proceed to Neon DB lookup) if Redis is unavailable or cold.
  */
 async function mightExistEmail(email) {
-  await ensureBloomWarmed();
-  if (!isWarmed) return true; // Fail-open if DB warm-up failed
-  return hasBits(email);
+  if (!email) return false;
+  if (!isRedisConnected()) return true; // Fail-open: never cause cross-lambda false negatives
+
+  const warmed = await ensureBloomWarmed();
+  if (!warmed) return true;
+
+  const redis = getRedisClient();
+  if (!redis) return true;
+
+  try {
+    const positions = getBitPositions(email);
+    const pipeline = redis.pipeline();
+    for (const pos of positions) {
+      pipeline.getbit(REDIS_BLOOM_KEY, pos);
+    }
+    const results = await pipeline.exec();
+    if (!Array.isArray(results) || results.length !== positions.length) {
+      return true;
+    }
+    for (const [err, bit] of results) {
+      if (err) return true; // Fail-open on Redis read error
+      if (Number(bit) !== 1) return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('[BloomFilter] Redis lookup failed (fail-open):', err.message);
+    return true;
+  }
 }
 
 /**
- * Add a newly registered user or admin email to the Bloom Filter.
+ * Add a newly registered user or admin email to the shared Redis Bloom Filter immediately.
+ * All serverless instances see the new email on the very next request.
  */
-function addEmailToBloom(email) {
-  if (!email) return;
-  setBits(email);
+async function addEmailToBloom(email) {
+  if (!email || !isRedisConnected()) return;
+  const redis = getRedisClient();
+  if (!redis) return;
+
+  try {
+    const pipeline = redis.pipeline();
+    for (const pos of getBitPositions(email)) {
+      pipeline.setbit(REDIS_BLOOM_KEY, pos, 1);
+    }
+    await pipeline.exec();
+  } catch (err) {
+    console.warn('[BloomFilter] Redis setbit failed:', err.message);
+  }
 }
 
 module.exports = {

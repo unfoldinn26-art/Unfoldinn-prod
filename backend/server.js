@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const dotenv = require('dotenv');
 const helmet = require('helmet');
 const cors = require('cors');
@@ -53,11 +54,34 @@ app.use(
   })
 );
 
-// Logging Middleware
+// Request-ID Correlation & Structured JSON Logging in Production
+app.use((req, res, next) => {
+  const reqId = String(req.headers['x-request-id'] || crypto.randomUUID()).slice(0, 64);
+  req.requestId = reqId;
+  res.setHeader('X-Request-Id', reqId);
+
+  if (process.env.NODE_ENV !== 'development') {
+    const startHr = process.hrtime.bigint();
+    res.on('finish', () => {
+      const durationMs = Number(process.hrtime.bigint() - startHr) / 1e6;
+      console.log(
+        JSON.stringify({
+          ts: new Date().toISOString(),
+          level: res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info',
+          requestId: reqId,
+          method: req.method,
+          path: req.originalUrl,
+          status: res.statusCode,
+          durationMs: Math.round(durationMs * 10) / 10
+        })
+      );
+    });
+  }
+  next();
+});
+
 if (process.env.NODE_ENV === 'development') {
   app.use(morgan('dev'));
-} else {
-  app.use(morgan('combined'));
 }
 
 // Body Parser with Raw Body Capture (Required for cryptographic Cashfree Webhook HMAC-SHA256 verification)
@@ -116,6 +140,7 @@ app.use('/api/admin', require('./routes/admin'));
 app.use('/api/support', require('./routes/support'));
 app.use('/api/payment', require('./routes/payment'));
 app.use('/api/platform', require('./routes/platform'));
+app.use('/api/cron', require('./routes/cron'));
 
 // Health Check Route
 app.get('/', (req, res) => {
