@@ -236,16 +236,17 @@ function OnboardingContent() {
                 setPhase('quest');
                 setStepIdx(0);
               }}
-              className="group relative p-6 rounded-3xl bg-[#2E2A45] text-white shadow-xl hover:shadow-2xl hover:-translate-y-1 transition-all duration-200 border border-white/10"
+              style={{ backgroundColor: '#2E2A45', color: '#ffffff' }}
+              className="group relative p-6 rounded-3xl bg-[#2E2A45] text-white shadow-xl hover:shadow-2xl hover:-translate-y-1 transition-all duration-200 border border-white/15"
             >
               <div className="w-12 h-12 rounded-2xl bg-[#D97724] text-white flex items-center justify-center mb-5 group-hover:scale-105 transition-transform">
-                <MessageCircle size={22} />
+                <MessageCircle size={22} className="text-white" />
               </div>
-              <h2 className="text-xl font-bold mb-1.5 flex items-center justify-between">
-                Start a Conversation
+              <h2 className="text-xl font-bold text-white mb-1.5 flex items-center justify-between">
+                <span className="text-white">Start a Conversation</span>
                 <ArrowRight size={18} className="text-amber-300 group-hover:translate-x-1 transition-transform" />
               </h2>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              <p className="text-xs sm:text-sm text-white/80 leading-relaxed">
                 Answer a few quick prompts &amp; jump straight into booking your 1-on-1 mentoring session.
               </p>
             </button>

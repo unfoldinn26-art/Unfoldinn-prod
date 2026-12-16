@@ -10,7 +10,8 @@ import {
   validateCouponCode,
   createPaymentOrder,
   bookWithSubscriptionCredit,
-  generateIdempotencyKey
+  generateIdempotencyKey,
+  getMySessionsAndSubscriptions
 } from '../../lib/api';
 import { openCashfreeCheckout } from '../../lib/cashfreeClient';
 import { useUserAuth } from '../../context/UserAuthContext';
@@ -43,6 +44,13 @@ const TOPIC_PROMPTS = [
   'Preparing for work or interviews',
   'Handling family expectations',
   'Finding direction when feeling stuck'
+];
+
+const FOLLOWUP_PROMPTS = [
+  'Review progress on my last 7-day step',
+  'Hit a roadblock since our last conversation',
+  'Go deeper on the same goal',
+  'New decision or opportunity came up'
 ];
 
 const TIME_SLOTS = [
@@ -124,6 +132,7 @@ export default function BookPage() {
   // Live slot availability
   const [slotStatusMap, setSlotStatusMap] = useState({});
   const [slotsLoading, setSlotsLoading] = useState(false);
+  const [lastSession, setLastSession] = useState(null);
 
   // Coupon state
   const [showCouponBox, setShowCouponBox] = useState(false);
@@ -154,7 +163,7 @@ export default function BookPage() {
     return () => clearInterval(t);
   }, [authResendCooldown]);
 
-  // Load payment config & plans
+  // Load payment config & plans (+ previous session context for returning mentees)
   useEffect(() => {
     if (!isAuthenticated) return;
     getPaymentConfig()
@@ -171,7 +180,16 @@ export default function BookPage() {
         }
       })
       .catch(() => null);
-  }, [isAuthenticated, remainingCredits]);
+
+    if ((sessionCount || 0) > 0) {
+      getMySessionsAndSubscriptions()
+        .then((res) => {
+          const prev = (res?.sessions || []).find((s) => s.status !== 'cancelled');
+          if (prev) setLastSession(prev);
+        })
+        .catch(() => null);
+    }
+  }, [isAuthenticated, remainingCredits, sessionCount]);
 
   // Fetch live available slots whenever preferredDate changes
   useEffect(() => {
@@ -284,7 +302,14 @@ export default function BookPage() {
   };
 
   // Step navigation
+  const isReturningSession = (sessionCount || 0) > 0;
   const currentStep = BOOKING_STEPS[stepIdx];
+  const dynamicTitle =
+    currentStep.id === 'topic' && isReturningSession
+      ? `Since Session #${lastSession?.sessionNumber || sessionCount} — what's on your mind now?`
+      : currentStep.id === 'goal' && isReturningSession
+      ? `What would make Session #${(sessionCount || 0) + 1} most useful after last time?`
+      : currentStep.title;
   const progressPct = Math.round(((stepIdx + 1) / BOOKING_STEPS.length) * 100);
 
   const handleNextStep = () => {
@@ -698,7 +723,7 @@ export default function BookPage() {
         {/* Interactive Question Card */}
         <div className="rounded-3xl bg-white dark:bg-[#1B182C] border border-slate-200/80 dark:border-white/10 shadow-xl p-6 sm:p-8 space-y-6">
           <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#1E1B2E] dark:text-white leading-snug">
-            {currentStep.title}
+            {dynamicTitle}
           </h1>
 
           {status.error && (
@@ -707,11 +732,53 @@ export default function BookPage() {
             </div>
           )}
 
-          {/* CARD 1: TOPIC */}
+          {/* CARD 1: TOPIC (Includes previous-session continuity for Session #2+) */}
           {currentStep.id === 'topic' && (
             <div className="space-y-4">
+              {isReturningSession && lastSession && (
+                <div className="p-4 rounded-2xl bg-[#FAF8FF] dark:bg-white/5 border border-[#EDE7FF] dark:border-white/10 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold uppercase tracking-wider text-[10px] text-[#765c9c] dark:text-[#c7b1ea]">
+                      Follow-Up from Session #{lastSession.sessionNumber || sessionCount}
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {lastSession.topic ? String(lastSession.topic).slice(0, 55) : 'Previous mentoring conversation'}
+                    </span>
+                  </div>
+                  {lastSession.actionAgreed && (
+                    <p className="text-slate-700 dark:text-slate-200 leading-relaxed">
+                      <strong>Your 7-Day Step:</strong> {lastSession.actionAgreed}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {[
+                      'Completed my 7-day step — ready for next',
+                      'Tried it, hit a roadblock',
+                      'Still working on it',
+                      'Starting a new topic today'
+                    ].map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => {
+                          const prefix = `${chip}: `;
+                          setSessionForm((p) => ({
+                            ...p,
+                            topic: p.topic.startsWith(prefix) ? p.topic : `${prefix}${p.topic}`.trim()
+                          }));
+                          setStatus((s) => ({ ...s, error: null }));
+                        }}
+                        className="px-2.5 py-1 rounded-full bg-white dark:bg-[#241f38] border border-slate-200 dark:border-white/10 text-[11px] font-medium text-[#2E2A45] dark:text-amber-300 hover:border-[#D97724] transition-colors"
+                      >
+                        {chip}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {TOPIC_PROMPTS.map((prompt) => {
+                {(isReturningSession ? [...FOLLOWUP_PROMPTS, ...TOPIC_PROMPTS] : TOPIC_PROMPTS).map((prompt) => {
                   const active = sessionForm.topic === prompt;
                   return (
                     <button
