@@ -270,7 +270,7 @@ function ClarityPromptButton({ item, active, onActivate, reducedMotion }) {
       <Link
         href={`/book?topic=${item.topic}`}
         onMouseEnter={onActivate}
-        className={`group relative flex min-h-[84px] w-full items-center justify-between rounded-[15px] border px-5 py-4 transition-all duration-500 sm:h-[93px] sm:px-[29px] ${
+        className={`group relative flex min-h-[68px] sm:min-h-[84px] w-full items-center justify-between rounded-[15px] border px-4 py-3 sm:px-5 sm:py-4 transition-all duration-500 sm:h-[93px] sm:px-[29px] ${
           active
             ? 'border-[#765c9c] bg-[#faf8ff] shadow-[0_12px_28px_-6px_rgba(41,37,58,0.1)] dark:border-[#f6b47d] dark:bg-[#241f35]'
             : 'border-[#e5dfef] bg-white hover:border-[#765c9c]/70 hover:bg-[#faf8ff]/70 dark:border-[#342d49] dark:bg-[#1d192b]'
@@ -370,7 +370,7 @@ export default function FigmaHomepage() {
         {/* =====================================================================
             1. HERO SECTION (Figma 1:3445 / 1:19 — 1240x628 rounded-[36px])
            ===================================================================== */}
-        <section className="px-3 pt-24 pb-8 sm:px-6 md:px-10 md:pt-[100px]">
+        <section className="px-3 pt-20 pb-4 sm:px-6 sm:pt-24 sm:pb-8 md:px-10 md:pt-[100px]">
           <div
             data-node-id="1:19"
             className="relative mx-auto max-w-[1240px] overflow-hidden rounded-[36px] px-6 py-12 sm:px-10 lg:min-h-[628px] lg:px-[60px] lg:py-[52px]"
@@ -406,7 +406,7 @@ export default function FigmaHomepage() {
               className="pointer-events-none absolute top-[33px] right-[44px] hidden lg:block"
             />
 
-            <div className="relative grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
+            <div className="relative grid grid-cols-1 items-center gap-7 lg:grid-cols-12 lg:gap-12">
               {/* Left Copy Column (w=577px in Figma) */}
               <motion.div
                 initial={rm ? false : { opacity: 0, y: 18 }}
@@ -605,7 +605,7 @@ export default function FigmaHomepage() {
           onViewportEnter={() => setBentoExpanded(true)}
           onMouseEnter={() => setBentoExpanded(true)}
           viewport={{ once: true, amount: 0.25 }}
-          className="mx-auto max-w-[1176px] px-6 pt-12 pb-14 sm:px-8 lg:px-0"
+          className="mx-auto max-w-[1176px] px-6 pt-8 pb-10 sm:px-8 sm:pt-12 sm:pb-14 lg:px-0"
         >
           {/* KeyFeaturesRow (Figma 1:856) */}
           <div className="grid grid-cols-1 gap-8 md:grid-cols-3 md:gap-12">
@@ -673,7 +673,7 @@ export default function FigmaHomepage() {
             </div>
 
             {/* Bento Card 2: Two Stacked Mini Photos (starts compact 71px -> expands to 226px via SLOW 1.25s) */}
-            <div className="flex h-[226px] items-center justify-center">
+            <div className="flex h-[210px] sm:h-[226px] w-[195px] sm:w-auto shrink-0 snap-start items-center justify-center">
               <motion.div
                 initial={false}
                 animate={
@@ -702,7 +702,7 @@ export default function FigmaHomepage() {
             </div>
 
             {/* Bento Card 3: Solo Portrait Card (starts compact 71px -> expands to 226px via SLOW 1.25s) */}
-            <div className="flex h-[226px] items-center justify-center">
+            <div className="flex h-[210px] sm:h-[226px] w-[195px] sm:w-auto shrink-0 snap-start items-center justify-center">
               <motion.div
                 initial={false}
                 animate={
@@ -722,7 +722,7 @@ export default function FigmaHomepage() {
             </div>
 
             {/* Bento Card 4: One-to-one Personal Typography Card (179x226) */}
-            <div className="flex h-[226px] flex-col justify-between rounded-[26px] border border-[#f1f5f9] bg-[#f4f6f8] p-[24px] shadow-[0_1px_2px_rgba(0,0,0,0.05)] dark:border-[#342d49] dark:bg-[#1d192b]">
+            <div className="flex h-[210px] sm:h-[226px] w-[250px] sm:w-auto shrink-0 snap-start flex-col justify-between rounded-[26px] border border-[#f1f5f9] bg-[#f4f6f8] p-[24px] shadow-[0_1px_2px_rgba(0,0,0,0.05)] dark:border-[#342d49] dark:bg-[#1d192b]">
               <p className="pt-2 font-wix-display text-[14px] font-semibold leading-[20px] text-[#1e293b] dark:text-[#ddd6eb]">
                 One-to-one
               </p>
@@ -735,7 +735,7 @@ export default function FigmaHomepage() {
             </div>
 
             {/* Bento Card 5: Wide Mentoring Group Photo (starts compact 85px -> expands to 226px via SLOW 1.25s) */}
-            <div className="flex h-[226px] items-center justify-center sm:col-span-2 lg:col-span-1">
+            <div className="flex h-[210px] sm:h-[226px] w-[185px] sm:w-auto shrink-0 snap-start items-center justify-center sm:col-span-2 lg:col-span-1">
               <motion.div
                 initial={false}
                 animate={
@@ -760,7 +760,7 @@ export default function FigmaHomepage() {
             3. WHEN THE WAY FORWARD FEELS UNCERTAIN (Figma TopSection 1:3564)
                ON_HOVER -> CHANGE_TO 1:985 / 1:990 (GENTLE 0.64s)
            ===================================================================== */}
-        <section className="relative mx-auto max-w-[1280px] px-6 py-16 sm:px-10 lg:px-[80px]">
+        <section className="relative mx-auto max-w-[1280px] px-6 py-10 sm:px-10 sm:py-16 lg:px-[80px]">
           <div className="relative flex flex-wrap items-center justify-between gap-6">
             {/* Thin left decorative lime horizontal line (Figma 1:3569) */}
             <div
@@ -788,7 +788,7 @@ export default function FigmaHomepage() {
             <motion.div
               whileHover={rm ? undefined : { scale: 1.015 }}
               transition={FIGMA_GENTLE_640}
-              className="group h-[320px] overflow-hidden rounded-[16px] border border-[#f5f5f5] bg-[#f5f5f5] shadow-[0_1px_2px_rgba(0,0,0,0.05)] sm:h-[352px]"
+              className="group h-[210px] sm:h-[320px] overflow-hidden rounded-[16px] border border-[#f5f5f5] bg-[#f5f5f5] shadow-[0_1px_2px_rgba(0,0,0,0.05)] sm:h-[352px]"
             >
               <img
                 src="/images/uncertain/uncertain-left.webp"
@@ -833,7 +833,7 @@ export default function FigmaHomepage() {
             <motion.div
               whileHover={rm ? undefined : { scale: 1.02 }}
               transition={FIGMA_GENTLE_640}
-              className="group mx-auto h-[197px] w-full max-w-[256px] overflow-hidden rounded-[16px] border border-[#f5f5f5] bg-[#f5f5f5] shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
+              className="group mx-auto hidden lg:block h-[197px] w-full max-w-[256px] overflow-hidden rounded-[16px] border border-[#f5f5f5] bg-[#f5f5f5] shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
             >
               <img
                 src="/images/uncertain/uncertain-right.webp"
@@ -848,7 +848,7 @@ export default function FigmaHomepage() {
             4. WHAT WOULD YOU LIKE CLARITY ON? (Figma Html -> Body 1:3446)
                7 Prompt Cards (ON_HOVER GENTLE 1.28s) + 6-Card Floating Collage (MOUSE_ENTER GENTLE 1.28s)
            ===================================================================== */}
-        <section className="mx-auto max-w-[1280px] px-6 py-16 sm:px-10 lg:px-[72px]">
+        <section className="mx-auto max-w-[1280px] px-6 py-10 sm:px-10 sm:py-16 lg:px-[72px]">
           <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
             <div className="max-w-[754px]">
               <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#765c9c] dark:text-[#c7b1ea]">
@@ -900,7 +900,7 @@ export default function FigmaHomepage() {
             <motion.div
               onMouseEnter={() => setClarityCollageHovered(true)}
               onMouseLeave={() => setClarityCollageHovered(false)}
-              className="relative mx-auto h-[420px] w-full max-w-[340px] sm:h-[502px] sm:max-w-[460px]"
+              className="relative hidden sm:block mx-auto h-[420px] w-full max-w-[340px] sm:h-[502px] sm:max-w-[460px]"
             >
               {/* Center Warm Gradient Backdrop Card (1:290) */}
               <div
@@ -1010,7 +1010,7 @@ export default function FigmaHomepage() {
             5. WHY CONVERSATION MATTERS / PAUSE ORB (Figma 1:3472 -> 1:2599)
                AFTER_DELAY 0.3s -> CHANGE_TO 1:363 (GENTLE 2.56s) + Group 18 ON_HOVER (0.3s EASE_OUT)
            ===================================================================== */}
-        <section className="bg-[#f5f0ff] py-20 dark:bg-[#1d192b]">
+        <section className="bg-[#f5f0ff] py-12 sm:py-20 dark:bg-[#1d192b]">
           <div className="mx-auto grid max-w-[1280px] grid-cols-1 items-center gap-12 px-6 sm:px-10 lg:grid-cols-12 lg:px-[80px]">
             <div className="lg:col-span-6">
               <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#765c9c] dark:text-[#c7b1ea]">
@@ -1122,7 +1122,7 @@ export default function FigmaHomepage() {
             6. MEET DEEPAK SOGANI (Figma 1:3478 -> 1:2619)
                Arch Portrait MOUSE_ENTER / whileInView -> CHANGE_TO 1:400 (GENTLE 1.28s)
            ===================================================================== */}
-        <section className="mx-auto max-w-[1240px] px-6 py-20 sm:px-10">
+        <section className="mx-auto max-w-[1240px] px-6 py-12 sm:px-10 sm:py-20">
           <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
             <div className="lg:col-span-5">
               <motion.div
@@ -1138,7 +1138,7 @@ export default function FigmaHomepage() {
                   <img
                     src="/images/founder/deepak-sogani.webp"
                     alt="Deepak Sogani smiling"
-                    className="h-[460px] w-full object-cover sm:h-[544px]"
+                    className="h-[340px] w-full object-cover sm:h-[544px]"
                   />
                 </div>
                 <div className="absolute right-3 bottom-4 flex h-[118px] w-[118px] -rotate-6 flex-col items-center justify-center rounded-full bg-[#ffe79a] p-3 text-center shadow-md sm:h-[129px] sm:w-[129px]">
@@ -1306,7 +1306,7 @@ export default function FigmaHomepage() {
             8. WHAT CAN CHANGE THROUGH MENTORING? (Figma 1:2704 / 1:3493)
                5 Article Cards (227x231) -> ON_HOVER CHANGE_TO 1:708..1:791 (GENTLE 1.28s)
            ===================================================================== */}
-        <section className="mx-auto max-w-[1240px] px-6 py-20 sm:px-10">
+        <section className="mx-auto max-w-[1240px] px-6 py-12 sm:px-10 sm:py-20">
           <div className="max-w-[760px]">
             <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#765c9c] dark:text-[#c7b1ea]">
               Possibilities, not promises
@@ -1434,7 +1434,7 @@ export default function FigmaHomepage() {
                 (Figma 1:2974 / 1:3643: Group 38 ON_HOVER 0.5s EASE_OUT +
                  Component 1 AFTER_DELAY 0.5s -> LINEAR 10s marquee)
            ===================================================================== */}
-        <section className="relative overflow-hidden py-20">
+        <section className="relative overflow-hidden py-12 sm:py-20">
           {/* Figma background soft ellipses (Ellipse 4 & Ellipse 3) */}
           <div
             aria-hidden="true"
@@ -1486,7 +1486,7 @@ export default function FigmaHomepage() {
               {/* Left HeroVisualsAndBadges / Group 38 (Figma 1:3400 -> ON_HOVER 0.5s EASE_OUT) */}
               <motion.div
                 whileHover={rm ? undefined : 'hovered'}
-                className="relative mx-auto flex h-[380px] w-full max-w-[360px] items-center justify-center sm:h-[430px] sm:max-w-[480px] lg:col-span-5"
+                className="relative mx-auto flex h-[310px] w-full max-w-[330px] items-center justify-center sm:h-[430px] sm:max-w-[480px] lg:col-span-5"
               >
                 {/* Subtle circular backdrop (430x430) */}
                 <div
@@ -1495,7 +1495,7 @@ export default function FigmaHomepage() {
                 />
 
                 {/* Portrait Image Card (334x417) */}
-                <div className="relative h-[340px] w-[268px] overflow-hidden rounded-[26px] bg-[#eee6ff] shadow-md sm:h-[417px] sm:w-[334px]">
+                <div className="relative h-[280px] w-[224px] overflow-hidden rounded-[22px] sm:rounded-[26px] bg-[#eee6ff] shadow-md sm:h-[417px] sm:w-[334px]">
                   <img
                     src="/images/founder/group-featured.webp"
                     alt="Deepak Sogani with Unfoldinn students and alumni"
@@ -1727,7 +1727,7 @@ export default function FigmaHomepage() {
             12. FINAL CTA (Figma 1:3167 / 1:3671 — 1280x343)
            ===================================================================== */}
         <section
-          className="flex min-h-[343px] items-center justify-center px-6 py-16 text-center sm:px-10"
+          className="flex min-h-[240px] sm:min-h-[343px] items-center justify-center px-6 py-10 sm:py-16 text-center sm:px-10"
           style={{
             backgroundImage:
               'linear-gradient(165deg, rgb(238, 230, 255) 0%, rgb(248, 213, 194) 100%)',
