@@ -1,23 +1,33 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Lock, Mail, Eye, EyeOff, ShieldCheck, ArrowRight, ArrowLeft } from 'lucide-react';
-import { loginAdmin, setToken } from '../../../lib/adminApi';
+import { loginAdmin, verifyAdminOtp, resendAdminOtp, setToken } from '../../../lib/adminApi';
 import Captcha from '../../../components/Captcha';
 import HoneypotField from '../../../components/HoneypotField';
 
 export default function AdminLogin() {
-  const [email, setEmail] = useState('deepak@unfoldinn.com');
+  const [email, setEmail] = useState('unfoldinn26@gmail.com');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [otpStep, setOtpStep] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpInfoMsg, setOtpInfoMsg] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [captchaToken, setCaptchaToken] = useState('');
   const [hpWebsite, setHpWebsite] = useState('');
   const captchaRef = useRef(null);
   const router = useRouter();
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = setInterval(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearInterval(t);
+  }, [resendCooldown]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -34,7 +44,14 @@ export default function AdminLogin() {
         captchaToken,
         _hp_website: hpWebsite,
       });
-      if (data.token) {
+      if (data.requiresOtp) {
+        setOtpStep(true);
+        setOtpCode('');
+        setOtpInfoMsg(data.message || `Enter the 6-digit 2FA code sent to ${email}.`);
+        setResendCooldown(data.retryAfterSeconds || 45);
+        setCaptchaToken('');
+        captchaRef.current?.reset();
+      } else if (data.token) {
         setToken(data.token);
         router.push('/admin');
       } else {
@@ -48,6 +65,41 @@ export default function AdminLogin() {
       captchaRef.current?.reset();
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    if (otpCode.trim().length !== 6) {
+      setError('Please enter the 6-digit 2FA code sent to your email.');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const data = await verifyAdminOtp(email, otpCode.trim());
+      if (data.token) {
+        setToken(data.token);
+        router.push('/admin');
+      } else {
+        setError('Verification failed, no token received');
+      }
+    } catch (err) {
+      setError(err.message || 'Invalid or expired verification code');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (resendCooldown > 0) return;
+    setError('');
+    try {
+      const data = await resendAdminOtp(email);
+      setResendCooldown(data.retryAfterSeconds || 45);
+      setOtpInfoMsg(data.message || `Fresh 6-digit code sent to ${email}.`);
+    } catch (err) {
+      setError(err.message || 'Could not resend code');
     }
   };
 
@@ -107,80 +159,142 @@ export default function AdminLogin() {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-5">
-              <HoneypotField value={hpWebsite} onChange={(e) => setHpWebsite(e.target.value)} />
-              <div>
-                <label className="block text-xs font-mono uppercase tracking-wider text-gray-300 mb-2">
-                  Admin Email
-                </label>
-                <div className="relative">
-                  <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-gray-400">
-                    <Mail className="w-4 h-4" />
-                  </div>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full bg-[#111720]/80 border border-white/10 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-amber focus:ring-1 focus:ring-amber transition-colors"
-                    placeholder="deepak@unfoldinn.com"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <label className="block text-xs font-mono uppercase tracking-wider text-gray-300">
-                    Password
+            {!otpStep ? (
+              <form onSubmit={handleSubmit} className="space-y-5">
+                <HoneypotField value={hpWebsite} onChange={(e) => setHpWebsite(e.target.value)} />
+                <div>
+                  <label className="block text-xs font-mono uppercase tracking-wider text-gray-300 mb-2">
+                    Admin Email
                   </label>
-                  <span className="text-[11px] text-gray-400 font-mono">
-                    Protected by JWT &amp; 5-Attempt Lockout
-                  </span>
-                </div>
-                <div className="relative">
-                  <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-gray-400">
-                    <Lock className="w-4 h-4" />
+                  <div className="relative">
+                    <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-gray-400">
+                      <Mail className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="w-full bg-[#111720]/80 border border-white/10 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-amber focus:ring-1 focus:ring-amber transition-colors"
+                      placeholder="unfoldinn26@gmail.com"
+                    />
                   </div>
+                </div>
+
+                <div>
+                  <div className="flex justify-between items-center mb-2">
+                    <label className="block text-xs font-mono uppercase tracking-wider text-gray-300">
+                      Password
+                    </label>
+                    <span className="text-[11px] text-gray-400 font-mono">
+                      2FA OTP + 5-Attempt Lockout
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-gray-400">
+                      <Lock className="w-4 h-4" />
+                    </div>
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-full bg-[#111720]/80 border border-white/10 rounded-xl pl-10 pr-11 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-amber focus:ring-1 focus:ring-amber transition-colors"
+                      placeholder="••••••••••••"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 hover:text-gray-200 transition-colors"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <Captcha
+                  ref={captchaRef}
+                  onVerify={setCaptchaToken}
+                  onExpired={() => setCaptchaToken('')}
+                  className="justify-center"
+                />
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full mt-2 bg-gradient-to-r from-amber to-amber-600 hover:from-amber-600 hover:to-amber-700 text-[#111720] font-bold py-3.5 px-4 rounded-xl text-xs font-mono uppercase tracking-wider transition-all shadow-lg shadow-amber/20 hover:shadow-amber/30 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {loading ? (
+                    <div className="w-4 h-4 border-2 border-[#111720]/30 border-t-[#111720] rounded-full animate-spin" />
+                  ) : (
+                    <>
+                      <span>Continue to 2FA OTP</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </>
+                  )}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleVerifyOtp} className="space-y-5">
+                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-200 leading-relaxed">
+                  {otpInfoMsg}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-mono uppercase tracking-wider text-gray-300 mb-2">
+                    6-Digit Email 2FA Code
+                  </label>
                   <input
-                    type={showPassword ? 'text' : 'password'}
+                    type="text"
+                    autoFocus
+                    inputMode="numeric"
+                    maxLength={6}
                     required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full bg-[#111720]/80 border border-white/10 rounded-xl pl-10 pr-11 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-amber focus:ring-1 focus:ring-amber transition-colors"
-                    placeholder="••••••••••••"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9]/g, ''))}
+                    className="w-full bg-[#111720]/80 border border-white/15 rounded-xl px-4 py-3.5 text-center tracking-[0.45em] text-xl font-bold text-white placeholder-gray-600 focus:outline-none focus:border-amber focus:ring-1 focus:ring-amber"
+                    placeholder="000000"
                   />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full bg-gradient-to-r from-amber to-amber-600 hover:from-amber-600 hover:to-amber-700 text-[#111720] font-bold py-3.5 px-4 rounded-xl text-xs font-mono uppercase tracking-wider transition-all shadow-lg shadow-amber/20 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {loading ? (
+                    <div className="w-4 h-4 border-2 border-[#111720]/30 border-t-[#111720] rounded-full animate-spin" />
+                  ) : (
+                    <>
+                      <span>Verify &amp; Enter Portal</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </>
+                  )}
+                </button>
+
+                <div className="flex items-center justify-between text-xs font-mono pt-1">
                   <button
                     type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 hover:text-gray-200 transition-colors"
+                    onClick={() => {
+                      setOtpStep(false);
+                      setOtpCode('');
+                      setError('');
+                    }}
+                    className="text-gray-400 hover:text-white transition-colors"
                   >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    ← Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={resendCooldown > 0}
+                    onClick={handleResendOtp}
+                    className="text-amber hover:underline disabled:opacity-40"
+                  >
+                    {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend 2FA OTP'}
                   </button>
                 </div>
-              </div>
-
-              <Captcha
-                ref={captchaRef}
-                onVerify={setCaptchaToken}
-                onExpired={() => setCaptchaToken('')}
-                className="justify-center"
-              />
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full mt-2 bg-gradient-to-r from-amber to-amber-600 hover:from-amber-600 hover:to-amber-700 text-[#111720] font-bold py-3.5 px-4 rounded-xl text-xs font-mono uppercase tracking-wider transition-all shadow-lg shadow-amber/20 hover:shadow-amber/30 disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                {loading ? (
-                  <div className="w-4 h-4 border-2 border-[#111720]/30 border-t-[#111720] rounded-full animate-spin" />
-                ) : (
-                  <>
-                    <span>Enter Portal</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
-            </form>
+              </form>
+            )}
 
             {/* Bottom Security Note */}
             <div className="mt-8 pt-6 border-t border-white/10 text-center">

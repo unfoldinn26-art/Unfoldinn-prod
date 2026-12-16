@@ -1,10 +1,18 @@
 const express = require('express');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const router = express.Router();
 const jwt = require('jsonwebtoken');
 const { body, validationResult } = require('express-validator');
 const { prisma } = require('../config/prisma');
 const { withId, withIds, sanitizeAdmin } = require('../utils/prismaCompat');
+const { sendOtpEmail } = require('../services/emailOtp');
+const {
+  RedisKeys,
+  checkOtpCooldown,
+  storeOtpInGoldfish,
+  verifyOtpInGoldfish
+} = require('../config/redis');
 const {
   createAdminGoogleAuthUrl,
   handleAdminGoogleCallback,
@@ -31,6 +39,13 @@ const generateToken = (id, tokenVersion = 0) => {
 
 function isAdminLocked(admin) {
   return Boolean(admin && admin.lockUntil && new Date(admin.lockUntil).getTime() > Date.now());
+}
+
+function hashAdminOtp(email, otp) {
+  return crypto
+    .createHash('sha256')
+    .update(`ADMIN:${String(email).toLowerCase().trim()}:${String(otp).trim()}:${process.env.JWT_SECRET}`)
+    .digest('hex');
 }
 
 // @route   POST /api/admin/login
@@ -133,35 +148,178 @@ router.post(
 
       await prisma.admin.update({
         where: { id: admin.id },
-        data: { failedLoginAttempts: 0, lockUntil: null, lastLogin: new Date() }
+        data: { failedLoginAttempts: 0, lockUntil: null }
       });
 
-      writeAuditLog({
-        actorType: 'ADMIN',
-        actorId: String(admin.id),
-        action: 'ADMIN_LOGIN_SUCCESS',
-        entityType: 'Admin',
-        entityId: String(admin.id),
-        ip: getClientIp(req),
-        userAgent: req.headers['user-agent'] || ''
-      }).catch(() => null);
+      // Step 2: Generate & send 6-digit 2FA Email OTP
+      const otpCode = String(crypto.randomInt(100000, 999999));
+      const otpHash = hashAdminOtp(normalizedEmail, otpCode);
+      const otpKey = RedisKeys.emailOtp(`admin:${normalizedEmail}`);
+      const cooldownKey = RedisKeys.otpCooldown(`admin:${normalizedEmail}`);
+
+      await storeOtpInGoldfish({
+        otpKey,
+        cooldownKey,
+        otpHash,
+        purpose: 'login_2fa',
+        name: admin.name || 'Admin',
+        ttlSeconds: 600,
+        cooldownSeconds: 45
+      });
+
+      const delivery = await sendOtpEmail({
+        email: normalizedEmail,
+        otp: otpCode,
+        name: admin.name || 'Admin',
+        purpose: 'login_2fa'
+      });
 
       res.json({
         success: true,
-        token: generateToken(admin.id, admin.tokenVersion || 0),
-        admin: {
-          id: admin.id,
-          _id: admin.id,
-          name: admin.name,
-          email: admin.email,
-          role: admin.role
-        }
+        requiresOtp: true,
+        purpose: 'admin_login_2fa',
+        email: normalizedEmail,
+        expiresInSeconds: 600,
+        retryAfterSeconds: 45,
+        emailDelivered: Boolean(delivery?.delivered),
+        message: `Password verified! Enter the 6-digit 2FA code sent to ${normalizedEmail}.`
       });
     } catch (error) {
       next(error);
     }
   }
 );
+
+// @route   POST /api/admin/login/verify-otp
+// @desc    Step 2 of Admin Sign-In: Verify 6-digit Email 2FA OTP & issue Admin JWT
+// @access  Public (Rate-Limited)
+router.post('/login/verify-otp', authLimiter, async (req, res, next) => {
+  try {
+    const { email, otp } = req.body || {};
+    if (!email || !otp) {
+      return res.status(400).json({ success: false, error: 'Email and 6-digit OTP are required.' });
+    }
+
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const cleanOtp = String(otp).replace(/[^0-9]/g, '');
+    if (cleanOtp.length !== 6) {
+      return res.status(400).json({ success: false, error: 'Please enter a valid 6-digit verification code.' });
+    }
+
+    const admin = await prisma.admin.findUnique({ where: { email: normalizedEmail } });
+    if (!admin || !admin.isActive) {
+      return res.status(401).json({ success: false, error: 'Invalid admin verification attempt.' });
+    }
+
+    const otpKey = RedisKeys.emailOtp(`admin:${normalizedEmail}`);
+    const otpHash = hashAdminOtp(normalizedEmail, cleanOtp);
+    const result = await verifyOtpInGoldfish({ otpKey, otpHash });
+
+    if (result.status === 'EXPIRED_OR_NOT_FOUND') {
+      return res.status(400).json({
+        success: false,
+        error: 'Verification code has expired or was not found. Please sign in again.'
+      });
+    }
+    if (result.status === 'LOCKED_OUT' || result.status === 'LOCKED_OUT_ON_5TH') {
+      return res.status(429).json({
+        success: false,
+        error: 'Too many incorrect OTP attempts. Please sign in again to request a new code.'
+      });
+    }
+    if (result.status !== 'VERIFIED') {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid verification code. ${result.remaining ?? 0} attempt(s) remaining.`
+      });
+    }
+
+    await prisma.admin.update({
+      where: { id: admin.id },
+      data: { lastLogin: new Date() }
+    });
+
+    writeAuditLog({
+      actorType: 'ADMIN',
+      actorId: String(admin.id),
+      action: 'ADMIN_LOGIN_SUCCESS',
+      entityType: 'Admin',
+      entityId: String(admin.id),
+      ip: getClientIp(req),
+      userAgent: req.headers['user-agent'] || '',
+      metadata: { method: 'password_plus_email_2fa' }
+    }).catch(() => null);
+
+    res.json({
+      success: true,
+      token: generateToken(admin.id, admin.tokenVersion || 0),
+      admin: {
+        id: admin.id,
+        _id: admin.id,
+        name: admin.name,
+        email: admin.email,
+        role: admin.role
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// @route   POST /api/admin/login/resend-otp
+// @desc    Resend Admin 2FA Email OTP (with 45s cooldown)
+// @access  Public (Rate-Limited)
+router.post('/login/resend-otp', authLimiter, async (req, res, next) => {
+  try {
+    const { email } = req.body || {};
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (!normalizedEmail) {
+      return res.status(400).json({ success: false, error: 'Admin email is required.' });
+    }
+
+    const admin = await prisma.admin.findUnique({ where: { email: normalizedEmail } });
+    if (!admin || !admin.isActive) {
+      return res.status(401).json({ success: false, error: 'Admin account not found or inactive.' });
+    }
+
+    const cooldown = await checkOtpCooldown(`admin:${normalizedEmail}`);
+    if (cooldown.onCooldown) {
+      return res.status(429).json({
+        success: false,
+        error: `Please wait ${cooldown.retryAfterSeconds}s before requesting another code.`,
+        retryAfterSeconds: cooldown.retryAfterSeconds
+      });
+    }
+
+    const otpCode = String(crypto.randomInt(100000, 999999));
+    const otpHash = hashAdminOtp(normalizedEmail, otpCode);
+    await storeOtpInGoldfish({
+      otpKey: RedisKeys.emailOtp(`admin:${normalizedEmail}`),
+      cooldownKey: RedisKeys.otpCooldown(`admin:${normalizedEmail}`),
+      otpHash,
+      purpose: 'login_2fa',
+      name: admin.name || 'Admin',
+      ttlSeconds: 600,
+      cooldownSeconds: 45
+    });
+
+    const delivery = await sendOtpEmail({
+      email: normalizedEmail,
+      otp: otpCode,
+      name: admin.name || 'Admin',
+      purpose: 'login_2fa'
+    });
+
+    res.json({
+      success: true,
+      retryAfterSeconds: 45,
+      emailDelivered: Boolean(delivery?.delivered),
+      message: `A fresh 6-digit 2FA code has been sent to ${normalizedEmail}.`
+    });
+  } catch (error) {
+    next(error);
+  }
+});
 
 // @route   GET /api/admin/me
 // @desc    Get current logged in admin

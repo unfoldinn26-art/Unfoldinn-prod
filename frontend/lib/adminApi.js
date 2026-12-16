@@ -38,7 +38,7 @@ export async function adminFetch(endpoint, options = {}, _retryCount = 0) {
   }
 
   const data = await res.json().catch(() => ({}));
-  if ((res.status === 401 || res.status === 423) && endpoint !== '/admin/login') {
+  if ((res.status === 401 || res.status === 423) && !endpoint.startsWith('/admin/login')) {
     removeToken();
     if (typeof window !== 'undefined') window.location.href = '/admin/login';
   }
@@ -48,6 +48,8 @@ export async function adminFetch(endpoint, options = {}, _retryCount = 0) {
 
 // Auth
 export const loginAdmin = (email, password, extra = {}) => adminFetch('/admin/login', { method: 'POST', body: JSON.stringify({ email, password, ...extra }) });
+export const verifyAdminOtp = (email, otp) => adminFetch('/admin/login/verify-otp', { method: 'POST', body: JSON.stringify({ email, otp }) });
+export const resendAdminOtp = (email) => adminFetch('/admin/login/resend-otp', { method: 'POST', body: JSON.stringify({ email }) });
 export const getMe = () => adminFetch('/admin/me');
 export const getDashboard = () => adminFetch('/admin/dashboard');
 export const changePassword = (data) => adminFetch('/admin/change-password', { method: 'PUT', body: JSON.stringify(data) });
