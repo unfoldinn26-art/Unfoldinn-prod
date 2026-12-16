@@ -518,7 +518,7 @@ export default function FigmaHomepage() {
                         <img
                           src="/images/hero/hero-collage-1.webp"
                           alt="Mentoring conversation with young people"
-                          className="h-full w-full object-cover transition-transform duration-1000 hover:scale-105"
+                          className="h-full w-full object-cover object-top transition-transform duration-1000 hover:scale-105"
                         />
                       </motion.div>
                       <motion.div
@@ -529,7 +529,7 @@ export default function FigmaHomepage() {
                         <img
                           src="/images/hero/hero-collage-2.webp"
                           alt="Reflective student thinking outdoors"
-                          className="h-full w-full object-cover transition-transform duration-1000 hover:scale-105"
+                          className="h-full w-full object-cover object-top transition-transform duration-1000 hover:scale-105"
                         />
                       </motion.div>
                     </div>
@@ -544,7 +544,7 @@ export default function FigmaHomepage() {
                         <img
                           src="/images/hero/hero-collage-3.webp"
                           alt="Students discussing ideas around table"
-                          className="h-full w-full object-cover transition-transform duration-1000 hover:scale-105"
+                          className="h-full w-full object-cover object-top transition-transform duration-1000 hover:scale-105"
                         />
                         <img
                           src="/icons/sparkle-star.svg"
@@ -1461,20 +1461,13 @@ export default function FigmaHomepage() {
               {/* Social Proof Avatars (Figma 1:2989) */}
               <div className="flex items-center gap-3.5 pb-2">
                 <div className="flex -space-x-2.5">
-                  {[
-                    '/images/students/avatar-1.webp',
-                    '/images/students/avatar-2.webp',
-                    '/images/students/avatar-3.webp',
-                    '/images/students/avatar-4.webp',
-                  ].map((src) => (
-                    <img
-                      key={src}
-                      src={src}
-                      alt=""
-                      width={37}
-                      height={37}
-                      className="h-[37px] w-[37px] rounded-full border-2 border-white object-cover shadow-sm"
-                    />
+                  {['P', 'V', 'J', 'A'].map((initial, i) => (
+                    <span
+                      key={initial + i}
+                      className="flex h-[37px] w-[37px] items-center justify-center rounded-full border-2 border-white bg-[#29253a] font-wix-display text-xs font-semibold text-[#f6b47d] shadow-sm"
+                    >
+                      {initial}
+                    </span>
                   ))}
                 </div>
                 <span className="font-wix-text text-[14px] font-semibold text-[#29253a] dark:text-white">
@@ -1504,7 +1497,7 @@ export default function FigmaHomepage() {
                 {/* Portrait Image Card (334x417) */}
                 <div className="relative h-[340px] w-[268px] overflow-hidden rounded-[26px] bg-[#eee6ff] shadow-md sm:h-[417px] sm:w-[334px]">
                   <img
-                    src="/images/students/group-featured.webp"
+                    src="/images/founder/deepak-sogani.webp"
                     alt="Deepak Sogani mentoring students"
                     className="h-full w-full object-cover"
                   />
@@ -1582,11 +1575,19 @@ export default function FigmaHomepage() {
                   {[...testimonials, ...testimonials].map((s, idx) => {
                     const cardInner = (
                       <>
-                        <img
-                          src={s.img}
-                          alt={s.name}
-                          className="h-full w-full object-cover opacity-85 grayscale transition-all duration-700 group-hover:scale-105 group-hover:grayscale-0"
-                        />
+                        {s.img && !s.img.startsWith('/images/students/') ? (
+                          <img
+                            src={s.img}
+                            alt={s.name}
+                            className="h-full w-full object-cover opacity-85 grayscale transition-all duration-700 group-hover:scale-105 group-hover:grayscale-0"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#3a3354] via-[#29253a] to-[#1e1a2b]">
+                            <span className="font-wix-display text-5xl font-semibold text-white/20">
+                              {String(s.name || 'U').charAt(0)}
+                            </span>
+                          </div>
+                        )}
                         <div className="absolute inset-0 bg-gradient-to-t from-[#29253a] via-[#29253a]/35 to-transparent" />
 
                         {/* Top-right 24px circular arrow indicator (opens postUrl if provided) */}

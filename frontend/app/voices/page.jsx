@@ -274,17 +274,25 @@ function VoicesPageContent() {
                     key={v.id || v._id || v.name}
                     className="group flex flex-col rounded-3xl bg-white dark:bg-[#1B182C] border border-slate-200/80 dark:border-white/10 shadow-sm hover:shadow-xl transition-all duration-300 overflow-hidden"
                   >
-                    {/* Fixed 4:5 Portrait Photo */}
+                    {/* Fixed 4:5 Portrait Photo (or clean monogram fallback until uploaded) */}
                     <button
                       type="button"
                       onClick={() => openStory(v)}
                       className="relative w-full aspect-[4/5] overflow-hidden bg-[#29253a] text-left cursor-pointer"
                     >
-                      <img
-                        src={v.photoUrl || '/images/testimonials/jia-soni.webp'}
-                        alt={v.name}
-                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                      />
+                      {v.photoUrl ? (
+                        <img
+                          src={v.photoUrl}
+                          alt={v.name}
+                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#3a3354] via-[#29253a] to-[#1e1a2b]">
+                          <span className="font-wix-display text-6xl font-semibold text-white/20">
+                            {String(v.name || 'U').charAt(0)}
+                          </span>
+                        </div>
+                      )}
                       <div className="absolute inset-0 bg-linear-to-t from-[#1E1B2E]/90 via-transparent to-transparent" />
                       <div className="absolute bottom-4 left-5 right-5 text-white">
                         <h2 className="font-wix-display text-xl font-semibold leading-tight">{v.name}</h2>
@@ -351,11 +359,19 @@ function VoicesPageContent() {
             className="max-w-3xl w-full max-h-[90vh] overflow-y-auto rounded-3xl bg-white dark:bg-[#1B182C] border border-slate-200 dark:border-white/10 shadow-2xl grid md:grid-cols-12"
           >
             <div className="md:col-span-5 aspect-[4/5] md:aspect-auto bg-[#29253a] relative">
-              <img
-                src={activeVoice.photoUrl || '/images/testimonials/jia-soni.webp'}
-                alt={activeVoice.name}
-                className="w-full h-full object-cover"
-              />
+              {activeVoice.photoUrl ? (
+                <img
+                  src={activeVoice.photoUrl}
+                  alt={activeVoice.name}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="flex h-full w-full min-h-[260px] items-center justify-center bg-gradient-to-br from-[#3a3354] via-[#29253a] to-[#1e1a2b]">
+                  <span className="font-wix-display text-7xl font-semibold text-white/20">
+                    {String(activeVoice.name || 'U').charAt(0)}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="md:col-span-7 p-6 sm:p-8 flex flex-col justify-between gap-6">

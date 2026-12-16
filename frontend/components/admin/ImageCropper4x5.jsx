@@ -232,7 +232,7 @@ export default function ImageCropper4x5({ value, onChange }) {
               onChange={(e) => onChange(e.target.value)}
               readOnly={Boolean(value?.startsWith('data:image/'))}
               className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#D97724]/20 focus:border-[#D97724] transition-all"
-              placeholder="/images/testimonials/name.webp or upload above"
+              placeholder="Upload & Crop 4:5 above, or paste image URL"
             />
             {value?.startsWith('data:image/') && (
               <button
