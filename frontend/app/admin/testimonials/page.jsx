@@ -113,7 +113,7 @@ export default function TestimonialsPage() {
         </div>
         <button 
           onClick={() => handleOpenModal()} 
-          className="inline-flex items-center gap-2 bg-linear-to-r from-[#D97724] to-[#E07A28] hover:opacity-95 text-white font-semibold px-4 py-2.5 rounded-xl transition-all shadow-xs text-xs self-start sm:self-auto"
+          className="inline-flex items-center gap-2 bg-gradient-to-r from-[#D97724] to-[#E07A28] hover:opacity-95 text-white font-semibold px-4 py-2.5 rounded-xl transition-all shadow-xs text-xs self-start sm:self-auto"
         >
           <Plus size={16} /> Add Testimonial
         </button>
@@ -130,7 +130,7 @@ export default function TestimonialsPage() {
             <button onClick={() => setIsModalOpen(false)} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl text-sm font-medium transition-colors">
               Cancel
             </button>
-            <button onClick={handleSave} disabled={saving} className="px-5 py-2 bg-linear-to-r from-[#D97724] to-[#E07A28] hover:opacity-95 text-white font-semibold rounded-xl transition-all shadow-xs text-sm disabled:opacity-50">
+            <button onClick={handleSave} disabled={saving} className="px-5 py-2 bg-gradient-to-r from-[#D97724] to-[#E07A28] hover:opacity-95 text-white font-semibold rounded-xl transition-all shadow-xs text-sm disabled:opacity-50">
               {saving ? 'Saving...' : 'Save Testimonial'}
             </button>
           </>

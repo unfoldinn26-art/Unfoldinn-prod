@@ -30,6 +30,7 @@ const { protectAdmin } = require('../middleware/auth');
 const { authLimiter, honeypotMiddleware, getClientIp } = require('../middleware/security');
 const { verifyCaptcha } = require('../middleware/captcha');
 const { writeAuditLog } = require('../services/auditAndConsentService');
+const { mightExistEmail, addEmailToBloom } = require('../utils/bloomFilter');
 
 const generateToken = (id, tokenVersion = 0) => {
   return jwt.sign({ id, tokenType: 'admin', tokenVersion }, process.env.JWT_SECRET, {
@@ -70,6 +71,9 @@ router.post(
     const normalizedEmail = String(email).trim().toLowerCase();
 
     try {
+      if (!(await mightExistEmail(normalizedEmail))) {
+        return res.status(401).json({ success: false, error: 'Invalid email or password' });
+      }
       const admin = await prisma.admin.findUnique({ where: { email: normalizedEmail } });
 
       if (!admin) {

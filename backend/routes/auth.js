@@ -33,6 +33,7 @@ const {
   writeAuditLog,
   writeConsentRecord
 } = require('../services/auditAndConsentService');
+const { mightExistEmail, addEmailToBloom } = require('../utils/bloomFilter');
 const { withId, withIds, sanitizeUser } = require('../utils/prismaCompat');
 
 function hashEmailOtp(email, otp) {
@@ -558,6 +559,12 @@ router.post('/login', authLimiter, honeypotMiddleware(), async (req, res, next) 
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
+    if (!(await mightExistEmail(normalizedEmail))) {
+      return res.status(401).json({
+        success: false,
+        error: 'Invalid email or password'
+      });
+    }
     const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
 
     if (!user) {
