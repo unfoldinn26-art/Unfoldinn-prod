@@ -511,7 +511,7 @@ export default function BookPage() {
   if (status.success) {
     const b = status.confirmedBooking;
     return (
-      <div className="min-h-[82vh] flex items-center justify-center px-4 py-14 bg-linear-to-b from-[#FAF8FF] via-white to-[#FFF8F2] dark:from-[#0f0e17] dark:via-[#141221] dark:to-[#0f0e17]">
+      <div className="min-h-[82vh] flex items-center justify-center px-4 py-14 bg-gradient-to-b from-[#FAF8FF] via-white to-[#FFF8F2] dark:from-[#0f0e17] dark:via-[#141221] dark:to-[#0f0e17]">
         <div className="max-w-lg w-full rounded-3xl bg-white dark:bg-[#1B182C] border border-slate-200 dark:border-white/10 shadow-2xl p-8 text-center space-y-6">
           <div className="w-16 h-16 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 flex items-center justify-center mx-auto">
             <CheckCircle2 size={34} />
@@ -679,7 +679,7 @@ export default function BookPage() {
           </div>
           <div className="h-2 w-full rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
             <div
-              className="h-full rounded-full bg-linear-to-r from-[#2E2A45] via-[#6B5CA5] to-[#D97724] transition-all duration-300 ease-out"
+              className="h-full rounded-full bg-gradient-to-r from-[#2E2A45] via-[#6B5CA5] to-[#D97724] transition-all duration-300 ease-out"
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -1012,7 +1012,7 @@ export default function BookPage() {
                 type="button"
                 disabled={status.loading}
                 onClick={handleConfirmBooking}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-linear-to-r from-[#D97724] to-[#E07A28] hover:opacity-95 text-white text-sm font-bold shadow-lg transition-all disabled:opacity-60"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-[#D97724] to-[#E07A28] hover:opacity-95 text-white text-sm font-bold shadow-lg transition-all disabled:opacity-60"
               >
                 {finalAmount > 0 ? <CreditCard size={16} /> : <ShieldCheck size={16} />}
                 {status.loading

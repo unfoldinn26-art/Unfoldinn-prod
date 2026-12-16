@@ -168,7 +168,7 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
           </div>
           <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
             <div
-              className="h-full rounded-full bg-linear-to-r from-[#2E2A45] via-[#6B5CA5] to-[#D97724] transition-all duration-300"
+              className="h-full rounded-full bg-gradient-to-r from-[#2E2A45] via-[#6B5CA5] to-[#D97724] transition-all duration-300"
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -330,7 +330,7 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-2xl bg-linear-to-r from-[#D97724] to-[#E07A28] text-white text-sm font-semibold shadow-md disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-2xl bg-gradient-to-r from-[#D97724] to-[#E07A28] text-white text-sm font-semibold shadow-md disabled:opacity-50"
               >
                 {submitting ? 'Sending code...' : 'Send 6-Digit Code'} <ArrowRight size={15} />
               </button>
@@ -364,7 +364,7 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-3 rounded-2xl bg-linear-to-r from-[#D97724] to-[#E07A28] text-white text-sm font-bold shadow-md disabled:opacity-50"
+              className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#D97724] to-[#E07A28] text-white text-sm font-bold shadow-md disabled:opacity-50"
             >
               {submitting ? 'Verifying...' : 'Verify & Continue'}
             </button>

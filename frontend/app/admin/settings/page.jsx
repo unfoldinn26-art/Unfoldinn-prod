@@ -96,7 +96,7 @@ export default function SettingsPage() {
       </div>
 
       {/* Quick link to Fee Control */}
-      <div className="bg-linear-to-r from-[#111720] to-[#1E293B] rounded-2xl p-6 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
+      <div className="bg-gradient-to-r from-[#111720] to-[#1E293B] rounded-2xl p-6 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
         <div className="flex items-center gap-4">
           <div className="w-12 h-12 rounded-xl bg-white/10 flex items-center justify-center text-[#E07A28]">
             <CreditCard size={24} />

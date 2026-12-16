@@ -214,7 +214,7 @@ function OnboardingContent() {
   // =========================================================================
   if (phase === 'welcome') {
     return (
-      <div className="min-h-[82vh] flex items-center justify-center px-4 py-14 bg-linear-to-b from-[#FAF8FF] via-white to-[#FFF8F2] dark:from-[#0f0e17] dark:via-[#141221] dark:to-[#0f0e17]">
+      <div className="min-h-[82vh] flex items-center justify-center px-4 py-14 bg-gradient-to-b from-[#FAF8FF] via-white to-[#FFF8F2] dark:from-[#0f0e17] dark:via-[#141221] dark:to-[#0f0e17]">
         <div className="max-w-2xl w-full space-y-8 text-center">
           <div className="space-y-3">
             <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#EDE7FF] dark:bg-white/10 text-[#2E2A45] dark:text-[#D5C9F7] text-xs font-semibold tracking-wide">
@@ -280,7 +280,7 @@ function OnboardingContent() {
   // INTERACTIVE ONE-BY-ONE QUEST FLOW
   // =========================================================================
   return (
-    <div className="min-h-[84vh] flex flex-col justify-center px-4 py-10 bg-linear-to-b from-[#FAF8FF] via-white to-[#FFF8F2] dark:from-[#0f0e17] dark:via-[#141221] dark:to-[#0f0e17]">
+    <div className="min-h-[84vh] flex flex-col justify-center px-4 py-10 bg-gradient-to-b from-[#FAF8FF] via-white to-[#FFF8F2] dark:from-[#0f0e17] dark:via-[#141221] dark:to-[#0f0e17]">
       <div className="max-w-xl w-full mx-auto space-y-6">
         {/* Progress Header */}
         <div className="space-y-2.5">
@@ -293,7 +293,7 @@ function OnboardingContent() {
           </div>
           <div className="h-2 w-full rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
             <div
-              className="h-full rounded-full bg-linear-to-r from-[#2E2A45] via-[#6B5CA5] to-[#D97724] transition-all duration-300 ease-out"
+              className="h-full rounded-full bg-gradient-to-r from-[#2E2A45] via-[#6B5CA5] to-[#D97724] transition-all duration-300 ease-out"
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -619,7 +619,7 @@ function OnboardingContent() {
                 type="button"
                 disabled={submitting}
                 onClick={handleComplete}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-linear-to-r from-[#D97724] to-[#E07A28] hover:opacity-95 text-white text-sm font-bold shadow-lg transition-all disabled:opacity-60"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-[#D97724] to-[#E07A28] hover:opacity-95 text-white text-sm font-bold shadow-lg transition-all disabled:opacity-60"
               >
                 <ShieldCheck size={17} />
                 {submitting

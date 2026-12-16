@@ -155,7 +155,7 @@ function VoicesPageContent() {
   };
 
   return (
-    <div className="min-h-screen bg-linear-to-b from-[#FAF8FF] via-white to-[#FFF8F2] dark:from-[#0f0e17] dark:via-[#141221] dark:to-[#0f0e17] pb-20">
+    <div className="min-h-screen bg-gradient-to-b from-[#FAF8FF] via-white to-[#FFF8F2] dark:from-[#0f0e17] dark:via-[#141221] dark:to-[#0f0e17] pb-20">
       {/* Hero Header */}
       <section className="relative overflow-hidden pt-28 sm:pt-36 pb-12 px-6 sm:px-10">
         <div className="mx-auto max-w-[1240px]">
@@ -295,7 +295,7 @@ function VoicesPageContent() {
                           </span>
                         </div>
                       )}
-                      <div className="absolute inset-0 bg-linear-to-t from-[#1E1B2E]/90 via-transparent to-transparent" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#1E1B2E]/90 via-transparent to-transparent" />
                       <div className="absolute bottom-4 left-5 right-5 text-white">
                         <h2 className="font-wix-display text-xl font-semibold leading-tight">{v.name}</h2>
                         <p className="text-xs text-[#f6b47d] mt-1 line-clamp-1">{v.role || 'Unfoldinn Mentee'}</p>
@@ -498,7 +498,7 @@ function VoicesPageContent() {
             <button
               type="submit"
               disabled={shareSubmitting}
-              className="w-full py-3 rounded-2xl bg-linear-to-r from-[#D97724] to-[#E07A28] text-white text-sm font-bold inline-flex items-center justify-center gap-2 disabled:opacity-60"
+              className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#D97724] to-[#E07A28] text-white text-sm font-bold inline-flex items-center justify-center gap-2 disabled:opacity-60"
             >
               <Send size={15} /> {shareSubmitting ? 'Submitting...' : 'Submit Reflection'}
             </button>

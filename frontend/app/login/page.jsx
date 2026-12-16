@@ -32,7 +32,7 @@ function LoginPageContent() {
   };
 
   return (
-    <div className="min-h-[84vh] flex items-center justify-center px-4 py-12 bg-linear-to-b from-[#FAF8FF] via-white to-[#FFF8F2] dark:from-[#0f0e17] dark:via-[#141221] dark:to-[#0f0e17]">
+    <div className="min-h-[84vh] flex items-center justify-center px-4 py-12 bg-gradient-to-b from-[#FAF8FF] via-white to-[#FFF8F2] dark:from-[#0f0e17] dark:via-[#141221] dark:to-[#0f0e17]">
       <InteractiveAuthCards defaultMode={defaultMode} onAuthenticated={handleAuthenticated} />
     </div>
   );

@@ -77,7 +77,7 @@ export default function NewsletterPage() {
           <button
             onClick={exportToCSV}
             disabled={!subscribers.length}
-            className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-linear-to-r from-[#D97724] to-[#E07A28] hover:opacity-95 rounded-xl shadow-xs transition-all disabled:opacity-50"
+            className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-gradient-to-r from-[#D97724] to-[#E07A28] hover:opacity-95 rounded-xl shadow-xs transition-all disabled:opacity-50"
           >
             <Download size={14} />
             Export CSV
