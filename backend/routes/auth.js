@@ -18,7 +18,14 @@ const {
 const { releaseSlotLock } = require('../services/slotLockService');
 const { normalizePhone10, sendPhoneOtpSms, isSmsGatewayConfigured } = require('../services/phoneOtp');
 const { protectUser, protectAdmin } = require('../middleware/auth');
-const { authLimiter, honeypotMiddleware, getClientIp } = require('../middleware/security');
+const { authLimiter, honeypotMiddleware, getClientIp, createTargetRateLimiter } = require('../middleware/security');
+
+const emailOtpHourlyLimiter = createTargetRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  keyPrefix: 'otp_email_hourly',
+  message: 'Too many verification codes requested for this email. Please wait an hour and try again.'
+});
 const { verifyCaptcha } = require('../middleware/captcha');
 const { prisma } = require('../config/prisma');
 const {
@@ -294,7 +301,7 @@ router.post('/email/direct-login', authLimiter, async (req, res, next) => {
 // @route   POST /api/auth/email/send-otp
 // @desc    Send 6-digit Email OTP verification code for email login/signup
 // @access  Public (Rate-limited)
-router.post('/email/send-otp', authLimiter, async (req, res, next) => {
+router.post('/email/send-otp', authLimiter, honeypotMiddleware(), emailOtpHourlyLimiter, async (req, res, next) => {
   try {
     const { email, name } = req.body;
     const normalizedEmail = String(email || '').trim().toLowerCase();
@@ -470,7 +477,7 @@ router.post('/email/verify-otp', authLimiter, async (req, res, next) => {
 // @route   POST /api/auth/register
 // @desc    Step 1 of Sign-Up: Validate Name, Email & Password and send 6-digit Email Verification OTP
 // @access  Public (Protected by RateLimiter, Honeypot, reCAPTCHA)
-router.post('/register', authLimiter, honeypotMiddleware(), verifyCaptcha, async (req, res, next) => {
+router.post('/register', authLimiter, honeypotMiddleware(), emailOtpHourlyLimiter, verifyCaptcha, async (req, res, next) => {
   try {
     const { name, email, password } = req.body;
     if (!name || !email || !password) {
@@ -491,6 +498,16 @@ router.post('/register', authLimiter, honeypotMiddleware(), verifyCaptcha, async
       return res.status(400).json({
         success: false,
         error: 'Please enter a valid email address.'
+      });
+    }
+
+    // Check OTP cooldown BEFORE expensive bcrypt hashing or DB lookup
+    const cooldown = await checkOtpCooldown(normalizedEmail);
+    if (cooldown.onCooldown) {
+      return res.status(429).json({
+        success: false,
+        error: `Please wait ${cooldown.retryAfterSeconds} seconds before requesting another verification code.`,
+        retryAfterSeconds: cooldown.retryAfterSeconds
       });
     }
 

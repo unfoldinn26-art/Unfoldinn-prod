@@ -1,7 +1,9 @@
 /**
  * Google reCAPTCHA v2 Verification Middleware
- * Validates 'I am not a robot' token against Google's SiteVerify API
+ * Validates 'I am not a robot' token against Google's SiteVerify API with a 4s timeout.
  */
+const CAPTCHA_TIMEOUT_MS = 4000;
+
 const verifyCaptcha = async (req, res, next) => {
   const secretKey = process.env.RECAPTCHA_SECRET_KEY;
 
@@ -19,6 +21,9 @@ const verifyCaptcha = async (req, res, next) => {
     });
   }
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), CAPTCHA_TIMEOUT_MS);
+
   try {
     const params = new URLSearchParams({
       secret: secretKey,
@@ -31,7 +36,8 @@ const verifyCaptcha = async (req, res, next) => {
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded'
       },
-      body: params.toString()
+      body: params.toString(),
+      signal: controller.signal
     });
 
     const result = await response.json();
@@ -44,12 +50,19 @@ const verifyCaptcha = async (req, res, next) => {
       });
     }
 
-    // Verification passed
-    next();
+    return next();
   } catch (err) {
-    console.error('CAPTCHA verification network error:', err.message);
-    // Fail-safe: don't permanently block legitimate users during temporary Google outages
-    next();
+    console.error('CAPTCHA verification error:', err.message);
+    // In production, fail closed so bots cannot bypass CAPTCHA via network timeouts
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(503).json({
+        success: false,
+        error: 'CAPTCHA verification temporarily unavailable. Please try again.'
+      });
+    }
+    return next();
+  } finally {
+    clearTimeout(timeout);
   }
 };
 

@@ -228,12 +228,15 @@ async function ipJailCheckMiddleware(req, res, next) {
 }
 
 /**
- * Honeypot Anti-Spam Bot Trap Middleware with Tarpitting and 24-Hour IP Jail
- * 1. Jails the bot's IP for 24 hours.
- * 2. Tarpits (delays) response for 4 seconds to drain the bot's thread resources.
+ * Honeypot Anti-Spam Bot Trap Middleware with 24-Hour Redis IP Jail
+ * 1. Jails the bot's IP for 24 hours in Redis + local memory.
+ * 2. Skips artificial sleep tarpits in serverless/production so bots don't exhaust Lambda concurrency.
  * 3. Returns synthetic 200 OK so the bot records a success and does not attempt workarounds.
  */
-function honeypotMiddleware(fieldName = '_hp_website', tarpitDelayMs = 4000) {
+function honeypotMiddleware(fieldName = '_hp_website', tarpitDelayMs = 0) {
+  const effectiveDelayMs =
+    process.env.VERCEL || process.env.NODE_ENV === 'production' ? 0 : Math.min(tarpitDelayMs, 4000);
+
   return async (req, res, next) => {
     if (!req.body || typeof req.body !== 'object') return next();
 
@@ -251,10 +254,12 @@ function honeypotMiddleware(fieldName = '_hp_website', tarpitDelayMs = 4000) {
       // 1. Jail IP for 24 hours
       jailIp(clientIp, 24 * 60 * 60 * 1000, `Honeypot trap triggered (trap=${trapValue})`);
 
-      // 2. Tarpit: Hold the connection open for 4 seconds to exhaust the bot's socket and memory
-      await new Promise((resolve) => setTimeout(resolve, tarpitDelayMs));
+      // 2. Optional delay in non-serverless dev only
+      if (effectiveDelayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, effectiveDelayMs));
+      }
 
-      // 3. Return deceptive 200 OK
+      // 3. Return deceptive 200 OK immediately (<5ms in serverless)
       return res.status(200).json({
         success: true,
         message: 'Submission received successfully.'
@@ -262,6 +267,40 @@ function honeypotMiddleware(fieldName = '_hp_website', tarpitDelayMs = 4000) {
     }
 
     next();
+  };
+}
+
+/**
+ * Target-Keyed Distributed Rate Limiter (e.g., per normalized email)
+ * Protects against distributed botnets rotating residential IPs to spam OTPs or newsletters.
+ */
+function createTargetRateLimiter({
+  windowMs = 60 * 60 * 1000,
+  max = 5,
+  keyPrefix = 'target',
+  extractTarget = (req) => req.body?.email,
+  message = 'Too many requests for this email address. Please try again later.'
+}) {
+  return async (req, res, next) => {
+    const rawTarget = extractTarget(req);
+    const normalizedTarget = String(rawTarget || '').trim().toLowerCase();
+    if (!normalizedTarget) return next();
+
+    const targetHash = crypto.createHash('sha256').update(normalizedTarget).digest('hex').slice(0, 24);
+    try {
+      const result = await checkDistributedRateLimit(keyPrefix, targetHash, windowMs, max);
+      if (result.limited) {
+        res.setHeader('Retry-After', String(result.retryAfterSeconds));
+        return res.status(429).json({
+          success: false,
+          error: message,
+          retryAfterSeconds: result.retryAfterSeconds
+        });
+      }
+    } catch (_) {
+      // Fail-open if Redis check throws unexpectedly
+    }
+    return next();
   };
 }
 
@@ -351,6 +390,7 @@ module.exports = {
   mongoSanitizeMiddleware,
   escapeRegex,
   createRateLimiter,
+  createTargetRateLimiter,
   authLimiter,
   paymentLimiter,
   publicFormLimiter,

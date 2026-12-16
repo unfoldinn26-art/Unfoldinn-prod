@@ -4,7 +4,14 @@ const { prisma } = require('../config/prisma');
 const { withId, withIds } = require('../utils/prismaCompat');
 const { sendNewsletterWelcomeEmail } = require('../services/emailService');
 const { protectAdmin } = require('../middleware/auth');
-const { publicFormLimiter, honeypotMiddleware } = require('../middleware/security');
+const { publicFormLimiter, honeypotMiddleware, createTargetRateLimiter } = require('../middleware/security');
+
+const newsletterEmailHourlyLimiter = createTargetRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 3,
+  keyPrefix: 'newsletter_email_hourly',
+  message: 'Too many newsletter requests for this email. Please try again later.'
+});
 
 // GET /api/newsletter - Get all subscribers (Admin Only)
 router.get('/', protectAdmin, async (req, res, next) => {
@@ -20,8 +27,8 @@ router.get('/', protectAdmin, async (req, res, next) => {
   }
 });
 
-// POST /api/newsletter - Subscribe (Public, Rate-Limited & Honeypot-Protected)
-router.post('/', publicFormLimiter, honeypotMiddleware(), async (req, res, next) => {
+// POST /api/newsletter - Subscribe (Public, IP + Email Rate-Limited & Honeypot-Protected)
+router.post('/', publicFormLimiter, honeypotMiddleware(), newsletterEmailHourlyLimiter, async (req, res, next) => {
   try {
     const { email, name } = req.body;
     if (!email) {
@@ -29,6 +36,9 @@ router.post('/', publicFormLimiter, honeypotMiddleware(), async (req, res, next)
     }
 
     const cleanEmail = String(email).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ success: false, error: 'Please enter a valid email address' });
+    }
     let subscriber = await prisma.newsletter.findUnique({ where: { email: cleanEmail } });
 
     if (subscriber) {
