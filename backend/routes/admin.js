@@ -213,7 +213,7 @@ router.post('/login/verify-otp', authLimiter, async (req, res, next) => {
 
     const otpKey = RedisKeys.emailOtp(`admin:${normalizedEmail}`);
     const otpHash = hashAdminOtp(normalizedEmail, cleanOtp);
-    const result = await verifyOtpInGoldfish({ otpKey, otpHash });
+    const result = await verifyOtpInGoldfish({ otpKey, expectedHash: otpHash });
 
     if (result.status === 'EXPIRED_OR_NOT_FOUND') {
       return res.status(400).json({
