@@ -106,7 +106,8 @@ export default function BookPage() {
     usefulGoal: '',
     preferredDate: '',
     preferredTime: '',
-    aiNotesConsent: false
+    aiNotesConsent: false,
+    bookingPolicyConsent: false
   });
 
   const [selectedBookingFactor, setSelectedBookingFactor] = useState('SINGLE_SESSION');
@@ -317,6 +318,15 @@ export default function BookPage() {
 
   // Final Submit (Free Intro / Credit / 100% Coupon / Cashfree Online Payment)
   const handleConfirmBooking = async () => {
+    if (!sessionForm.bookingPolicyConsent) {
+      setStatus({
+        loading: false,
+        success: false,
+        error: 'Please tick the booking confirmation & policy consent checkbox before confirming.',
+        confirmedBooking: null
+      });
+      return;
+    }
     if (isSubmittingRef.current) return;
     isSubmittingRef.current = true;
     setStatus({ loading: true, success: false, error: null, confirmedBooking: null });
@@ -960,7 +970,7 @@ export default function BookPage() {
               )}
 
               {/* Optional AI Notes Consent (Unchecked by default per DPDP Act Sec 6(1)) */}
-              <label className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-slate-50 dark:bg-white/5 cursor-pointer text-xs text-slate-600 dark:text-slate-300">
+              <label className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 cursor-pointer text-xs text-slate-600 dark:text-slate-300">
                 <input
                   type="checkbox"
                   checked={sessionForm.aiNotesConsent}
@@ -968,7 +978,38 @@ export default function BookPage() {
                   className="mt-0.5 w-4 h-4 accent-[#D97724] shrink-0"
                 />
                 <span>
-                  (Optional) Allow structured post-session summary notes to be saved to my dashboard for continuity.
+                  <strong className="block text-[#1E1B2E] dark:text-white mb-0.5">
+                    Consent for Structured Session Notes &amp; Continuity Briefs (Optional)
+                  </strong>
+                  Allow Unfoldinn to generate structured post-session notes and a 7-day continuity summary so Deepak Sir can prepare for your future sessions. If unchecked, only manual mentor notes are used.
+                </span>
+              </label>
+
+              {/* Required Booking & Policy Consent */}
+              <label className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-[#FAF8FF] dark:bg-white/5 border border-[#EDE7FF] dark:border-white/15 cursor-pointer text-xs text-slate-700 dark:text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={sessionForm.bookingPolicyConsent}
+                  onChange={(e) => {
+                    setSessionForm((p) => ({ ...p, bookingPolicyConsent: e.target.checked }));
+                    setStatus((s) => ({ ...s, error: null }));
+                  }}
+                  className="mt-0.5 w-4 h-4 accent-[#D97724] shrink-0"
+                />
+                <span>
+                  I confirm my session details and agree to Unfoldinn&apos;s{' '}
+                  <Link href="/terms-and-conditions" target="_blank" className="underline font-semibold text-[#2E2A45] dark:text-amber-300">
+                    Terms &amp; Conditions
+                  </Link>
+                  ,{' '}
+                  <Link href="/refund-policy" target="_blank" className="underline font-semibold text-[#2E2A45] dark:text-amber-300">
+                    Refund Policy
+                  </Link>
+                  , and{' '}
+                  <Link href="/privacy-boundaries" target="_blank" className="underline font-semibold text-[#2E2A45] dark:text-amber-300">
+                    Mentoring Boundaries
+                  </Link>
+                  . <span className="text-[#D97724] font-bold">*</span>
                 </span>
               </label>
             </div>

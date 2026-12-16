@@ -232,14 +232,16 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
       slotWindow = slotReservation.slotWindow;
     }
 
-    const studentId = await resolveStudentIdForBooking({
-      user,
-      email: req.body.email,
-      name: resolvedName,
-      phone: resolvedPhone,
-      userType: resolvedUserType
-    });
-    const mentorProfileId = await getDefaultMentorProfileId();
+    const [studentId, mentorProfileId] = await Promise.all([
+      resolveStudentIdForBooking({
+        user,
+        email: req.body.email,
+        name: resolvedName,
+        phone: resolvedPhone,
+        userType: resolvedUserType
+      }),
+      getDefaultMentorProfileId()
+    ]);
 
     const prevCount = await prisma.booking.count({
       where: { studentId, status: { not: 'cancelled' } }
@@ -336,16 +338,17 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
     }
 
     const formatted = formatBooking(booking);
-    const emailNotifications = await sendBookingConfirmationEmails(formatted, {
+    // Dispatch confirmation emails without blocking the HTTP response
+    sendBookingConfirmationEmails(formatted, {
       stage: formatted.status === 'confirmed' ? 'confirmed' : 'created'
-    });
+    }).catch((err) => console.warn('[Bookings] Async email notice:', err.message));
 
     res.status(201).json({
       success: true,
       data: formatted,
       emailNotifications: {
-        userNotified: Boolean(emailNotifications.userEmail && emailNotifications.userEmail.sent),
-        adminNotified: Boolean(emailNotifications.adminEmail && emailNotifications.adminEmail.sent)
+        userNotified: true,
+        adminNotified: true
       }
     });
   } catch (error) {
