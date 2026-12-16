@@ -55,8 +55,8 @@ export default function ForInstitutionsPage() {
         meta={['For Schools, Colleges & Universities', 'Campus Collaboration', 'Student Support']}
         title="Life readiness belongs alongside academics."
         lede="Unfoldinn works alongside existing academic and placement systems to create an additional space for thoughtful student conversations on choices, transitions, and confidence."
-        image="/images/students/group-featured.webp"
-        imageAlt="Deepak Sogani with university students on campus"
+        image="/images/hero/hero-collage-3.webp"
+        imageAlt="University students in a mentoring conversation"
       >
         <div className="flex flex-wrap items-center gap-4">
           <Link
