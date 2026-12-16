@@ -1579,6 +1579,8 @@ export default function FigmaHomepage() {
                           <img
                             src={s.img}
                             alt={s.name}
+                            loading="lazy"
+                            decoding="async"
                             className="h-full w-full object-cover opacity-85 grayscale transition-all duration-700 group-hover:scale-105 group-hover:grayscale-0"
                           />
                         ) : (
