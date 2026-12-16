@@ -1357,7 +1357,7 @@ router.get('/dpdp/my-data', protectUser, async (req, res, next) => {
           },
           {
             processor: 'Neon PostgreSQL 18 (Primary Relational Ledger)',
-            region: 'US East - Ohio (us-east-2) [Disclosed under DPDP Section 16]',
+            region: 'Asia Pacific - Singapore (ap-southeast-1) [Disclosed under DPDP Section 16]',
             crossBorderTransfer: true,
             purpose: 'ACID relational storage of account profile, mentoring bookings, payment ledger, and versioned DPDP consent audit records'
           },
