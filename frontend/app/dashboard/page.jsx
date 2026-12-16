@@ -6,12 +6,9 @@ import Link from 'next/link';
 import {
   Calendar,
   Clock,
-  
   CheckCircle2,
   ArrowUpRight,
   CreditCard,
-  FileText,
-  User as UserIcon,
   LogOut,
   Edit3,
   ShieldCheck,
@@ -41,6 +38,13 @@ import {
   MenteeReviewPanel
 } from '../../components/dashboard/MenteePlatformPanels';
 
+const STATUS_BADGE_STYLES = {
+  completed: 'bg-sprout-soft text-sprout-deep border-sprout-border',
+  confirmed: 'bg-sky-soft text-sky-deep border-sky-border',
+  cancelled: 'bg-signal-soft text-signal-deep border-signal/30',
+  pending: 'bg-amber-50 text-amber-800 border-amber-200'
+};
+
 export default function MenteeDashboardPage() {
   const router = useRouter();
   const {
@@ -54,7 +58,7 @@ export default function MenteeDashboardPage() {
     logout
   } = useUserAuth();
 
-  const [activeTab, setActiveTab] = useState('sessions'); // 'sessions' | 'plans' | 'receipts'
+  const [activeTab, setActiveTab] = useState('sessions');
   const [sessions, setSessions] = useState([]);
   const [subscriptions, setSubscriptions] = useState([]);
   const [transactions, setTransactions] = useState([]);
@@ -74,17 +78,22 @@ export default function MenteeDashboardPage() {
   });
   const [savingReflection, setSavingReflection] = useState(false);
   const [reflectionSavedMsg, setReflectionSavedMsg] = useState('');
+  const [reflectionErrorMsg, setReflectionErrorMsg] = useState('');
 
-  // Subscription checkout lock
+  // Subscription checkout & DPDP feedback state
   const isBuyingPlanRef = useRef(false);
   const [buyingPlanCode, setBuyingPlanCode] = useState(null);
   const [checkoutError, setCheckoutError] = useState('');
   const [dpdpExporting, setDpdpExporting] = useState(false);
   const [dpdpErasing, setDpdpErasing] = useState(false);
+  const [dpdpError, setDpdpError] = useState('');
   const [confirmEraseOpen, setConfirmEraseOpen] = useState(false);
+
+  const tabRefs = useRef([]);
 
   const handleDownloadMyData = async () => {
     setDpdpExporting(true);
+    setDpdpError('');
     try {
       const res = await exportMyDpdpData();
       const blob = new Blob([JSON.stringify(res.dpdpSummary, null, 2)], {
@@ -99,7 +108,7 @@ export default function MenteeDashboardPage() {
       a.remove();
       URL.revokeObjectURL(url);
     } catch (err) {
-      alert(err.message || 'Could not export your data summary.');
+      setDpdpError(err.message || 'Could not export your data summary.');
     } finally {
       setDpdpExporting(false);
     }
@@ -107,12 +116,13 @@ export default function MenteeDashboardPage() {
 
   const handleEraseMyAccount = async () => {
     setDpdpErasing(true);
+    setDpdpError('');
     try {
       await eraseMyDpdpAccount();
       logout();
       router.replace('/?erased=true');
     } catch (err) {
-      alert(err.message || 'Could not process account erasure.');
+      setDpdpError(err.message || 'Could not process account erasure.');
       setDpdpErasing(false);
     }
   };
@@ -166,21 +176,23 @@ export default function MenteeDashboardPage() {
       feedback: session.feedback || ''
     });
     setReflectionSavedMsg('');
+    setReflectionErrorMsg('');
   };
 
   const handleSaveReflection = async (sessionId) => {
     setSavingReflection(true);
     setReflectionSavedMsg('');
+    setReflectionErrorMsg('');
     try {
       await updateMySessionReflection(sessionId, reflectionDraft);
-      setReflectionSavedMsg('Progress saved!');
+      setReflectionSavedMsg('Progress saved');
       await loadDashboardData();
       setTimeout(() => {
         setEditingSessionId(null);
         setReflectionSavedMsg('');
       }, 900);
     } catch (err) {
-      alert(err.message || 'Could not save reflection');
+      setReflectionErrorMsg(err.message || 'Could not save reflection. Please try again.');
     } finally {
       setSavingReflection(false);
     }
@@ -219,209 +231,261 @@ export default function MenteeDashboardPage() {
     }
   };
 
+  const tabs = [
+    { id: 'sessions', label: 'My Sessions', count: sessions.length, icon: Calendar },
+    { id: 'messages', label: 'Messages', count: messageThreads.length, icon: MessageSquare },
+    { id: 'notifications', label: 'Notifications', count: unreadNotifications, highlightCount: unreadNotifications > 0, icon: Bell },
+    { id: 'reviews', label: 'Session Review', count: null, icon: Star },
+    { id: 'plans', label: 'Plans & Packs', count: null, icon: Layers },
+    { id: 'receipts', label: 'Receipts', count: transactions.length, icon: CreditCard }
+  ];
+
+  const handleTabKeyDown = (e, idx) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      const nextIdx = (idx + 1) % tabs.length;
+      setActiveTab(tabs[nextIdx].id);
+      tabRefs.current[nextIdx]?.focus();
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const prevIdx = (idx - 1 + tabs.length) % tabs.length;
+      setActiveTab(tabs[prevIdx].id);
+      tabRefs.current[prevIdx]?.focus();
+    }
+  };
+
   if (authLoading || !user) {
     return (
-      <div className="min-h-screen bg-paper pt-36 pb-24 flex items-center justify-center">
-        <p className="text-sm text-charcoal font-mono">Loading your Mentee Dashboard...</p>
+      <div className="min-h-screen bg-paper pt-28 pb-20 flex items-center justify-center">
+        <div className="text-center space-y-2">
+          <div className="w-6 h-6 border-2 border-ink border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-xs text-muted font-mono uppercase tracking-wider">Loading workspace...</p>
+        </div>
       </div>
     );
   }
 
-  // Find latest session that has an agreed 7-day next step
   const latestActionSession = sessions.find((s) => s.actionAgreed && s.status !== 'cancelled');
+  const completedCount = sessions.filter((s) => s.status === 'completed').length;
+  const profileMeta = [user.whereCurrently || 'Participant', user.institutionOrOrg, user.city, user.phone]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
-    <div className="min-h-screen bg-paper pt-24 sm:pt-32 md:pt-44 pb-16 sm:pb-24">
-      <div className="container-editorial">
-        {/* Top Profile & Subscription Banner */}
-        <div className="card-editorial bg-white p-5 sm:p-6 md:p-9 mb-8">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-6 border-b border-stone/40">
-            <div className="flex items-start gap-4">
-              <div className="w-14 h-14 rounded-2xl bg-terracotta/15 border border-terracotta/30 text-terracotta flex items-center justify-center font-serif text-2xl shrink-0">
-                {user.name?.charAt(0).toUpperCase()}
-              </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-[11px] uppercase tracking-widest text-terracotta font-semibold">
-                    {user.userType === 'parent' ? 'Parent / Guardian' : 'Student'}
-                  </span>
-                </div>
-                <h1 className="font-serif text-3xl md:text-4xl text-ink mt-1">
-                  {user.name}
-                </h1>
-                <p className="text-xs md:text-sm text-charcoal mt-1">
-                  {user.whereCurrently || 'Participant'}
-                  {user.institutionOrOrg ? ` • ${user.institutionOrOrg}` : ''}
-                  {user.city ? ` • ${user.city}` : ''}
-                  {user.phone ? ` • ${user.phone}` : ''}
-                </p>
-              </div>
+    <div className="min-h-screen bg-paper pt-24 sm:pt-28 md:pt-32 pb-16 sm:pb-24">
+      <div className="page-x max-w-6xl mx-auto">
+        {/* Compact Workspace Header */}
+        <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 pb-6">
+          <div className="flex items-center gap-4 min-w-0">
+            <div
+              aria-hidden="true"
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-paper-2 border border-line text-ink flex items-center justify-center font-wix-display text-xl sm:text-2xl font-semibold shrink-0"
+            >
+              {user.name?.charAt(0).toUpperCase()}
             </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <Link
-                href="/onboarding?next=/dashboard"
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-stone/60 text-xs font-semibold text-charcoal hover:text-ink hover:bg-warm/50 transition-all"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-                <span>Edit Profile</span>
-              </Link>
-
-              <Link
-                href="/book"
-                className="btn-editorial text-xs py-2.5 px-5"
-              >
-                <span>
-                  {remainingCredits > 0
-                    ? `Book Session (Use 1 of ${remainingCredits} Credits)`
-                    : 'Book Next Session'}
-                </span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-
-              <button
-                type="button"
-                onClick={() => {
-                  logout();
-                  router.push('/');
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full text-xs font-medium text-ash hover:text-terracotta transition-colors"
-                title="Sign out"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Sign Out</span>
-              </button>
+            <div className="min-w-0">
+              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-signal-deep font-semibold">
+                {user.userType === 'parent' ? 'Parent / Guardian' : 'Student Workspace'}
+              </p>
+              <h1 className="font-wix-display text-2xl sm:text-3xl text-ink font-semibold tracking-tight truncate">
+                {user.name}
+              </h1>
+              <p className="text-xs sm:text-sm text-ink-2 mt-0.5 truncate">
+                {profileMeta}
+              </p>
             </div>
           </div>
 
-          {/* Stats & Active Subscription Strip */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-6">
-            <div className="p-4 rounded-xl bg-warm/40 border border-stone/40">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-ash block">
-                Total Mentoring Sessions
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link
+              href="/onboarding?next=/dashboard"
+              className="inline-flex min-h-[44px] items-center gap-1.5 px-4 py-2 rounded-full border border-line bg-white text-xs font-semibold text-ink-2 hover:text-ink hover:border-ink/30 transition-colors"
+            >
+              <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Edit Profile</span>
+            </Link>
+
+            <Link
+              href="/book"
+              className="btn-editorial text-xs py-2.5 px-5"
+            >
+              <span>
+                {remainingCredits > 0
+                  ? `Book Session (${remainingCredits} Credit${remainingCredits === 1 ? '' : 's'})`
+                  : 'Book Next Session'}
               </span>
-              <div className="flex items-baseline justify-between mt-1">
-                <span className="font-serif text-3xl text-ink">{sessions.length}</span>
-                <span className="text-xs text-charcoal">
-                  {sessions.filter((s) => s.status === 'completed').length} Completed
-                </span>
+              <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => {
+                logout();
+                router.push('/');
+              }}
+              className="inline-flex min-h-[44px] items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium text-muted hover:text-signal-deep transition-colors"
+              aria-label="Sign out of Unfoldinn"
+            >
+              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Swiss Hairline Key Metrics Strip (No Nested Cards) */}
+        <section aria-label="Mentoring overview" className="mb-6">
+          <div className="hairline-grid grid-cols-1 sm:grid-cols-3 rounded-2xl overflow-hidden shadow-xs">
+            <div className="bg-white p-4 sm:p-5 flex items-baseline justify-between gap-3">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+                  Mentoring Sessions
+                </p>
+                <p className="font-wix-display text-2xl sm:text-3xl font-semibold text-ink mt-1 tabular-nums">
+                  {sessions.length}
+                </p>
               </div>
+              <span className="text-xs font-medium text-ink-2 tabular-nums">
+                {completedCount} completed
+              </span>
             </div>
 
-            <div className="p-4 rounded-xl bg-warm/40 border border-stone/40">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-ash block">
-                Available Session Credits
+            <div className="bg-white p-4 sm:p-5 flex items-baseline justify-between gap-3">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+                  Session Credits
+                </p>
+                <p className="font-wix-display text-2xl sm:text-3xl font-semibold text-sprout-deep mt-1 tabular-nums">
+                  {remainingCredits}
+                </p>
+              </div>
+              <span className="text-xs font-medium text-ink-2 text-right truncate max-w-[160px]">
+                {activeSubscription ? activeSubscription.planName : 'Pay-per-session'}
               </span>
-              <div className="flex items-baseline justify-between mt-1">
-                <span className="font-serif text-3xl text-sage">{remainingCredits}</span>
-                <span className="text-xs text-charcoal">
+            </div>
+
+            <div className="bg-white p-4 sm:p-5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+                  Mentorship Plan
+                </p>
+                <p className="text-sm font-medium text-ink mt-1.5 truncate">
                   {activeSubscription
-                    ? `${activeSubscription.planName}`
-                    : 'No active monthly pack'}
-                </span>
+                    ? `Active until ${new Date(activeSubscription.expiresAt).toLocaleDateString('en-IN', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric'
+                      })}`
+                    : '4 Sessions / Month available'}
+                </p>
               </div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-warm/40 border border-stone/40 flex flex-col justify-between">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-ash block">
-                Subscription Plan Status
-              </span>
               {activeSubscription ? (
-                <div className="flex items-center justify-between mt-1.5">
-                  <span className="text-xs font-semibold text-ink">
-                    Valid until{' '}
-                    {new Date(activeSubscription.expiresAt).toLocaleDateString('en-IN', {
+                <Link
+                  href="/book"
+                  className="inline-flex min-h-[44px] items-center text-xs font-semibold text-signal-deep hover:underline shrink-0"
+                >
+                  Use Credit →
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('plans')}
+                  className="inline-flex min-h-[44px] items-center text-xs font-semibold text-signal-deep hover:underline shrink-0"
+                >
+                  View Plans →
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Active 7-Day Commitment Banner (Focused Single Callout) */}
+        {latestActionSession && (
+          <section
+            aria-label="Active 7-Day Next Step"
+            className="mb-6 rounded-2xl border border-line border-l-4 border-l-sprout bg-white p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4"
+          >
+            <div className="space-y-1 min-w-0">
+              <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] text-sprout-deep font-semibold">
+                <span className="w-2 h-2 rounded-full bg-sprout inline-block" aria-hidden="true" />
+                <span>Active 7-Day Next Step · Session #{latestActionSession.sessionNumber || 1}</span>
+              </div>
+              <h2 className="font-wix-display text-lg sm:text-xl font-semibold text-ink">
+                {latestActionSession.actionAgreed}
+              </h2>
+              {latestActionSession.followUpDate && (
+                <p className="text-xs text-ink-2">
+                  Target review:{' '}
+                  <strong className="text-ink">
+                    {new Date(latestActionSession.followUpDate).toLocaleDateString('en-IN', {
                       day: 'numeric',
                       month: 'short',
                       year: 'numeric'
                     })}
-                  </span>
-                  <Link href="/book" className="text-xs font-semibold text-terracotta hover:underline">
-                    Use Credit →
-                  </Link>
-                </div>
-              ) : (
-                <div className="flex items-center justify-between mt-1.5">
-                  <span className="text-xs text-charcoal">Switch to 4 Sessions / Month</span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('plans')}
-                    className="text-xs font-semibold text-terracotta hover:underline"
-                  >
-                    View Plans →
-                  </button>
-                </div>
+                  </strong>
+                </p>
               )}
             </div>
-          </div>
-        </div>
 
-        {/* Highlighted 7-Day Next Step Card (If present) */}
-        {latestActionSession && (
-          <div className="card-editorial bg-warm/60 border-terracotta/40 p-6 md:p-8 mb-8">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div>
-                <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-terracotta mb-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-sprout inline-block" />
-                  <span>Active 7-Day Next Step • Session #{latestActionSession.sessionNumber || 1}</span>
-                </div>
-                <h2 className="font-serif text-2xl text-ink">
-                  {latestActionSession.actionAgreed}
-                </h2>
-                {latestActionSession.followUpDate && (
-                  <p className="text-xs text-charcoal mt-1">
-                    Target 7-Day Review Date:{' '}
-                    <strong>
-                      {new Date(latestActionSession.followUpDate).toLocaleDateString('en-IN', {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric'
-                      })}
-                    </strong>
-                  </p>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleOpenReflectionEditor(latestActionSession)}
-                className="btn-editorial text-xs py-2.5 px-5 shrink-0"
-              >
-                <span>Update My 7-Day Progress</span>
-              </button>
-            </div>
-          </div>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('sessions');
+                handleOpenReflectionEditor(latestActionSession);
+              }}
+              className="btn-editorial-outline text-xs py-2.5 px-5 shrink-0"
+            >
+              Update 7-Day Progress
+            </button>
+          </section>
         )}
 
-        {/* Navigation Tabs */}
-        <div className="flex items-center gap-2 border-b border-stone/50 mb-8 overflow-x-auto">
-          {[
-            { id: 'sessions', label: `My Sessions (${sessions.length})`, icon: Calendar },
-            { id: 'messages', label: `Messages (${messageThreads.length})`, icon: MessageSquare },
-            {
-              id: 'notifications',
-              label: `Notifications${unreadNotifications > 0 ? ` (${unreadNotifications})` : ''}`,
-              icon: Bell
-            },
-            { id: 'reviews', label: 'Session Review', icon: Star },
-            { id: 'plans', label: 'Plans & Packs', icon: Layers },
-            { id: 'receipts', label: `Receipts (${transactions.length})`, icon: CreditCard }
-          ].map((tab) => {
+        {/* Accessible Workspace Tabs */}
+        <div
+          role="tablist"
+          aria-label="Mentee dashboard sections"
+          className="flex items-center gap-1 border-b border-line mb-6 overflow-x-auto no-scrollbar"
+        >
+          {tabs.map((tab, idx) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[idx] = el;
+                }}
+                role="tab"
+                id={`tab-${tab.id}`}
+                aria-selected={active}
+                aria-controls={`panel-${tab.id}`}
+                tabIndex={active ? 0 : -1}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-2 px-5 py-3.5 text-xs md:text-sm font-semibold border-b-2 transition-all whitespace-nowrap ${
+                onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                className={`inline-flex min-h-[44px] items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap ${
                   active
-                    ? 'border-terracotta text-ink'
-                    : 'border-transparent text-charcoal/70 hover:text-ink'
+                    ? 'border-ink text-ink'
+                    : 'border-transparent text-muted hover:text-ink'
                 }`}
               >
-                <Icon className="w-4 h-4 text-terracotta" />
+                <Icon
+                  className={`w-4 h-4 ${active ? 'text-signal-deep' : 'text-muted'}`}
+                  aria-hidden="true"
+                />
                 <span>{tab.label}</span>
+                {tab.count !== null && tab.count > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full font-mono text-[10px] leading-none tabular-nums ${
+                      tab.highlightCount
+                        ? 'bg-signal-soft text-signal-deep font-bold'
+                        : active
+                        ? 'bg-ink text-paper'
+                        : 'bg-paper-2 text-ink-2'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -429,31 +493,36 @@ export default function MenteeDashboardPage() {
 
         {/* TAB 1: MY SESSIONS HISTORY */}
         {activeTab === 'sessions' && (
-          <div className="space-y-5">
+          <div
+            role="tabpanel"
+            id="panel-sessions"
+            aria-labelledby="tab-sessions"
+            className="space-y-4"
+          >
             {loadingData ? (
-              <div className="card-editorial bg-white p-10 text-center text-sm text-charcoal">
+              <div className="rounded-2xl border border-line bg-white p-10 text-center text-sm text-ink-2">
                 Loading your mentoring sessions...
               </div>
             ) : sessions.length === 0 ? (
-              <div className="card-editorial bg-white p-10 md:p-14 text-center max-w-2xl mx-auto space-y-4">
-                <Calendar className="w-10 h-10 text-terracotta mx-auto" />
-                <h3 className="font-serif text-2xl md:text-3xl text-ink">
+              <div className="rounded-2xl border border-line bg-white p-8 sm:p-12 text-center max-w-2xl mx-auto space-y-4">
+                <Calendar className="w-9 h-9 text-signal-deep mx-auto" aria-hidden="true" />
+                <h2 className="font-wix-display text-2xl sm:text-3xl font-semibold text-ink">
                   Your Mentoring Journey Starts Here
-                </h3>
-                <p className="text-sm text-charcoal leading-relaxed">
-                  Your one-time profile is ready. Book your first conversation with Deepak Sir—or start a 4-session monthly mentorship plan—in just one click.
+                </h2>
+                <p className="text-sm text-ink-2 leading-relaxed max-w-md mx-auto">
+                  Your profile is ready. Book your first 1-on-1 conversation with Deepak Sir—or explore a 4-session monthly plan—in one click.
                 </p>
                 <div className="pt-2 flex flex-wrap justify-center gap-3">
                   <Link href="/book" className="btn-editorial text-xs py-3 px-6">
                     <span>Book Your Session Now</span>
-                    <ArrowUpRight className="w-4 h-4" />
+                    <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
                   </Link>
                   <button
                     type="button"
                     onClick={() => setActiveTab('plans')}
                     className="btn-editorial-outline text-xs py-3 px-6"
                   >
-                    <span>Explore 4 Sessions / Month Plan</span>
+                    Explore 4 Sessions / Month
                   </button>
                 </div>
               </div>
@@ -464,79 +533,82 @@ export default function MenteeDashboardPage() {
                 const bookingRef = session._id
                   ? `#${String(session._id).slice(-6).toUpperCase()}`
                   : '';
+                const badgeClass =
+                  STATUS_BADGE_STYLES[session.status] || 'bg-paper-2 text-ink-2 border-line';
+                const modeLabel =
+                  session.bookingMode === 'subscription_credit'
+                    ? 'Subscription Credit'
+                    : session.paymentStatus === 'paid'
+                    ? `Paid (₹${session.paymentAmount})`
+                    : 'Introductory · Complimentary';
+                const hasMeetLink =
+                  session.meetingLink &&
+                  session.meetingLink.startsWith('https://meet.google.com/') &&
+                  session.status !== 'cancelled';
 
                 return (
-                  <div
+                  <article
                     key={session._id}
-                    className="card-editorial bg-white p-6 md:p-8 space-y-5"
+                    className="rounded-2xl border border-line bg-white p-5 sm:p-7 space-y-5"
                   >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-stone/30">
+                    {/* Consolidated Header Row */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-line">
                       <div className="flex flex-wrap items-center gap-2.5">
-                        <span className="px-3 py-1 rounded-full bg-ink text-paper font-mono text-xs font-bold">
+                        <span className="font-mono text-xs font-bold text-ink">
                           Session #{displayNum}
                         </span>
                         {bookingRef && (
-                          <span className="px-2.5 py-1 rounded-full bg-paper border border-stone/60 text-ink font-mono text-xs font-bold">
-                            Ref: {bookingRef}
+                          <span className="font-mono text-xs text-muted">
+                            {bookingRef}
                           </span>
                         )}
                         <span
-                          className={`px-3 py-1 rounded-full text-xs font-semibold capitalize ${
-                            session.status === 'completed'
-                              ? 'bg-sage/15 text-sage'
-                              : session.status === 'confirmed'
-                              ? 'bg-blue-50 text-blue-700'
-                              : session.status === 'cancelled'
-                              ? 'bg-red-50 text-red-700'
-                              : 'bg-amber-50 text-amber-800'
-                          }`}
+                          className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold capitalize ${badgeClass}`}
                         >
                           {session.status}
                         </span>
-                        <span className="px-2.5 py-0.5 rounded-full bg-warm border border-stone/40 text-[11px] text-charcoal font-mono">
-                          {session.bookingMode === 'subscription_credit'
-                            ? 'Booked via Subscription Credit'
-                            : session.paymentStatus === 'paid'
-                            ? `Paid (₹${session.paymentAmount})`
-                            : 'Introductory / Complimentary'}
-                        </span>
+                        <span className="text-xs text-muted">· {modeLabel}</span>
                       </div>
 
-                      <div className="text-xs text-ash font-mono">
-                        Booked on{' '}
+                      <time className="text-xs text-muted font-mono">
+                        Booked{' '}
                         {new Date(session.createdAt).toLocaleDateString('en-IN', {
                           day: 'numeric',
                           month: 'short',
                           year: 'numeric'
                         })}
-                      </div>
+                      </time>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-                      <div className="md:col-span-8 space-y-3">
+                    {/* Two-Column Unboxed Body */}
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                      {/* Left: Topic, Notes, Commitment */}
+                      <div className="lg:col-span-8 space-y-4">
                         <div>
-                          <span className="font-mono text-[10px] uppercase tracking-widest text-ash block">
+                          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
                             What We Focused On
-                          </span>
-                          <p className="text-ink font-medium text-base mt-1 leading-relaxed">
-                            {session.topic || session.concern || 'Mentoring Conversation'}
                           </p>
+                          <h3 className="font-wix-display text-lg sm:text-xl font-medium text-ink mt-1 leading-snug">
+                            {session.topic || session.concern || 'Mentoring Conversation'}
+                          </h3>
                         </div>
 
                         {session.usefulGoal && (
                           <div>
-                            <span className="font-mono text-[10px] uppercase tracking-widest text-ash block">
-                              Desired Outcome for This Session
-                            </span>
-                            <p className="text-charcoal text-sm mt-0.5">{session.usefulGoal}</p>
+                            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+                              Desired Outcome
+                            </p>
+                            <p className="text-sm text-ink-2 mt-0.5 leading-relaxed">
+                              {session.usefulGoal}
+                            </p>
                           </div>
                         )}
 
                         {session.sharedNotes && (
-                          <div className="p-4 rounded-xl bg-warm/50 border border-stone/40">
-                            <span className="font-mono text-[10px] uppercase tracking-widest text-terracotta block mb-1">
+                          <div className="pl-4 border-l-2 border-signal">
+                            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-signal-deep font-semibold mb-1">
                               Mentor Summary &amp; Perspective Notes
-                            </span>
+                            </p>
                             <p className="text-sm text-ink leading-relaxed whitespace-pre-wrap">
                               {session.sharedNotes}
                             </p>
@@ -544,13 +616,13 @@ export default function MenteeDashboardPage() {
                         )}
 
                         {session.actionAgreed && (
-                          <div className="p-4 rounded-xl bg-sage/10 border border-sage/30">
-                            <div className="flex items-center justify-between mb-1">
-                              <span className="font-mono text-[10px] uppercase tracking-widest text-sage font-bold">
+                          <div className="pl-4 border-l-2 border-sprout">
+                            <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-sprout-deep font-semibold">
                                 Agreed 7-Day Next Step
-                              </span>
-                              <span className="text-[11px] font-semibold uppercase text-sage">
-                                Status: {session.actionStatus || 'not-started'}
+                              </p>
+                              <span className="font-mono text-[10px] uppercase text-sprout-deep font-semibold">
+                                {session.actionStatus || 'not-started'}
                               </span>
                             </div>
                             <p className="text-sm font-medium text-ink">{session.actionAgreed}</p>
@@ -558,80 +630,72 @@ export default function MenteeDashboardPage() {
                         )}
 
                         {session.studentReflection && !isEditing && (
-                          <div className="p-3.5 rounded-xl bg-paper border border-stone/40">
-                            <span className="font-mono text-[10px] uppercase tracking-widest text-ash block mb-1">
+                          <div className="pl-4 border-l-2 border-line">
+                            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted mb-1">
                               Your 7-Day Reflection
-                            </span>
-                            <p className="text-xs text-charcoal leading-relaxed whitespace-pre-wrap">
+                            </p>
+                            <p className="text-xs sm:text-sm text-ink-2 leading-relaxed whitespace-pre-wrap">
                               {session.studentReflection}
                             </p>
                           </div>
                         )}
                       </div>
 
-                      <div className="md:col-span-4 flex flex-col justify-between p-4 rounded-xl bg-paper border border-stone/40 space-y-4">
+                      {/* Right: Schedule & Primary Join Action */}
+                      <div className="lg:col-span-4 lg:border-l lg:border-line lg:pl-6 pt-4 lg:pt-0 border-t lg:border-t-0 border-line flex flex-col justify-between gap-4">
                         <div className="space-y-2 text-xs">
-                          <div className="flex items-center justify-between">
-                            <span className="font-mono text-[10px] uppercase tracking-widest text-ash block">
-                              Session Slot &amp; Meeting Link
-                            </span>
-                            {bookingRef && (
-                              <span className="font-mono text-[10px] font-bold text-ink">
-                                {bookingRef}
-                              </span>
-                            )}
-                          </div>
+                          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+                            Schedule &amp; Meeting
+                          </p>
                           {session.preferredDate ? (
-                            <p className="font-semibold text-ink flex items-center gap-1.5">
-                              <Calendar className="w-3.5 h-3.5 text-terracotta" />
-                              {new Date(session.preferredDate).toLocaleDateString('en-IN', {
-                                weekday: 'short',
-                                day: 'numeric',
-                                month: 'short',
-                                year: 'numeric'
-                              })}
+                            <p className="text-sm font-semibold text-ink flex items-center gap-2">
+                              <Calendar className="w-4 h-4 text-signal-deep shrink-0" aria-hidden="true" />
+                              <span>
+                                {new Date(session.preferredDate).toLocaleDateString('en-IN', {
+                                  weekday: 'short',
+                                  day: 'numeric',
+                                  month: 'short',
+                                  year: 'numeric'
+                                })}
+                              </span>
                             </p>
                           ) : (
-                            <p className="text-charcoal">Date to be scheduled with mentor</p>
+                            <p className="text-ink-2">Date to be scheduled with mentor</p>
                           )}
                           {session.preferredTime && (
-                            <p className="text-charcoal flex items-center gap-1.5">
-                              <Clock className="w-3.5 h-3.5 text-terracotta" />
-                              {session.preferredTime}
+                            <p className="text-ink-2 flex items-center gap-2">
+                              <Clock className="w-4 h-4 text-signal-deep shrink-0" aria-hidden="true" />
+                              <span>{session.preferredTime}</span>
                             </p>
                           )}
-                          <p className="text-[11px] text-ash font-mono">
-                            Timezone: {session.timezone || 'Asia/Kolkata'} (IST, UTC+05:30)
+                          <p className="text-[11px] text-muted font-mono">
+                            {session.timezone || 'Asia/Kolkata'} (IST, UTC+05:30)
                           </p>
+                        </div>
 
-                          {session.meetingLink &&
-                          session.meetingLink.startsWith('https://meet.google.com/') &&
-                          session.status !== 'cancelled' ? (
-                            <div className="pt-2 space-y-1.5">
+                        <div className="space-y-2.5">
+                          {hasMeetLink ? (
+                            <div className="space-y-1.5">
                               <a
                                 href={session.meetingLink}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="w-full py-2.5 px-3 rounded-lg bg-sage text-white text-xs font-semibold flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity shadow-xs"
+                                className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-sprout text-white text-xs font-semibold flex items-center justify-center gap-2 hover:bg-sprout-deep transition-colors"
                               >
-                                <Video className="w-3.5 h-3.5" />
-                                <span>Join Google Meet Session</span>
-                                <ArrowUpRight className="w-3.5 h-3.5" />
+                                <Video className="w-4 h-4" aria-hidden="true" />
+                                <span>Join Google Meet</span>
+                                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
                               </a>
-                              <p className="text-[10px] text-ash break-all text-center font-mono">
+                              <p className="text-[11px] text-muted break-all text-center font-mono select-all">
                                 {session.meetingLink}
                               </p>
                             </div>
                           ) : session.status === 'confirmed' ? (
-                            <div className="pt-2">
-                              <div className="p-2.5 rounded-lg bg-warm/60 border border-stone/40 text-[11px] text-charcoal leading-snug">
-                                Google Meet link will appear here automatically once the mentor calendar is synced.
-                              </div>
-                            </div>
+                            <p className="text-[11px] text-ink-2 bg-paper-2 rounded-xl px-3 py-2.5 leading-snug">
+                              Google Meet link will appear here once mentor calendar sync completes.
+                            </p>
                           ) : null}
-                        </div>
 
-                        <div className="space-y-2 pt-2 border-t border-stone/30">
                           <button
                             type="button"
                             onClick={() =>
@@ -639,11 +703,9 @@ export default function MenteeDashboardPage() {
                                 ? setEditingSessionId(null)
                                 : handleOpenReflectionEditor(session)
                             }
-                            className="w-full py-2 px-3 rounded-lg border border-stone/60 bg-white hover:bg-warm text-ink text-xs font-semibold transition-colors"
+                            className="w-full min-h-[44px] py-2.5 px-4 rounded-full border border-line bg-paper hover:bg-paper-2 hover:border-ink/30 text-ink text-xs font-semibold transition-colors"
                           >
-                            {isEditing
-                              ? 'Close Editor'
-                              : 'Update 7-Day Progress / Reflection'}
+                            {isEditing ? 'Close Editor' : 'Update 7-Day Reflection'}
                           </button>
                         </div>
                       </div>
@@ -651,35 +713,41 @@ export default function MenteeDashboardPage() {
 
                     {/* Inline 7-Day Next Step & Reflection Editor */}
                     {isEditing && (
-                      <div className="pt-4 border-t border-stone/40 bg-warm/30 p-5 rounded-xl space-y-4">
-                        <h4 className="font-serif text-lg text-ink">
-                          Update Your 7-Day Next Step &amp; Session Reflection
+                      <div className="pt-5 border-t border-line bg-paper-2/60 p-4 sm:p-5 rounded-xl space-y-4">
+                        <h4 className="font-wix-display text-base sm:text-lg font-semibold text-ink">
+                          Update 7-Day Progress &amp; Reflection
                         </h4>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                          <div>
-                            <label className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-1.5">
-                              7-Day Action Status
-                            </label>
-                            <select
-                              value={reflectionDraft.actionStatus}
-                              onChange={(e) =>
-                                setReflectionDraft({ ...reflectionDraft, actionStatus: e.target.value })
-                              }
-                              className="w-full px-3.5 py-2.5 rounded-lg border border-stone bg-white text-sm text-ink"
-                            >
-                              <option value="not-started">Not Started Yet</option>
-                              <option value="in-progress">In Progress</option>
-                              <option value="completed">Completed (Done!)</option>
-                            </select>
-                          </div>
+                        <div className="max-w-xs">
+                          <label
+                            htmlFor={`action-status-${session._id}`}
+                            className="block font-mono text-[11px] uppercase tracking-wider text-ink-2 mb-1.5"
+                          >
+                            7-Day Action Status
+                          </label>
+                          <select
+                            id={`action-status-${session._id}`}
+                            value={reflectionDraft.actionStatus}
+                            onChange={(e) =>
+                              setReflectionDraft({ ...reflectionDraft, actionStatus: e.target.value })
+                            }
+                            className="field bg-white text-sm"
+                          >
+                            <option value="not-started">Not Started Yet</option>
+                            <option value="in-progress">In Progress</option>
+                            <option value="completed">Completed</option>
+                          </select>
                         </div>
 
                         <div>
-                          <label className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-1.5">
+                          <label
+                            htmlFor={`reflection-notes-${session._id}`}
+                            className="block font-mono text-[11px] uppercase tracking-wider text-ink-2 mb-1.5"
+                          >
                             What did you try, what happened, and what did you learn?
                           </label>
                           <textarea
+                            id={`reflection-notes-${session._id}`}
                             rows={3}
                             value={reflectionDraft.studentReflection}
                             onChange={(e) =>
@@ -689,23 +757,29 @@ export default function MenteeDashboardPage() {
                               })
                             }
                             placeholder="Write your notes or progress before your next conversation with Deepak Sir..."
-                            className="w-full px-3.5 py-2.5 rounded-lg border border-stone bg-white text-sm text-ink"
+                            className="field bg-white text-sm"
                           />
                         </div>
 
-                        <div className="flex items-center justify-between">
+                        {reflectionErrorMsg && (
+                          <p role="alert" className="text-xs font-medium text-signal-deep">
+                            {reflectionErrorMsg}
+                          </p>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-3">
                           {reflectionSavedMsg ? (
-                            <span className="text-xs font-semibold text-sage">
+                            <span role="status" className="text-xs font-semibold text-sprout-deep">
                               ✓ {reflectionSavedMsg}
                             </span>
                           ) : (
                             <span />
                           )}
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2.5">
                             <button
                               type="button"
                               onClick={() => setEditingSessionId(null)}
-                              className="px-4 py-2 text-xs text-charcoal hover:text-ink"
+                              className="min-h-[44px] px-4 py-2 text-xs font-medium text-ink-2 hover:text-ink"
                             >
                               Cancel
                             </button>
@@ -713,15 +787,15 @@ export default function MenteeDashboardPage() {
                               type="button"
                               disabled={savingReflection}
                               onClick={() => handleSaveReflection(session._id)}
-                              className="btn-editorial text-xs py-2 px-5"
+                              className="btn-editorial text-xs py-2.5 px-5"
                             >
-                              <span>{savingReflection ? 'Saving...' : 'Save Update'}</span>
+                              {savingReflection ? 'Saving...' : 'Save Update'}
                             </button>
                           </div>
                         </div>
                       </div>
                     )}
-                  </div>
+                  </article>
                 );
               })
             )}
@@ -730,19 +804,27 @@ export default function MenteeDashboardPage() {
 
         {/* TAB 2: MONTHLY SUBSCRIPTION & MULTI-SESSION PACKS */}
         {activeTab === 'plans' && (
-          <div className="space-y-6">
+          <div
+            role="tabpanel"
+            id="panel-plans"
+            aria-labelledby="tab-plans"
+            className="space-y-6"
+          >
             <div className="max-w-2xl">
-              <p className="eyebrow mb-2">Multi-Session &amp; Monthly Mentorship</p>
-              <h2 className="font-serif text-3xl text-ink">
+              <p className="eyebrow text-signal-deep mb-1.5">Multi-Session &amp; Monthly Mentorship</p>
+              <h2 className="font-wix-display text-2xl sm:text-3xl font-semibold text-ink">
                 Subscribe Once. Book Any Session in One Click.
               </h2>
-              <p className="text-sm text-charcoal mt-2 leading-relaxed">
+              <p className="text-sm text-ink-2 mt-2 leading-relaxed">
                 Real clarity comes from a rhythm of conversation, action, and review. Choose a monthly 4-session subscription or a 90-day transition pack to unlock instant credit bookings.
               </p>
             </div>
 
             {checkoutError && (
-              <div className="p-4 rounded-xl bg-terracotta/10 border border-terracotta/30 text-terracotta text-xs font-medium">
+              <div
+                role="alert"
+                className="p-4 rounded-xl bg-signal-soft border border-signal/40 text-signal-deep text-xs font-medium"
+              >
                 {checkoutError}
               </div>
             )}
@@ -751,62 +833,65 @@ export default function MenteeDashboardPage() {
               {plans.map((plan) => (
                 <div
                   key={plan._id}
-                  className={`card-editorial p-7 md:p-8 flex flex-col justify-between relative ${
-                    plan.isPopular
-                      ? 'bg-white border-2 border-terracotta shadow-md'
-                      : 'bg-white'
+                  className={`rounded-2xl p-6 sm:p-8 flex flex-col justify-between bg-white ${
+                    plan.isPopular ? 'border-2 border-signal' : 'border border-line'
                   }`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-3">
-                      <span className="font-mono text-[10px] uppercase tracking-widest text-terracotta">
+                      <span className="font-mono text-[11px] uppercase tracking-widest text-signal-deep font-semibold">
                         {plan.subtitle || `${plan.sessionsCount} Sessions`}
                       </span>
                       {plan.badgeText && (
-                        <span className="px-3 py-1 rounded-full bg-terracotta/15 text-terracotta text-xs font-bold">
+                        <span className="px-3 py-1 rounded-full bg-signal-soft text-signal-deep text-xs font-bold">
                           {plan.badgeText}
                         </span>
                       )}
                     </div>
 
-                    <h3 className="font-serif text-2xl md:text-3xl text-ink">{plan.name}</h3>
-                    <p className="text-xs md:text-sm text-charcoal mt-2 leading-relaxed">
-                      {plan.description}
-                    </p>
+                    <h3 className="font-wix-display text-2xl font-semibold text-ink">{plan.name}</h3>
+                    <p className="text-sm text-ink-2 mt-2 leading-relaxed">{plan.description}</p>
 
-                    <div className="mt-5 pt-5 border-t border-stone/40 flex items-baseline gap-3">
-                      <span className="font-serif text-4xl text-ink">₹{plan.price}</span>
+                    <div className="mt-5 pt-5 border-t border-line flex items-baseline gap-3">
+                      <span className="font-wix-display text-3xl sm:text-4xl font-semibold text-ink tabular-nums">
+                        ₹{plan.price}
+                      </span>
                       {plan.originalPrice && plan.originalPrice > plan.price && (
-                        <span className="text-sm text-ash line-through">₹{plan.originalPrice}</span>
+                        <span className="text-sm text-muted line-through tabular-nums">
+                          ₹{plan.originalPrice}
+                        </span>
                       )}
-                      <span className="text-xs text-charcoal font-mono">
-                        • ₹{Math.round(plan.price / plan.sessionsCount)} / session
+                      <span className="text-xs text-ink-2 font-mono tabular-nums">
+                        · ₹{Math.round(plan.price / plan.sessionsCount)} / session
                       </span>
                     </div>
 
                     <ul className="mt-5 space-y-2.5">
                       {(plan.features || []).map((feat, i) => (
-                        <li key={i} className="flex items-start gap-2.5 text-xs md:text-sm text-charcoal">
-                          <CheckCircle2 className="w-4 h-4 text-sage shrink-0 mt-0.5" />
+                        <li key={i} className="flex items-start gap-2.5 text-sm text-ink-2">
+                          <CheckCircle2
+                            className="w-4 h-4 text-sprout-deep shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
                           <span>{feat}</span>
                         </li>
                       ))}
                     </ul>
                   </div>
 
-                  <div className="mt-7 pt-4 border-t border-stone/30">
+                  <div className="mt-7 pt-5 border-t border-line">
                     <button
                       type="button"
                       disabled={buyingPlanCode === plan.code}
                       onClick={() => handlePurchaseSubscriptionPlan(plan)}
-                      className="btn-editorial w-full justify-center py-3.5 text-sm disabled:opacity-50"
+                      className="btn-editorial w-full justify-center py-3 text-sm disabled:opacity-50"
                     >
                       <span>
                         {buyingPlanCode === plan.code
                           ? 'Opening Secure Checkout...'
                           : `Activate ${plan.sessionsCount} Session Credits (₹${plan.price})`}
                       </span>
-                      <ArrowUpRight className="w-4 h-4" />
+                      <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -817,18 +902,24 @@ export default function MenteeDashboardPage() {
 
         {/* TAB 3: SUBSCRIPTIONS & PAYMENT RECEIPTS */}
         {activeTab === 'receipts' && (
-          <div className="space-y-8">
-            {/* Active & Past Subscriptions */}
-            <div className="card-editorial bg-white p-6 md:p-8">
-              <h3 className="font-serif text-2xl text-ink mb-4">My Subscription Packages</h3>
+          <div
+            role="tabpanel"
+            id="panel-receipts"
+            aria-labelledby="tab-receipts"
+            className="space-y-6"
+          >
+            <div className="rounded-2xl border border-line bg-white p-6 sm:p-7">
+              <h2 className="font-wix-display text-xl font-semibold text-ink mb-4">
+                My Subscription Packages
+              </h2>
               {subscriptions.length === 0 ? (
-                <p className="text-sm text-charcoal">No subscription packages purchased yet.</p>
+                <p className="text-sm text-ink-2">No subscription packages purchased yet.</p>
               ) : (
-                <div className="space-y-4">
+                <div className="divide-y divide-line">
                   {subscriptions.map((sub) => (
                     <div
                       key={sub._id}
-                      className="p-4 rounded-xl border border-stone/50 bg-paper flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                      className="py-3.5 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                     >
                       <div>
                         <div className="flex items-center gap-2">
@@ -836,21 +927,22 @@ export default function MenteeDashboardPage() {
                           <span
                             className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold capitalize ${
                               sub.status === 'active'
-                                ? 'bg-sage/15 text-sage'
-                                : 'bg-stone/40 text-charcoal'
+                                ? 'bg-sprout-soft text-sprout-deep'
+                                : 'bg-paper-2 text-ink-2'
                             }`}
                           >
                             {sub.status}
                           </span>
                         </div>
-                        <p className="text-xs text-charcoal mt-1">
-                          Credits: <strong>{sub.remainingCredits} remaining</strong> of {sub.totalCredits} total •{' '}
+                        <p className="text-xs text-ink-2 mt-1">
+                          Credits: <strong className="text-ink">{sub.remainingCredits} remaining</strong> of{' '}
+                          {sub.totalCredits} total
                           {sub.expiresAt
-                            ? `Valid until ${new Date(sub.expiresAt).toLocaleDateString('en-IN')}`
+                            ? ` · Valid until ${new Date(sub.expiresAt).toLocaleDateString('en-IN')}`
                             : ''}
                         </p>
                       </div>
-                      <div className="text-right font-mono text-xs text-ink">
+                      <div className="font-mono text-sm font-semibold text-ink tabular-nums">
                         ₹{sub.amountPaid}
                       </div>
                     </div>
@@ -859,16 +951,17 @@ export default function MenteeDashboardPage() {
               )}
             </div>
 
-            {/* Payment Receipts */}
-            <div className="card-editorial bg-white p-6 md:p-8">
-              <h3 className="font-serif text-2xl text-ink mb-4">Payment Receipts</h3>
+            <div className="rounded-2xl border border-line bg-white p-6 sm:p-7">
+              <h2 className="font-wix-display text-xl font-semibold text-ink mb-4">
+                Payment Receipts
+              </h2>
               {transactions.length === 0 ? (
-                <p className="text-sm text-charcoal">No online payment transactions recorded yet.</p>
+                <p className="text-sm text-ink-2">No online payment transactions recorded yet.</p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs md:text-sm">
+                  <table className="w-full text-left border-collapse text-xs sm:text-sm">
                     <thead>
-                      <tr className="border-b border-stone/50 text-ash font-mono text-[11px] uppercase">
+                      <tr className="border-b border-line text-muted font-mono text-[11px] uppercase">
                         <th className="py-3 pr-4">Date</th>
                         <th className="py-3 pr-4">Order ID</th>
                         <th className="py-3 pr-4">Type</th>
@@ -876,10 +969,10 @@ export default function MenteeDashboardPage() {
                         <th className="py-3 pr-4">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-stone/30">
+                    <tbody className="divide-y divide-line">
                       {transactions.map((tx) => (
                         <tr key={tx._id}>
-                          <td className="py-3.5 pr-4 text-charcoal">
+                          <td className="py-3.5 pr-4 text-ink-2 whitespace-nowrap">
                             {new Date(tx.paidAt || tx.createdAt).toLocaleDateString('en-IN', {
                               day: 'numeric',
                               month: 'short',
@@ -889,14 +982,14 @@ export default function MenteeDashboardPage() {
                           <td className="py-3.5 pr-4 font-mono text-xs text-ink">
                             {tx.cashfreeOrderId}
                           </td>
-                          <td className="py-3.5 pr-4 text-charcoal capitalize">
+                          <td className="py-3.5 pr-4 text-ink-2 capitalize">
                             {tx.purpose?.replace(/_/g, ' ')} ({tx.planCode || 'Session'})
                           </td>
-                          <td className="py-3.5 pr-4 font-semibold text-ink">
+                          <td className="py-3.5 pr-4 font-semibold text-ink tabular-nums">
                             ₹{tx.paidAmount || tx.expectedAmount}
                           </td>
                           <td className="py-3.5 pr-4">
-                            <span className="px-2.5 py-0.5 rounded-full bg-sage/15 text-sage text-xs font-semibold">
+                            <span className="px-2.5 py-0.5 rounded-full bg-sprout-soft text-sprout-deep text-xs font-semibold">
                               {tx.status}
                             </span>
                           </td>
@@ -912,33 +1005,44 @@ export default function MenteeDashboardPage() {
 
         {/* TAB 4: DIRECT MENTOR MESSAGES */}
         {activeTab === 'messages' && (
-          <MenteeMessagesPanel threads={messageThreads} onRefresh={loadDashboardData} />
+          <div role="tabpanel" id="panel-messages" aria-labelledby="tab-messages">
+            <MenteeMessagesPanel threads={messageThreads} onRefresh={loadDashboardData} />
+          </div>
         )}
 
         {/* TAB 5: IN-APP NOTIFICATIONS */}
         {activeTab === 'notifications' && (
-          <MenteeNotificationsPanel notifications={notifications} onRefresh={loadDashboardData} />
+          <div role="tabpanel" id="panel-notifications" aria-labelledby="tab-notifications">
+            <MenteeNotificationsPanel notifications={notifications} onRefresh={loadDashboardData} />
+          </div>
         )}
 
         {/* TAB 6: SESSION REVIEW */}
         {activeTab === 'reviews' && (
-          <MenteeReviewPanel myReviews={myReviews} onRefresh={loadDashboardData} />
+          <div role="tabpanel" id="panel-reviews" aria-labelledby="tab-reviews">
+            <MenteeReviewPanel myReviews={myReviews} onRefresh={loadDashboardData} />
+          </div>
         )}
 
-        {/* DPDP Act 2023 Self-Service Data Principal Rights (Sections 6(4), 11 & 12) */}
-        <div className="mt-12 pt-8 border-t border-stone/40">
-          <div className="card-editorial bg-white p-6 md:p-7 flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div className="space-y-1.5 max-w-2xl">
-              <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-sage">
-                <ShieldCheck className="w-4 h-4" />
-                <span>DPDP Act 2023 • Your Data &amp; Privacy Rights</span>
+        {/* DPDP Act 2023 Self-Service Data Principal Rights */}
+        <footer className="mt-12 pt-8 border-t border-line">
+          <div className="rounded-2xl border border-line bg-white p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="space-y-1 max-w-2xl">
+              <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-sprout-deep font-semibold">
+                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                <span>DPDP Act 2023 · Data &amp; Privacy Rights</span>
               </div>
-              <h4 className="font-serif text-xl text-ink">
-                Full Autonomy Over Your Personal Data
-              </h4>
-              <p className="text-xs text-charcoal leading-relaxed">
-                Under India&apos;s Digital Personal Data Protection (DPDP) Act, you can download a complete summary of your personal data and processors (Section 11), update your profile, or withdraw consent and permanently erase your account (Sections 6(4) &amp; 12) at any time.
+              <h2 className="font-wix-display text-lg font-semibold text-ink">
+                Full Control Over Your Personal Data
+              </h2>
+              <p className="text-xs text-ink-2 leading-relaxed">
+                Download a JSON summary of your personal data and processors (Section 11), or withdraw consent and permanently erase your account (Sections 6(4) &amp; 12).
               </p>
+              {dpdpError && (
+                <p role="alert" className="text-xs font-medium text-signal-deep pt-1">
+                  {dpdpError}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -946,7 +1050,7 @@ export default function MenteeDashboardPage() {
                 type="button"
                 onClick={handleDownloadMyData}
                 disabled={dpdpExporting}
-                className="px-4 py-2.5 rounded-xl border border-stone bg-paper hover:border-ink text-xs font-semibold text-ink transition-colors disabled:opacity-50"
+                className="min-h-[44px] px-4 py-2.5 rounded-full border border-line bg-paper hover:border-ink/40 text-xs font-semibold text-ink transition-colors disabled:opacity-50"
               >
                 {dpdpExporting ? 'Preparing Summary...' : 'Download My Data (JSON)'}
               </button>
@@ -955,27 +1059,31 @@ export default function MenteeDashboardPage() {
                 <button
                   type="button"
                   onClick={() => setConfirmEraseOpen(true)}
-                  className="px-4 py-2.5 rounded-xl border border-terracotta/40 text-terracotta hover:bg-terracotta/10 text-xs font-semibold transition-colors"
+                  className="min-h-[44px] px-4 py-2.5 rounded-full border border-signal/40 text-signal-deep hover:bg-signal-soft text-xs font-semibold transition-colors"
                 >
                   Withdraw Consent &amp; Erase Account
                 </button>
               ) : (
-                <div className="flex items-center gap-2 p-2 rounded-xl bg-terracotta/10 border border-terracotta/30">
-                  <span className="text-[11px] text-terracotta font-semibold px-1">
+                <div
+                  role="alertdialog"
+                  aria-label="Confirm permanent account erasure"
+                  className="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-signal-soft border border-signal/40"
+                >
+                  <span className="text-xs text-signal-deep font-semibold px-2">
                     Permanently erase?
                   </span>
                   <button
                     type="button"
                     disabled={dpdpErasing}
                     onClick={handleEraseMyAccount}
-                    className="px-3 py-1.5 rounded-lg bg-terracotta text-white text-xs font-semibold disabled:opacity-50"
+                    className="min-h-[44px] px-4 py-2 rounded-full bg-signal-deep text-white text-xs font-semibold disabled:opacity-50"
                   >
                     {dpdpErasing ? 'Erasing...' : 'Yes, Erase'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmEraseOpen(false)}
-                    className="px-2.5 py-1.5 rounded-lg bg-white text-charcoal text-xs font-medium border border-stone"
+                    className="min-h-[44px] px-4 py-2 rounded-full bg-white text-ink text-xs font-medium border border-line"
                   >
                     Cancel
                   </button>
@@ -983,7 +1091,7 @@ export default function MenteeDashboardPage() {
               )}
             </div>
           </div>
-        </div>
+        </footer>
       </div>
     </div>
   );
