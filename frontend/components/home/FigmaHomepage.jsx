@@ -1497,8 +1497,8 @@ export default function FigmaHomepage() {
                 {/* Portrait Image Card (334x417) */}
                 <div className="relative h-[340px] w-[268px] overflow-hidden rounded-[26px] bg-[#eee6ff] shadow-md sm:h-[417px] sm:w-[334px]">
                   <img
-                    src="/images/founder/deepak-sogani.webp"
-                    alt="Deepak Sogani mentoring students"
+                    src="/images/founder/group-featured.webp"
+                    alt="Deepak Sogani with Unfoldinn students and alumni"
                     className="h-full w-full object-cover"
                   />
                 </div>
@@ -1664,7 +1664,7 @@ export default function FigmaHomepage() {
             className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20"
           />
 
-          <div className="relative mx-auto max-w-[1122px] rounded-[32px] border border-white/12 bg-[#231f33]/85 px-6 py-12 backdrop-blur-md sm:px-12 sm:py-14 lg:px-[72px]">
+          <div className="relative mx-auto max-w-[1122px] bg-transparent px-6 py-8 sm:px-10 sm:py-10">
             <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-12">
               {/* Left Column: Title + Custom Hand-Crafted Sitting Person & Question-Mark SVG Illustration (Figma 1:2928) */}
               <div className="lg:col-span-5">
@@ -1674,73 +1674,9 @@ export default function FigmaHomepage() {
                 <h2 className="mt-3 font-wix-display text-[2.25rem] font-medium leading-[1.1] text-white sm:text-[2.85rem]">
                   Frequently asked questions
                 </h2>
-
-                {/* Custom vector illustration matching Figma node 1:2928 ("Sitting user with laptop thinking below large question mark") */}
-                <div className="mt-8 flex justify-center lg:justify-start">
-                  <svg
-                    width="270"
-                    height="250"
-                    viewBox="0 0 270 250"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                    aria-hidden="true"
-                    className="max-w-full"
-                  >
-                    {/* Soft ambient glow */}
-                    <circle cx="132" cy="132" r="96" fill="#765C9C" fillOpacity="0.18" />
-                    {/* Floating Large Question Mark above character */}
-                    <path
-                      d="M120 42C120 30 129 22 141 22C153 22 161 30 161 40C161 49 153 54 145 59C141 62 140 66 140 72"
-                      stroke="#FFE79A"
-                      strokeWidth="5"
-                      strokeLinecap="round"
-                    />
-                    <circle cx="140" cy="85" r="3.5" fill="#F6B47D" />
-                    {/* Small sparkle accents */}
-                    <path
-                      d="M84 62L86.5 68.5L93 71L86.5 73.5L84 80L81.5 73.5L75 71L81.5 68.5L84 62Z"
-                      fill="#F6B47D"
-                      fillOpacity="0.85"
-                    />
-                    <circle cx="192" cy="66" r="4" fill="#EEE6FF" fillOpacity="0.6" />
-                    {/* Cushioned seat / floor line */}
-                    <ellipse cx="134" cy="222" rx="84" ry="12" fill="#181524" />
-                    {/* Seated young person silhouette with warm editorial strokes */}
-                    <circle cx="122" cy="118" r="16" fill="#F6B47D" />
-                    <path
-                      d="M108 112C110 101 126 98 135 106C139 109 140 115 138 119C132 114 118 114 108 112Z"
-                      fill="#29253A"
-                    />
-                    {/* Torso */}
-                    <path
-                      d="M98 156C98 143 108 136 122 136C136 136 146 144 148 158L152 194H94L98 156Z"
-                      fill="#EEE6FF"
-                    />
-                    {/* Crossed legs */}
-                    <path
-                      d="M86 204C86 196 98 190 132 190C166 190 180 196 180 205C180 213 164 217 132 217C100 217 86 212 86 204Z"
-                      fill="#765C9C"
-                    />
-                    {/* Laptop resting on lap */}
-                    <rect
-                      x="116"
-                      y="156"
-                      width="54"
-                      height="34"
-                      rx="6"
-                      fill="#FFE79A"
-                      stroke="#29253A"
-                      strokeWidth="2.5"
-                    />
-                    <circle cx="143" cy="173" r="4" fill="#29253A" />
-                    <path
-                      d="M108 190H176"
-                      stroke="#FAF8FF"
-                      strokeWidth="4"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                </div>
+                <p className="mt-4 max-w-sm font-wix-text text-[14px] leading-[1.7] text-[#c9c3d5]">
+                  Calm, honest answers before you book your first conversation.
+                </p>
               </div>
 
               {/* Right Column: Clean FAQ Accordion List (Figma 1:2931) */}
