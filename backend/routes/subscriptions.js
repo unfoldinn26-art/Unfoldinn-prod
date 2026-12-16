@@ -1,9 +1,7 @@
 const express = require('express');
 const router = express.Router();
-const SubscriptionPlan = require('../models/SubscriptionPlan');
-const UserSubscription = require('../models/UserSubscription');
-const Booking = require('../models/Booking');
-const Setting = require('../models/Setting');
+const { prisma } = require('../config/prisma');
+const { withId, getDefaultMentorProfileId } = require('../utils/prismaCompat');
 const { sendBookingConfirmationEmails } = require('../services/emailService');
 const { ensureBookingCalendarAndMeet } = require('../services/googleMeetService');
 const {
@@ -80,21 +78,40 @@ const DEFAULT_PLANS = [
   }
 ];
 
+function formatPlan(p) {
+  if (!p) return null;
+  return {
+    ...p,
+    _id: p.id,
+    price: Number(p.price),
+    originalPrice: p.originalPrice !== null && p.originalPrice !== undefined ? Number(p.originalPrice) : null
+  };
+}
+
+function formatSub(s) {
+  if (!s) return null;
+  return {
+    ...s,
+    _id: s.id,
+    amountPaid: Number(s.amountPaid || 0),
+    discountAmount: Number(s.discountAmount || 0)
+  };
+}
+
 async function ensureDefaultPlans() {
-  const count = await SubscriptionPlan.countDocuments();
+  const count = await prisma.subscriptionPlan.count();
   if (count === 0) {
-    // Check if admin set a custom single session fee
-    const feeSetting = await Setting.findOne({ key: 'sessionFee' });
+    const feeSetting = await prisma.setting.findUnique({ where: { key: 'sessionFee' } });
     const singleFee = feeSetting && Number(feeSetting.value) > 0 ? Number(feeSetting.value) : 500;
 
-    const plansToInsert = DEFAULT_PLANS.map((p) => {
-      if (p.code === 'SINGLE_SESSION') {
-        return { ...p, price: singleFee, originalPrice: singleFee };
-      }
-      return p;
-    });
-
-    await SubscriptionPlan.insertMany(plansToInsert);
+    for (const p of DEFAULT_PLANS) {
+      const payload = p.code === 'SINGLE_SESSION' ? { ...p, price: singleFee, originalPrice: singleFee } : p;
+      await prisma.subscriptionPlan.upsert({
+        where: { code: payload.code },
+        update: {},
+        create: payload
+      });
+    }
   }
 }
 
@@ -105,19 +122,19 @@ router.get('/plans', optionalAdmin, async (req, res, next) => {
   try {
     await ensureDefaultPlans();
 
-    const query = {};
-    if (!(req.admin && req.query.all === 'true')) {
-      query.isActive = true;
-    }
+    const where = req.admin && req.query.all === 'true' ? {} : { isActive: true };
+    const plans = await prisma.subscriptionPlan.findMany({
+      where,
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+    });
 
-    const plans = await SubscriptionPlan.find(query).sort({ sortOrder: 1, createdAt: 1 });
     if (!req.admin) {
       res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=600');
     }
     res.status(200).json({
       success: true,
       count: plans.length,
-      data: plans
+      data: plans.map(formatPlan)
     });
   } catch (error) {
     next(error);
@@ -152,16 +169,17 @@ router.post('/book-with-credit', protectUser, async (req, res, next) => {
       });
     }
 
-    // Check idempotency / rapid duplicate click within last 2 minutes
     const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
     const dedupKey = idempotencyKey
       ? String(idempotencyKey).trim()
-      : computeDedupFingerprint([user._id, topic, preferredDate, preferredTime]);
+      : computeDedupFingerprint([user.id, topic, preferredDate, preferredTime]);
 
-    const existingRecentBooking = await Booking.findOne({
-      userId: user._id,
-      idempotencyKey: dedupKey,
-      createdAt: { $gte: twoMinutesAgo }
+    const existingRecentBooking = await prisma.booking.findFirst({
+      where: {
+        studentId: user.id,
+        idempotencyKey: dedupKey,
+        createdAt: { gte: twoMinutesAgo }
+      }
     });
 
     if (existingRecentBooking) {
@@ -169,19 +187,20 @@ router.post('/book-with-credit', protectUser, async (req, res, next) => {
         success: true,
         duplicatePrevented: true,
         message: 'Session already confirmed!',
-        data: existingRecentBooking
+        data: { ...existingRecentBooking, _id: existingRecentBooking.id, userId: existingRecentBooking.studentId }
       });
     }
 
     const now = new Date();
-
-    // Find earliest-expiring active subscription with remaining credits > 0
-    const targetSub = await UserSubscription.findOne({
-      userId: user._id,
-      status: 'active',
-      remainingCredits: { $gt: 0 },
-      expiresAt: { $gt: now }
-    }).sort({ expiresAt: 1 });
+    const targetSub = await prisma.userSubscription.findFirst({
+      where: {
+        userId: user.id,
+        status: 'active',
+        remainingCredits: { gt: 0 },
+        expiresAt: { gt: now }
+      },
+      orderBy: { expiresAt: 'asc' }
+    });
 
     if (!targetSub) {
       return res.status(400).json({
@@ -190,142 +209,131 @@ router.post('/book-with-credit', protectUser, async (req, res, next) => {
       });
     }
 
-    // Atomically lock the requested time slot BEFORE deducting any credit (prevents double-booking & simultaneous race conditions)
     const slotReservation = await acquireAtomicSlotLock({
       preferredDate,
       preferredTime,
       duration: 45,
-      userId: user._id,
-      userSubscriptionId: targetSub._id,
+      userId: user.id,
+      userSubscriptionId: targetSub.id,
       status: 'confirmed'
     });
     acquiredLock = slotReservation.lock;
     const slotWindow = slotReservation.slotWindow;
+    const mentorProfileId = await getDefaultMentorProfileId();
 
-    // Atomically decrement 1 credit
-    const updatedSub = await UserSubscription.findOneAndUpdate(
-      {
-        _id: targetSub._id,
-        status: 'active',
-        remainingCredits: { $gt: 0 },
-        expiresAt: { $gt: now }
-      },
-      {
-        $inc: { remainingCredits: -1, usedCredits: 1 }
-      },
-      { new: true }
-    );
-
-    if (!updatedSub) {
-      await releaseSlotLock({ lockId: acquiredLock._id });
-      acquiredLock = null;
-      return res.status(409).json({
-        success: false,
-        error: 'Could not reserve session credit due to a concurrent request. Please refresh and try again.'
+    // Atomic PostgreSQL transaction: decrement credit, create booking, write ledger entry
+    const { booking: createdBooking, updatedSub } = await prisma.$transaction(async (tx) => {
+      const dec = await tx.userSubscription.updateMany({
+        where: {
+          id: targetSub.id,
+          status: 'active',
+          remainingCredits: { gt: 0 },
+          expiresAt: { gt: now }
+        },
+        data: {
+          remainingCredits: { decrement: 1 },
+          usedCredits: { increment: 1 }
+        }
       });
-    }
 
-    // Compute student's chronological session number
-    const previousSessionsCount = await Booking.countDocuments({
-      userId: user._id,
-      status: { $ne: 'cancelled' }
+      if (dec.count === 0) {
+        const err = new Error('Could not reserve session credit due to a concurrent request. Please refresh and try again.');
+        err.statusCode = 409;
+        throw err;
+      }
+
+      const subAfter = await tx.userSubscription.findUnique({ where: { id: targetSub.id } });
+      const previousSessionsCount = await tx.booking.count({
+        where: { studentId: user.id, status: { not: 'cancelled' } }
+      });
+
+      const booking = await tx.booking.create({
+        data: {
+          studentId: user.id,
+          mentorProfileId,
+          sessionNumber: previousSessionsCount + 1,
+          bookingMode: 'subscription_credit',
+          userSubscriptionId: subAfter.id,
+          planCode: subAfter.planCode,
+          idempotencyKey: dedupKey,
+          name: user.name,
+          email: user.email,
+          phone: user.phone,
+          whatsapp: user.whatsapp || user.phone,
+          userType: user.userType || 'student',
+          age: user.age || null,
+          ageGroup: user.ageGroup || null,
+          isUnder18: Boolean(user.isUnder18),
+          parentName: user.parentName || null,
+          parentPhone: user.parentPhone || null,
+          parentEmail: user.parentEmail || null,
+          parentConsentConfirmed: Boolean(user.parentConsentConfirmed),
+          whereCurrently: user.whereCurrently || null,
+          currentStage: user.whereCurrently || null,
+          institutionOrOrg: user.institutionOrOrg || null,
+          city: user.city || null,
+          source: user.source || 'Returning Mentee (Subscription Credit)',
+          referredBy: user.referredBy || null,
+          topic: String(topic).trim().slice(0, 1000),
+          concern: String(topic).trim().slice(0, 1000),
+          usefulGoal: usefulGoal ? String(usefulGoal).trim().slice(0, 500) : '',
+          preferredDate: new Date(preferredDate),
+          preferredTime: String(preferredTime).trim(),
+          scheduledStartAt: slotWindow.startDate,
+          scheduledEndAt: slotWindow.endDate,
+          aiNotesConsent: Boolean(req.body.aiNotesConsent),
+          aiNotesConsentAt: req.body.aiNotesConsent ? now : null,
+          status: 'confirmed',
+          paymentRequired: false,
+          paymentStatus: 'credit_redeemed',
+          paymentMode: `SUBSCRIPTION_CREDIT (${subAfter.planCode})`,
+          paymentTime: now
+        }
+      });
+
+      await tx.subscriptionCreditLedger.create({
+        data: {
+          userSubscriptionId: subAfter.id,
+          action: 'CONSUMED',
+          bookingId: booking.id,
+          creditsDelta: -1,
+          balanceAfter: subAfter.remainingCredits,
+          note: `Booked Session #${booking.sessionNumber}: ${String(booking.topic || '').slice(0, 60)}`
+        }
+      });
+
+      let finalSub = subAfter;
+      if (subAfter.remainingCredits === 0) {
+        finalSub = await tx.userSubscription.update({
+          where: { id: subAfter.id },
+          data: { status: 'exhausted' }
+        });
+      }
+
+      return { booking, updatedSub: finalSub };
     });
 
-    // Create the confirmed booking populated from user's saved profile
-    let booking;
-    try {
-      booking = await Booking.create({
-        userId: user._id,
-        sessionNumber: previousSessionsCount + 1,
-        bookingMode: 'subscription_credit',
-        userSubscriptionId: updatedSub._id,
-        planCode: updatedSub.planCode,
-        idempotencyKey: dedupKey,
-
-        // Auto-populated from User's 1-time onboarding profile
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
-        whatsapp: user.whatsapp || user.phone,
-        userType: user.userType || 'student',
-        age: user.age,
-        ageGroup: user.ageGroup,
-        isUnder18: user.isUnder18,
-        parentName: user.parentName,
-        parentPhone: user.parentPhone,
-        parentEmail: user.parentEmail,
-        parentConsentConfirmed: user.parentConsentConfirmed,
-        whereCurrently: user.whereCurrently,
-        currentStage: user.whereCurrently,
-        institutionOrOrg: user.institutionOrOrg,
-        city: user.city,
-        source: user.source || 'Returning Mentee (Subscription Credit)',
-        referredBy: user.referredBy,
-
-        // Session-specific fields
-        topic: String(topic).trim().slice(0, 1000),
-        concern: String(topic).trim().slice(0, 1000),
-        usefulGoal: usefulGoal ? String(usefulGoal).trim().slice(0, 500) : '',
-        preferredDate: preferredDate || undefined,
-        preferredTime: preferredTime ? String(preferredTime).trim() : undefined,
-        scheduledStartAt: slotWindow.startDate,
-        scheduledEndAt: slotWindow.endDate,
-        aiNotesConsent: Boolean(req.body.aiNotesConsent),
-        aiNotesConsentAt: req.body.aiNotesConsent ? now : null,
-
-        status: 'confirmed',
-        paymentRequired: false,
-        paymentStatus: 'credit_redeemed',
-        paymentAmount: 0,
-        paymentMode: `SUBSCRIPTION_CREDIT (${updatedSub.planCode})`,
-        paymentTime: now
-      });
-    } catch (createErr) {
-      // Rollback credit deduction & slot lock if booking creation fails for any reason
-      if (acquiredLock) {
-        await releaseSlotLock({ lockId: acquiredLock._id });
-        acquiredLock = null;
-      }
-      await UserSubscription.findByIdAndUpdate(updatedSub._id, {
-        $inc: { remainingCredits: 1, usedCredits: -1 }
-      });
-      throw createErr;
-    }
-
     await bindAndConfirmSlotLock({
-      lockId: acquiredLock._id,
-      bookingId: booking._id,
-      userSubscriptionId: updatedSub._id,
+      lockId: acquiredLock.id || acquiredLock._id,
+      bookingId: createdBooking.id,
+      userSubscriptionId: updatedSub.id,
       status: 'confirmed'
     });
 
-    // Record ledger entry and mark exhausted if 0 credits remain
-    updatedSub.creditLedger.push({
-      action: 'CONSUMED',
-      bookingId: booking._id,
-      creditsDelta: -1,
-      balanceAfter: updatedSub.remainingCredits,
-      note: `Booked Session #${booking.sessionNumber}: ${booking.topic.slice(0, 60)}`,
-      timestamp: now
-    });
-    if (updatedSub.remainingCredits === 0) {
-      updatedSub.status = 'exhausted';
-    }
-    await updatedSub.save();
+    let booking = createdBooking;
+    await ensureBookingCalendarAndMeet({ ...booking, _id: booking.id, userId: booking.studentId });
+    booking = await prisma.booking.findUnique({ where: { id: booking.id } });
 
-    // Generate Google Calendar event + unique Google Meet link BEFORE sending confirmation email
-    await ensureBookingCalendarAndMeet(booking);
-    booking = await Booking.findById(booking._id);
-
-    const emailNotifications = await sendBookingConfirmationEmails(booking, {
+    const formattedBooking = { ...booking, _id: booking.id, userId: booking.studentId };
+    const emailNotifications = await sendBookingConfirmationEmails(formattedBooking, {
       stage: 'confirmed'
     });
 
     res.status(201).json({
       success: true,
       message: `Session #${booking.sessionNumber} confirmed using 1 credit from your ${updatedSub.planName}!`,
-      data: booking,
-      subscription: updatedSub,
+      data: formattedBooking,
+      subscription: formatSub(updatedSub),
       emailNotifications: {
         userNotified: Boolean(emailNotifications.userEmail && emailNotifications.userEmail.sent),
         adminNotified: Boolean(emailNotifications.adminEmail && emailNotifications.adminEmail.sent)
@@ -333,7 +341,7 @@ router.post('/book-with-credit', protectUser, async (req, res, next) => {
     });
   } catch (error) {
     if (acquiredLock) {
-      await releaseSlotLock({ lockId: acquiredLock._id });
+      await releaseSlotLock({ lockId: acquiredLock.id || acquiredLock._id });
     }
     if (error.statusCode) {
       return res.status(error.statusCode).json({
@@ -372,31 +380,28 @@ router.put('/plans/:id', protectAdmin, async (req, res, next) => {
       }
     }
 
-    const plan = await SubscriptionPlan.findByIdAndUpdate(
-      req.params.id,
-      updates,
-      { new: true, runValidators: true }
-    );
+    const plan = await prisma.subscriptionPlan.update({
+      where: { id: req.params.id },
+      data: updates
+    });
 
-    if (!plan) {
-      return res.status(404).json({ success: false, error: 'Subscription plan not found' });
-    }
-
-    // Keep legacy sessionFee Setting synced if SINGLE_SESSION price was updated
     if (plan.code === 'SINGLE_SESSION' && updates.price !== undefined) {
-      await Setting.findOneAndUpdate(
-        { key: 'sessionFee' },
-        { value: Number(updates.price) },
-        { upsert: true }
-      );
+      await prisma.setting.upsert({
+        where: { key: 'sessionFee' },
+        update: { value: Number(updates.price) },
+        create: { key: 'sessionFee', value: Number(updates.price) }
+      });
     }
 
     res.status(200).json({
       success: true,
       message: 'Subscription plan updated successfully',
-      data: plan
+      data: formatPlan(plan)
     });
   } catch (error) {
+    if (error.code === 'P2025') {
+      return res.status(404).json({ success: false, error: 'Subscription plan not found' });
+    }
     next(error);
   }
 });
@@ -406,15 +411,29 @@ router.put('/plans/:id', protectAdmin, async (req, res, next) => {
 // @access  Private (Admin)
 router.get('/admin/all', protectAdmin, async (req, res, next) => {
   try {
-    const subscriptions = await UserSubscription.find()
-      .populate('userId', 'name email phone city institutionOrOrg whereCurrently')
-      .sort({ createdAt: -1 })
-      .limit(200);
+    const subscriptions = await prisma.userSubscription.findMany({
+      include: {
+        user: {
+          select: { id: true, name: true, email: true, phone: true, city: true, institutionOrOrg: true, whereCurrently: true }
+        },
+        creditLedger: {
+          orderBy: { timestamp: 'desc' },
+          take: 20
+        }
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 200
+    });
+
+    const formatted = subscriptions.map((s) => ({
+      ...formatSub(s),
+      userId: s.user ? withId(s.user) : s.userId
+    }));
 
     res.status(200).json({
       success: true,
-      count: subscriptions.length,
-      data: subscriptions
+      count: formatted.length,
+      data: formatted
     });
   } catch (error) {
     next(error);

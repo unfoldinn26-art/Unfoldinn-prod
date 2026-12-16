@@ -1,12 +1,4 @@
-// Serverless function handler for Vercel
-const connectDB = require('../config/db');
+// Serverless function handler for Vercel (Pure Neon PostgreSQL 18 + Redis Cloud)
 const app = require('../server');
 
-module.exports = async (req, res) => {
-  try {
-    await connectDB();
-  } catch (err) {
-    console.error('Vercel serverless DB connection error:', err.message);
-  }
-  return app(req, res);
-};
+module.exports = app;

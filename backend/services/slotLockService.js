@@ -1,6 +1,5 @@
-const Booking = require('../models/Booking');
-const SlotLock = require('../models/SlotLock');
 const { prisma } = require('../config/prisma');
+const { withId, getDefaultMentorProfileId } = require('../utils/prismaCompat');
 const {
   RedisKeys,
   acquireRedisSlotHold,
@@ -134,31 +133,36 @@ async function findConflictingBooking({ startDate, endDate, datePart, slotKey, e
   const pendingCutoff = new Date(now.getTime() - PENDING_HOLD_MINUTES * 60 * 1000);
 
   // Check active SlotLock first
-  const lockQuery = {
-    $and: [
+  const lockWhere = {
+    AND: [
       {
-        $or: [
+        OR: [
           { slotKey },
-          { startAt: { $lt: endDate }, endAt: { $gt: startDate } }
+          { startAt: { lt: endDate }, endAt: { gt: startDate } }
         ]
       },
       {
-        $or: [
+        OR: [
           { status: 'confirmed' },
-          { status: 'pending_payment', expiresAt: { $gt: now } }
+          { status: 'pending_payment', expiresAt: { gt: now } }
         ]
       }
     ]
   };
   if (excludeBookingId) {
-    lockQuery.$and.push({ bookingId: { $ne: excludeBookingId } });
+    lockWhere.AND.push({
+      OR: [{ bookingId: null }, { bookingId: { not: String(excludeBookingId) } }]
+    });
   }
 
-  const existingLock = await SlotLock.findOne(lockQuery).lean();
+  const existingLock = await prisma.slotLock.findFirst({ where: lockWhere });
   if (existingLock) {
     // Verify the underlying booking isn't cancelled
     if (existingLock.bookingId) {
-      const linkedBooking = await Booking.findById(existingLock.bookingId).select('status paymentStatus createdAt').lean();
+      const linkedBooking = await prisma.booking.findUnique({
+        where: { id: existingLock.bookingId },
+        select: { id: true, status: true, paymentStatus: true, createdAt: true }
+      });
       if (
         linkedBooking &&
         linkedBooking.status !== 'cancelled' &&
@@ -166,33 +170,44 @@ async function findConflictingBooking({ startDate, endDate, datePart, slotKey, e
           linkedBooking.status === 'completed' ||
           (linkedBooking.status === 'pending' && new Date(linkedBooking.createdAt) >= pendingCutoff))
       ) {
-        return { source: 'slot_lock', conflict: existingLock };
+        return { source: 'slot_lock', conflict: withId(existingLock) };
       }
       // Clean up stale lock whose booking was cancelled or expired
-      await SlotLock.deleteOne({ _id: existingLock._id }).catch(() => null);
+      await prisma.slotLock.delete({ where: { id: existingLock.id } }).catch(() => null);
     } else {
-      return { source: 'slot_lock', conflict: existingLock };
+      return { source: 'slot_lock', conflict: withId(existingLock) };
     }
   }
 
-  // Also check Bookings collection directly (covers legacy bookings created before SlotLock)
+  // Also check Bookings table directly (covers bookings without SlotLock)
   const dayStart = new Date(`${datePart}T00:00:00+05:30`);
   const dayEnd = new Date(`${datePart}T23:59:59+05:30`);
 
-  const candidateQuery = {
-    status: { $ne: 'cancelled' },
-    $or: [
-      { scheduledStartAt: { $lt: endDate }, scheduledEndAt: { $gt: startDate } },
-      { preferredDate: { $gte: dayStart, $lte: dayEnd } }
+  const candidateWhere = {
+    status: { not: 'cancelled' },
+    OR: [
+      { scheduledStartAt: { lt: endDate }, scheduledEndAt: { gt: startDate } },
+      { preferredDate: { gte: dayStart, lte: dayEnd } }
     ]
   };
   if (excludeBookingId) {
-    candidateQuery._id = { $ne: excludeBookingId };
+    candidateWhere.id = { not: String(excludeBookingId) };
   }
 
-  const candidates = await Booking.find(candidateQuery)
-    .select('_id status paymentStatus preferredDate preferredTime duration scheduledStartAt scheduledEndAt createdAt')
-    .lean();
+  const candidates = await prisma.booking.findMany({
+    where: candidateWhere,
+    select: {
+      id: true,
+      status: true,
+      paymentStatus: true,
+      preferredDate: true,
+      preferredTime: true,
+      duration: true,
+      scheduledStartAt: true,
+      scheduledEndAt: true,
+      createdAt: true
+    }
+  });
 
   for (const b of candidates) {
     // Ignore unpaid pending bookings older than 15 minutes
@@ -216,7 +231,7 @@ async function findConflictingBooking({ startDate, endDate, datePart, slotKey, e
     }
 
     if (bStart && bEnd && bStart < endDate && bEnd > startDate) {
-      return { source: 'booking', conflict: b };
+      return { source: 'booking', conflict: withId(b) };
     }
   }
 
@@ -226,7 +241,7 @@ async function findConflictingBooking({ startDate, endDate, datePart, slotKey, e
 /**
  * Atomically validate and reserve a mentoring time slot using the Goldfish + Elephant 2-layer architecture:
  * Layer 1 (Goldfish - Redis Cloud): Fast SET NX EX 900 tokenized hold with Lua Compare-and-Delete (CAD).
- * Layer 2 (Elephant - Neon PostgreSQL + MongoDB): Authoritative @@unique([mentorProfileId, slotKey]) + btree_gist overlap exclusion.
+ * Layer 2 (Elephant - Neon PostgreSQL): Authoritative @@unique([mentorProfileId, slotKey]) + btree_gist overlap exclusion.
  */
 async function acquireAtomicSlotLock({
   preferredDate,
@@ -258,10 +273,11 @@ async function acquireAtomicSlotLock({
   }
 
   // Resolve authoritative MentorProfile from Neon PostgreSQL
-  const mentorProfile = mentorProfileId
-    ? { id: mentorProfileId }
-    : await getDefaultMentorProfile().catch(() => null);
-  const resolvedMentorId = mentorProfile?.id || 'default-mentor';
+  let resolvedMentorId = mentorProfileId;
+  if (!resolvedMentorId) {
+    const mentorProfile = await getDefaultMentorProfile().catch(() => null);
+    resolvedMentorId = mentorProfile?.id || (await getDefaultMentorProfileId());
+  }
 
   // 1. Check for any overlapping booking or active lock
   const conflictResult = await findConflictingBooking({
@@ -282,29 +298,21 @@ async function acquireAtomicSlotLock({
   }
 
   // 2. Clean up any expired pending_payment lock on this exact slotKey before atomic insert
-  await SlotLock.deleteMany({
-    slotKey: slotWindow.slotKey,
-    status: 'pending_payment',
-    expiresAt: { $lte: now }
-  });
-
-  if (mentorProfile?.id) {
-    await prisma.slotLock
-      .deleteMany({
-        where: {
-          mentorProfileId: mentorProfile.id,
-          slotKey: slotWindow.slotKey,
-          status: 'pending_payment',
-          expiresAt: { lte: now }
-        }
-      })
-      .catch(() => null);
-  }
+  await prisma.slotLock
+    .deleteMany({
+      where: {
+        mentorProfileId: resolvedMentorId,
+        slotKey: slotWindow.slotKey,
+        status: 'pending_payment',
+        expiresAt: { lte: now }
+      }
+    })
+    .catch(() => null);
 
   // If rescheduling an existing booking, remove its previous lock first
   if (excludeBookingId || bookingId) {
-    const targetId = excludeBookingId || bookingId;
-    await SlotLock.deleteMany({ bookingId: targetId });
+    const targetId = String(excludeBookingId || bookingId);
+    await prisma.slotLock.deleteMany({ where: { bookingId: targetId } });
   }
 
   // 3. Layer 1 (Goldfish): Acquire fast tokenized Redis slot hold (15-min TTL)
@@ -319,55 +327,30 @@ async function acquireAtomicSlotLock({
       ? new Date(now.getTime() + PENDING_HOLD_MINUTES * 60 * 1000)
       : null;
 
-  // 4. Layer 2 (Elephant + Mirror): Atomic insert into Neon PostgreSQL (with btree_gist overlap exclusion) & MongoDB
-  let pgLock = null;
-  if (mentorProfile?.id) {
-    try {
-      pgLock = await prisma.slotLock.create({
-        data: {
-          mentorProfileId: mentorProfile.id,
-          slotKey: slotWindow.slotKey,
-          datePart: slotWindow.datePart,
-          startAt: slotWindow.startDate,
-          endAt: slotWindow.endDate,
-          status,
-          expiresAt
-        }
-      });
-    } catch (pgErr) {
-      // Release Redis hold via CAD if PostgreSQL unique/exclusion constraint rejected the slot
-      await releaseRedisSlotHold(resolvedMentorId, slotWindow.slotKey, redisHold.lockToken).catch(() => null);
-      if (
-        pgErr.code === 'P2002' ||
-        String(pgErr.message || '').includes('slot_locks_no_mentor_time_overlap') ||
-        String(pgErr.message || '').includes('exclusion constraint')
-      ) {
-        const err = new Error(
-          `This time slot (${preferredTime} on ${slotWindow.datePart}) was just booked by another student a moment ago. Please choose another available time slot.`
-        );
-        err.statusCode = 409;
-        err.code = 'SLOT_RACE_CONFLICT';
-        throw err;
-      }
-    }
-  }
-
+  // 4. Layer 2 (Elephant): Atomic insert into Neon PostgreSQL (with btree_gist overlap exclusion)
   try {
-    const lockDoc = await SlotLock.create({
-      slotKey: slotWindow.slotKey,
-      datePart: slotWindow.datePart,
-      startAt: slotWindow.startDate,
-      endAt: slotWindow.endDate,
-      bookingId: bookingId || null,
-      userSubscriptionId: userSubscriptionId || null,
-      userId: userId || null,
-      status,
-      expiresAt
+    const pgLock = await prisma.slotLock.create({
+      data: {
+        mentorProfileId: resolvedMentorId,
+        studentId: userId ? String(userId) : null,
+        slotKey: slotWindow.slotKey,
+        datePart: slotWindow.datePart,
+        startAt: slotWindow.startDate,
+        endAt: slotWindow.endDate,
+        bookingId: bookingId ? String(bookingId) : null,
+        userSubscriptionId: userSubscriptionId ? String(userSubscriptionId) : null,
+        status,
+        expiresAt
+      }
     });
 
-    lockDoc.lockToken = redisHold.lockToken;
-    lockDoc.pgLockId = pgLock?.id || null;
-    lockDoc.mentorProfileId = resolvedMentorId;
+    const lockDoc = {
+      ...withId(pgLock),
+      userId: pgLock.studentId,
+      lockToken: redisHold.lockToken,
+      pgLockId: pgLock.id,
+      mentorProfileId: resolvedMentorId
+    };
 
     await delCache(RedisKeys.slotsCache(resolvedMentorId, slotWindow.datePart)).catch(() => null);
 
@@ -375,17 +358,17 @@ async function acquireAtomicSlotLock({
       lock: lockDoc,
       slotWindow,
       lockToken: redisHold.lockToken,
-      pgLockId: pgLock?.id || null,
+      pgLockId: pgLock.id,
       mentorProfileId: resolvedMentorId
     };
-  } catch (dbErr) {
-    // Roll back Neon PostgreSQL & Redis hold if secondary lock failed on race condition
-    if (pgLock?.id) {
-      await prisma.slotLock.delete({ where: { id: pgLock.id } }).catch(() => null);
-    }
+  } catch (pgErr) {
+    // Release Redis hold via CAD if PostgreSQL unique/exclusion constraint rejected the slot
     await releaseRedisSlotHold(resolvedMentorId, slotWindow.slotKey, redisHold.lockToken).catch(() => null);
-
-    if (dbErr && dbErr.code === 11000) {
+    if (
+      pgErr.code === 'P2002' ||
+      String(pgErr.message || '').includes('slot_locks_no_mentor_time_overlap') ||
+      String(pgErr.message || '').includes('exclusion constraint')
+    ) {
       const err = new Error(
         `This time slot (${preferredTime} on ${slotWindow.datePart}) was just booked by another student a moment ago. Please choose another available time slot.`
       );
@@ -393,7 +376,7 @@ async function acquireAtomicSlotLock({
       err.code = 'SLOT_RACE_CONFLICT';
       throw err;
     }
-    throw dbErr;
+    throw pgErr;
   }
 }
 
@@ -408,30 +391,36 @@ async function bindAndConfirmSlotLock({ lockId, bookingId, userSubscriptionId = 
       : null;
 
   if (lockId) {
-    return SlotLock.findByIdAndUpdate(
-      lockId,
-      {
-        $set: {
-          ...(bookingId ? { bookingId } : {}),
-          ...(userSubscriptionId ? { userSubscriptionId } : {}),
+    const updated = await prisma.slotLock
+      .update({
+        where: { id: String(lockId) },
+        data: {
+          ...(bookingId ? { bookingId: String(bookingId) } : {}),
+          ...(userSubscriptionId ? { userSubscriptionId: String(userSubscriptionId) } : {}),
           status,
           expiresAt
         }
-      },
-      { new: true }
-    );
+      })
+      .catch((err) => {
+        if (err.code === 'P2025') return null;
+        throw err;
+      });
+    return updated ? withId(updated) : null;
   }
 
-  return SlotLock.findOneAndUpdate(
-    { bookingId },
-    {
-      $set: {
+  const updated = await prisma.slotLock
+    .update({
+      where: { bookingId: String(bookingId) },
+      data: {
         status,
         expiresAt
       }
-    },
-    { new: true }
-  );
+    })
+    .catch((err) => {
+      if (err.code === 'P2025') return null;
+      throw err;
+    });
+  return updated ? withId(updated) : null;
 }
 
 /**
@@ -447,45 +436,46 @@ async function releaseSlotLock({
   lockToken = null
 }) {
   const orConditions = [];
-  if (lockId) orConditions.push({ _id: lockId });
-  if (bookingId) orConditions.push({ bookingId });
-  if (userSubscriptionId) orConditions.push({ userSubscriptionId });
+  if (lockId) orConditions.push({ id: String(lockId) });
+  if (bookingId) orConditions.push({ bookingId: String(bookingId) });
+  if (userSubscriptionId) orConditions.push({ userSubscriptionId: String(userSubscriptionId) });
+  if (slotKey) {
+    if (mentorProfileId) {
+      orConditions.push({ mentorProfileId: String(mentorProfileId), slotKey });
+    } else {
+      orConditions.push({ slotKey });
+    }
+  }
 
   let existingLocks = [];
   if (orConditions.length > 0) {
-    existingLocks = await SlotLock.find({ $or: orConditions }).lean().catch(() => []);
-    await SlotLock.deleteMany({ $or: orConditions }).catch(() => null);
+    existingLocks = await prisma.slotLock.findMany({ where: { OR: orConditions } }).catch(() => []);
+    await prisma.slotLock.deleteMany({ where: { OR: orConditions } }).catch(() => null);
   }
 
   const mentorProfile = mentorProfileId
     ? { id: mentorProfileId }
+    : existingLocks[0]?.mentorProfileId
+    ? { id: existingLocks[0].mentorProfileId }
     : await getDefaultMentorProfile().catch(() => null);
   const resolvedMentorId = mentorProfile?.id || 'default-mentor';
 
   const targetSlotKeys = new Set();
+  const targetDateParts = new Set();
   if (slotKey) targetSlotKeys.add(slotKey);
   for (const l of existingLocks) {
     if (l.slotKey) targetSlotKeys.add(l.slotKey);
+    if (l.datePart) targetDateParts.add(l.datePart);
   }
 
   for (const sk of targetSlotKeys) {
-    if (mentorProfile?.id) {
-      const pgLocks = await prisma.slotLock
-        .findMany({
-          where: { mentorProfileId: mentorProfile.id, slotKey: sk }
-        })
-        .catch(() => []);
-      for (const pl of pgLocks) {
-        const tokenToRelease = lockToken || pl.lockToken;
-        if (tokenToRelease) {
-          await releaseRedisSlotHold(resolvedMentorId, sk, tokenToRelease).catch(() => null);
-        }
-        await prisma.slotLock.delete({ where: { id: pl.id } }).catch(() => null);
-        await delCache(RedisKeys.slotsCache(resolvedMentorId, pl.datePart)).catch(() => null);
-      }
-    } else if (lockToken) {
+    if (lockToken) {
       await releaseRedisSlotHold(resolvedMentorId, sk, lockToken).catch(() => null);
     }
+  }
+
+  for (const dp of targetDateParts) {
+    await delCache(RedisKeys.slotsCache(resolvedMentorId, dp)).catch(() => null);
   }
 }
 
@@ -506,43 +496,56 @@ async function getAvailableSlotsForDate(dateInput, excludeBookingId = null) {
   const dayStart = new Date(`${datePart}T00:00:00+05:30`);
   const dayEnd = new Date(`${datePart}T23:59:59+05:30`);
 
-  const lockQuery = {
-    $and: [
+  const lockWhere = {
+    AND: [
       {
-        $or: [
+        OR: [
           { datePart },
-          { startAt: { $lt: dayEnd }, endAt: { $gt: dayStart } }
+          { startAt: { lt: dayEnd }, endAt: { gt: dayStart } }
         ]
       },
       {
-        $or: [
+        OR: [
           { status: 'confirmed' },
-          { status: 'pending_payment', expiresAt: { $gt: now } }
+          { status: 'pending_payment', expiresAt: { gt: now } }
         ]
       }
     ]
   };
   if (excludeBookingId) {
-    lockQuery.$and.push({ bookingId: { $ne: excludeBookingId } });
+    lockWhere.AND.push({
+      OR: [{ bookingId: null }, { bookingId: { not: String(excludeBookingId) } }]
+    });
   }
 
-  const bookingQuery = {
-    status: { $ne: 'cancelled' },
-    $or: [
-      { scheduledStartAt: { $lt: dayEnd }, scheduledEndAt: { $gt: dayStart } },
-      { preferredDate: { $gte: dayStart, $lte: dayEnd } }
+  const bookingWhere = {
+    status: { not: 'cancelled' },
+    OR: [
+      { scheduledStartAt: { lt: dayEnd }, scheduledEndAt: { gt: dayStart } },
+      { preferredDate: { gte: dayStart, lte: dayEnd } }
     ]
   };
   if (excludeBookingId) {
-    bookingQuery._id = { $ne: excludeBookingId };
+    bookingWhere.id = { not: String(excludeBookingId) };
   }
 
   // Single parallel round-trip (2 queries total instead of 14 sequential queries)
   const [dayLocks, dayBookings] = await Promise.all([
-    SlotLock.find(lockQuery).lean(),
-    Booking.find(bookingQuery)
-      .select('_id status paymentStatus preferredDate preferredTime duration scheduledStartAt scheduledEndAt createdAt')
-      .lean()
+    prisma.slotLock.findMany({ where: lockWhere }),
+    prisma.booking.findMany({
+      where: bookingWhere,
+      select: {
+        id: true,
+        status: true,
+        paymentStatus: true,
+        preferredDate: true,
+        preferredTime: true,
+        duration: true,
+        scheduledStartAt: true,
+        scheduledEndAt: true,
+        createdAt: true
+      }
+    })
   ]);
 
   // Pre-compute active booking windows for fast in-memory overlap evaluation
@@ -554,7 +557,7 @@ async function getAvailableSlotsForDate(dateInput, excludeBookingId = null) {
       continue;
     }
 
-    activeBookingById.set(String(b._id), b);
+    activeBookingById.set(String(b.id), b);
 
     let bStart = b.scheduledStartAt ? new Date(b.scheduledStartAt) : null;
     let bEnd = b.scheduledEndAt ? new Date(b.scheduledEndAt) : null;

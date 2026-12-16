@@ -1,19 +1,10 @@
 const express = require('express');
+const bcrypt = require('bcryptjs');
 const router = express.Router();
 const jwt = require('jsonwebtoken');
 const { body, validationResult } = require('express-validator');
-const Admin = require('../models/Admin');
-const Booking = require('../models/Booking');
-const Contact = require('../models/Contact');
-const InstitutionalEnquiry = require('../models/InstitutionalEnquiry');
-const Opportunity = require('../models/Opportunity');
-const Resource = require('../models/Resource');
-const Testimonial = require('../models/Testimonial');
-const Newsletter = require('../models/Newsletter');
-const SupportTicket = require('../models/SupportTicket');
-const User = require('../models/User');
-const UserSubscription = require('../models/UserSubscription');
-const EmailLog = require('../models/EmailLog');
+const { prisma } = require('../config/prisma');
+const { withId, withIds, sanitizeAdmin } = require('../utils/prismaCompat');
 const {
   createAdminGoogleAuthUrl,
   handleAdminGoogleCallback,
@@ -28,14 +19,19 @@ const {
 } = require('../services/sessionSummaryService');
 const { sendBookingStatusUpdateEmail, sendSecurityAlertEmail } = require('../services/emailService');
 const { protectAdmin } = require('../middleware/auth');
-const { authLimiter, honeypotMiddleware } = require('../middleware/security');
+const { authLimiter, honeypotMiddleware, getClientIp } = require('../middleware/security');
 const { verifyCaptcha } = require('../middleware/captcha');
+const { writeAuditLog } = require('../services/auditAndConsentService');
 
-const generateToken = (id) => {
-  return jwt.sign({ id, tokenType: 'admin' }, process.env.JWT_SECRET, {
-    expiresIn: '7d'
+const generateToken = (id, tokenVersion = 0) => {
+  return jwt.sign({ id, tokenType: 'admin', tokenVersion }, process.env.JWT_SECRET, {
+    expiresIn: '12h'
   });
 };
+
+function isAdminLocked(admin) {
+  return Boolean(admin && admin.lockUntil && new Date(admin.lockUntil).getTime() > Date.now());
+}
 
 // @route   POST /api/admin/login
 // @desc    Auth admin & get token (Rate-Limited, Honeypot, reCAPTCHA v2, & 5-Attempt Lockout)
@@ -59,13 +55,13 @@ router.post(
     const normalizedEmail = String(email).trim().toLowerCase();
 
     try {
-      const admin = await Admin.findOne({ email: normalizedEmail });
+      const admin = await prisma.admin.findUnique({ where: { email: normalizedEmail } });
 
       if (!admin) {
         return res.status(401).json({ success: false, error: 'Invalid email or password' });
       }
 
-      if (admin.isLocked) {
+      if (isAdminLocked(admin)) {
         const waitMinutes = Math.ceil((new Date(admin.lockUntil).getTime() - Date.now()) / (60 * 1000));
         return res.status(423).json({
           success: false,
@@ -73,27 +69,39 @@ router.post(
         });
       }
 
-      const isMatch = await admin.matchPassword(String(password));
+      const isMatch = await bcrypt.compare(String(password), admin.passwordHash);
       if (!isMatch) {
-        const clientIp = (req.headers['x-forwarded-for'] && req.headers['x-forwarded-for'].split(',')[0].trim()) || req.ip;
+        const clientIp = getClientIp(req);
         // Atomically increment failedLoginAttempts so concurrent password guesses cannot bypass the 5-attempt lockout
-        const updatedAdmin = await Admin.findOneAndUpdate(
-          { _id: admin._id },
-          {
-            $inc: { failedLoginAttempts: 1 },
-            $set: { lastFailedLoginAt: new Date() }
-          },
-          { new: true }
-        );
-        const currentAttempts = updatedAdmin ? updatedAdmin.failedLoginAttempts : (admin.failedLoginAttempts || 0) + 1;
+        const updatedAdmin = await prisma.admin.update({
+          where: { id: admin.id },
+          data: {
+            failedLoginAttempts: { increment: 1 },
+            lastFailedLoginAt: new Date()
+          }
+        });
+        const currentAttempts = updatedAdmin.failedLoginAttempts;
         console.warn(`[Security] Failed admin login attempt #${currentAttempts} for ${normalizedEmail} from IP ${clientIp}`);
+        writeAuditLog({
+          actorType: 'ADMIN',
+          actorId: String(admin.id),
+          action: currentAttempts >= 5 ? 'ADMIN_LOGIN_LOCKOUT' : 'ADMIN_LOGIN_FAILED',
+          entityType: 'Admin',
+          entityId: String(admin.id),
+          ip: clientIp,
+          userAgent: req.headers['user-agent'] || '',
+          metadata: { attempts: currentAttempts }
+        }).catch(() => null);
 
         if (currentAttempts >= 5) {
           const lockUntilDate = new Date(Date.now() + 15 * 60 * 1000); // 15-minute lockout
-          await Admin.updateOne(
-            { _id: admin._id, $or: [{ lockUntil: null }, { lockUntil: { $lt: new Date() } }] },
-            { $set: { lockUntil: lockUntilDate } }
-          );
+          await prisma.admin.updateMany({
+            where: {
+              id: admin.id,
+              OR: [{ lockUntil: null }, { lockUntil: { lt: new Date() } }]
+            },
+            data: { lockUntil: lockUntilDate }
+          });
 
           if (currentAttempts === 5) {
             try {
@@ -123,16 +131,27 @@ router.post(
         return res.status(401).json({ success: false, error: 'Account is deactivated' });
       }
 
-      await Admin.updateOne(
-        { _id: admin._id },
-        { $set: { failedLoginAttempts: 0, lockUntil: null, lastLogin: new Date() } }
-      );
+      await prisma.admin.update({
+        where: { id: admin.id },
+        data: { failedLoginAttempts: 0, lockUntil: null, lastLogin: new Date() }
+      });
+
+      writeAuditLog({
+        actorType: 'ADMIN',
+        actorId: String(admin.id),
+        action: 'ADMIN_LOGIN_SUCCESS',
+        entityType: 'Admin',
+        entityId: String(admin.id),
+        ip: getClientIp(req),
+        userAgent: req.headers['user-agent'] || ''
+      }).catch(() => null);
 
       res.json({
         success: true,
-        token: generateToken(admin._id),
+        token: generateToken(admin.id, admin.tokenVersion || 0),
         admin: {
-          id: admin._id,
+          id: admin.id,
+          _id: admin.id,
           name: admin.name,
           email: admin.email,
           role: admin.role
@@ -150,8 +169,32 @@ router.post(
 router.get('/me', protectAdmin, async (req, res) => {
   res.json({
     success: true,
-    data: req.admin
+    data: sanitizeAdmin(req.admin)
   });
+});
+
+// @route   POST /api/admin/logout
+// @desc    Revoke all active admin JWTs by incrementing tokenVersion
+// @access  Private (Admin)
+router.post('/logout', protectAdmin, async (req, res, next) => {
+  try {
+    await prisma.admin.update({
+      where: { id: req.admin.id },
+      data: { tokenVersion: { increment: 1 } }
+    });
+    writeAuditLog({
+      actorType: 'ADMIN',
+      actorId: String(req.admin.id),
+      action: 'ADMIN_LOGOUT_ALL_SESSIONS',
+      entityType: 'Admin',
+      entityId: String(req.admin.id),
+      ip: getClientIp(req),
+      userAgent: req.headers['user-agent'] || ''
+    }).catch(() => null);
+    res.json({ success: true, message: 'Admin session revoked successfully.' });
+  } catch (error) {
+    next(error);
+  }
 });
 
 // @route   GET /api/admin/dashboard
@@ -180,62 +223,70 @@ router.get('/dashboard', protectAdmin, async (req, res, next) => {
       resolvedSupportTickets,
       totalUsers,
       activeSubscriptionsCount,
-      recentBookings,
-      recentContacts,
-      recentEnquiries,
-      recentSupportTickets
+      recentBookingsRaw,
+      recentContactsRaw,
+      recentEnquiriesRaw,
+      recentSupportTicketsRaw
     ] = await Promise.all([
-      Booking.countDocuments(),
-      Booking.countDocuments({ status: 'pending' }),
-      Booking.countDocuments({ status: 'confirmed' }),
-      Booking.countDocuments({ status: 'completed' }),
+      prisma.booking.count(),
+      prisma.booking.count({ where: { status: 'pending' } }),
+      prisma.booking.count({ where: { status: 'confirmed' } }),
+      prisma.booking.count({ where: { status: 'completed' } }),
 
-      Contact.countDocuments(),
-      Contact.countDocuments({ status: 'new' }),
-      Contact.countDocuments({ status: 'read' }),
-      Contact.countDocuments({ status: 'replied' }),
+      prisma.contact.count(),
+      prisma.contact.count({ where: { status: 'new' } }),
+      prisma.contact.count({ where: { status: 'read' } }),
+      prisma.contact.count({ where: { status: 'replied' } }),
 
-      InstitutionalEnquiry.countDocuments(),
-      InstitutionalEnquiry.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
+      prisma.institutionalEnquiry.count(),
+      prisma.institutionalEnquiry.groupBy({ by: ['status'], _count: { _all: true } }),
 
-      Opportunity.countDocuments({ isActive: true }),
-      Resource.countDocuments({ isPublished: true }),
-      Testimonial.countDocuments({ isApproved: true }),
-      Newsletter.countDocuments({ isActive: true }),
+      prisma.opportunity.count({ where: { isActive: true } }),
+      prisma.resource.count({ where: { isPublished: true } }),
+      prisma.testimonial.count({ where: { isApproved: true } }),
+      prisma.newsletter.count({ where: { isActive: true } }),
 
-      SupportTicket.countDocuments(),
-      SupportTicket.countDocuments({ status: 'open' }),
-      SupportTicket.countDocuments({ status: 'investigating' }),
-      SupportTicket.countDocuments({ status: 'resolved' }),
+      prisma.supportTicket.count(),
+      prisma.supportTicket.count({ where: { status: 'open' } }),
+      prisma.supportTicket.count({ where: { status: 'investigating' } }),
+      prisma.supportTicket.count({ where: { status: 'resolved' } }),
 
-      User.countDocuments(),
-      UserSubscription.countDocuments({ status: 'active' }),
+      prisma.user.count(),
+      prisma.userSubscription.count({ where: { status: 'active' } }),
 
-      Booking.find().sort({ createdAt: -1 }).limit(5),
-      Contact.find().sort({ createdAt: -1 }).limit(5),
-      InstitutionalEnquiry.find().sort({ createdAt: -1 }).limit(5),
-      SupportTicket.find().sort({ createdAt: -1 }).limit(5)
+      prisma.booking.findMany({ orderBy: { createdAt: 'desc' }, take: 5 }),
+      prisma.contact.findMany({ orderBy: { createdAt: 'desc' }, take: 5 }),
+      prisma.institutionalEnquiry.findMany({ orderBy: { createdAt: 'desc' }, take: 5 }),
+      prisma.supportTicket.findMany({ orderBy: { createdAt: 'desc' }, take: 5 })
     ]);
 
     // Auto-provision Google Meet links for any confirmed recent bookings if Google Calendar is connected
     const gStatus = await getGoogleIntegrationStatus().catch(() => null);
-    let updatedRecentBookings = recentBookings;
-    if (gStatus?.connected && Array.isArray(recentBookings)) {
+    let updatedRecentBookingsRaw = recentBookingsRaw;
+    if (gStatus?.connected && Array.isArray(recentBookingsRaw)) {
       let anyProvisioned = false;
-      for (const b of recentBookings) {
+      for (const b of recentBookingsRaw) {
         if (b.status === 'confirmed' && !b.meetingLink) {
-          await ensureBookingCalendarAndMeet(b).catch(() => null);
+          await ensureBookingCalendarAndMeet(withId(b)).catch(() => null);
           anyProvisioned = true;
         }
       }
       if (anyProvisioned) {
-        updatedRecentBookings = await Booking.find().sort({ createdAt: -1 }).limit(8);
+        updatedRecentBookingsRaw = await prisma.booking.findMany({
+          orderBy: { createdAt: 'desc' },
+          take: 8
+        });
       }
     }
 
+    const updatedRecentBookings = withIds(updatedRecentBookingsRaw);
+    const recentContacts = withIds(recentContactsRaw);
+    const recentEnquiries = withIds(recentEnquiriesRaw);
+    const recentSupportTickets = withIds(recentSupportTicketsRaw);
+
     const enquiryStatusMap = {};
     enquiriesByStatus.forEach((item) => {
-      enquiryStatusMap[item._id] = item.count;
+      enquiryStatusMap[item.status] = item._count._all;
     });
 
     const flatStats = {
@@ -329,15 +380,18 @@ router.put(
     }
 
     try {
-      const admin = await Admin.findById(req.admin._id);
+      const admin = await prisma.admin.findUnique({ where: { id: req.admin.id } });
       const { currentPassword, newPassword } = req.body;
 
-      if (!(await admin.matchPassword(currentPassword))) {
+      if (!admin || !(await bcrypt.compare(String(currentPassword), admin.passwordHash))) {
         return res.status(401).json({ success: false, error: 'Invalid current password' });
       }
 
-      admin.password = newPassword;
-      await admin.save();
+      const newPasswordHash = await bcrypt.hash(String(newPassword), 10);
+      await prisma.admin.update({
+        where: { id: admin.id },
+        data: { passwordHash: newPasswordHash }
+      });
 
       res.json({ success: true, message: 'Password updated successfully' });
     } catch (error) {
@@ -368,25 +422,32 @@ router.post(
     }
 
     const { name, email, password, role } = req.body;
+    const normalizedEmail = String(email).trim().toLowerCase();
 
     try {
-      let admin = await Admin.findOne({ email: String(email).toLowerCase() });
+      let admin = await prisma.admin.findUnique({ where: { email: normalizedEmail } });
 
       if (admin) {
         return res.status(400).json({ success: false, error: 'Admin already exists' });
       }
 
-      admin = await Admin.create({
-        name,
-        email: String(email).toLowerCase(),
-        password,
-        role: role || 'admin'
+      const passwordHash = await bcrypt.hash(String(password), 10);
+      const resolvedRole = role === 'superadmin' ? 'superadmin' : 'admin';
+
+      admin = await prisma.admin.create({
+        data: {
+          name: String(name).trim(),
+          email: normalizedEmail,
+          passwordHash,
+          role: resolvedRole
+        }
       });
 
       res.status(201).json({
         success: true,
         data: {
-          id: admin._id,
+          id: admin.id,
+          _id: admin.id,
           name: admin.name,
           email: admin.email,
           role: admin.role
@@ -404,16 +465,18 @@ router.post(
 router.get('/email-logs', protectAdmin, async (req, res, next) => {
   try {
     const limit = Math.min(Number(req.query.limit) || 50, 200);
-    const filter = {};
-    if (req.query.status) filter.status = String(req.query.status);
-    if (req.query.workflow) filter.workflow = String(req.query.workflow);
+    const where = {};
+    if (req.query.status) where.status = String(req.query.status);
+    if (req.query.workflow) where.workflow = String(req.query.workflow);
 
-    const [logs, totalSent, totalFailed, totalPendingDomain] = await Promise.all([
-      EmailLog.find(filter).sort({ createdAt: -1 }).limit(limit).lean(),
-      EmailLog.countDocuments({ status: 'sent' }),
-      EmailLog.countDocuments({ status: 'failed' }),
-      EmailLog.countDocuments({ status: 'skipped_unverified_domain' })
+    const [logsRaw, totalSent, totalFailed, totalPendingDomain] = await Promise.all([
+      prisma.emailLog.findMany({ where, orderBy: { createdAt: 'desc' }, take: limit }),
+      prisma.emailLog.count({ where: { status: 'sent' } }),
+      prisma.emailLog.count({ where: { status: 'failed' } }),
+      prisma.emailLog.count({ where: { status: 'skipped_unverified_domain' } })
     ]);
+
+    const logs = withIds(logsRaw);
 
     res.status(200).json({
       success: true,
@@ -456,7 +519,7 @@ router.get('/google/connect-url', protectAdmin, async (req, res, next) => {
   try {
     const customRedirectUri = req.query.redirectUri ? String(req.query.redirectUri) : undefined;
     const result = await createAdminGoogleAuthUrl({
-      adminId: req.admin._id,
+      adminId: req.admin.id,
       req,
       redirectUri: customRedirectUri
     });
@@ -494,15 +557,17 @@ router.get('/google/callback', async (req, res) => {
 
     // Automatically generate Google Calendar events & Meet links for any existing confirmed bookings missing a Meet link
     try {
-      const pendingMeetBookings = await Booking.find({
-        status: 'confirmed',
-        $or: [{ meetingLink: null }, { meetingLink: '' }]
-      })
-        .sort({ createdAt: -1 })
-        .limit(20);
+      const pendingMeetBookings = await prisma.booking.findMany({
+        where: {
+          status: 'confirmed',
+          OR: [{ meetingLink: null }, { meetingLink: '' }]
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 20
+      });
 
       for (const b of pendingMeetBookings) {
-        await ensureBookingCalendarAndMeet(b).catch((e) =>
+        await ensureBookingCalendarAndMeet(withId(b)).catch((e) =>
           console.warn('[Auto-Meet Backfill Warning]:', e.message)
         );
       }
@@ -558,22 +623,23 @@ router.post('/google/disconnect', protectAdmin, async (req, res, next) => {
 // @access  Private (Admin)
 router.post('/bookings/:id/generate-meet', protectAdmin, async (req, res, next) => {
   try {
-    const booking = await Booking.findById(req.params.id);
+    const booking = await prisma.booking.findUnique({ where: { id: req.params.id } });
     if (!booking) {
       return res.status(404).json({ success: false, error: 'Booking not found' });
     }
 
-    const meetResult = await ensureBookingCalendarAndMeet(booking);
-    const updatedBooking = await Booking.findById(req.params.id);
+    const meetResult = await ensureBookingCalendarAndMeet(withId(booking));
+    const updatedBooking = await prisma.booking.findUnique({ where: { id: req.params.id } });
+    const bookingWithId = withId(updatedBooking);
 
-    if (meetResult.created && !meetResult.reusedExisting && updatedBooking.meetingLink) {
-      await sendBookingStatusUpdateEmail(updatedBooking, 'google_meet_link_generated');
+    if (meetResult.created && !meetResult.reusedExisting && bookingWithId?.meetingLink) {
+      await sendBookingStatusUpdateEmail(bookingWithId, 'google_meet_link_generated');
     }
 
     res.status(200).json({
       success: Boolean(meetResult.created),
       meetResult,
-      data: updatedBooking
+      data: bookingWithId
     });
   } catch (error) {
     next(error);
@@ -636,7 +702,7 @@ router.put('/bookings/:id/summary', protectAdmin, async (req, res, next) => {
     const updatedSummary = await updateAndApproveSessionSummary(
       req.params.id,
       req.body || {},
-      req.admin._id
+      req.admin.id
     );
 
     res.status(200).json({

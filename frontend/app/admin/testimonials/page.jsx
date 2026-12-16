@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { getTestimonials, updateTestimonial, createTestimonial } from '../../../lib/adminApi';
 import DataTable from '../../../components/admin/DataTable';
 import Modal from '../../../components/admin/Modal';
+import ImageCropper4x5 from '../../../components/admin/ImageCropper4x5';
 import { Plus, Edit2, CheckCircle, XCircle, Star } from 'lucide-react';
 
 export default function TestimonialsPage() {
@@ -166,16 +167,10 @@ export default function TestimonialsPage() {
               placeholder="Write the mentee reflection or quote..."
             />
           </div>
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Photo URL</label>
-            <input 
-              type="text" 
-              value={formData.photoUrl} 
-              onChange={e => setFormData({...formData, photoUrl: e.target.value})} 
-              className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#D97724]/20 focus:border-[#D97724] transition-all" 
-              placeholder="https://... or /images/students/jia-soni.webp"
-            />
-          </div>
+          <ImageCropper4x5
+            value={formData.photoUrl}
+            onChange={(nextUrl) => setFormData({ ...formData, photoUrl: nextUrl })}
+          />
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Link to Post (Optional)</label>
             <input 

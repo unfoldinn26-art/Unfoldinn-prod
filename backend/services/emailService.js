@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const { Resend } = require('resend');
 const nodemailer = require('nodemailer');
-const EmailLog = require('../models/EmailLog');
+const { prisma } = require('../config/prisma');
 
 // Configuration getters so runtime environment changes or test overrides are respected
 function getEmailConfig() {
@@ -140,11 +140,26 @@ async function trySmtpFallback({ to, replyTo, subject, html, text }) {
 
 async function recordEmailLog(entry) {
   try {
-    await EmailLog.findOneAndUpdate(
-      { idempotencyKey: entry.idempotencyKey },
-      { $set: entry },
-      { upsert: true, new: true }
-    );
+    const data = {
+      idempotencyKey: entry.idempotencyKey,
+      workflow: entry.workflow || 'unknown',
+      recipient: entry.recipient || '',
+      from: entry.from || null,
+      replyTo: entry.replyTo || null,
+      subject: entry.subject || '',
+      provider: entry.provider || 'resend',
+      providerMessageId: entry.providerMessageId || null,
+      status: entry.status || 'failed',
+      fallbackSenderUsed: Boolean(entry.fallbackSenderUsed),
+      attempts: Number(entry.attempts || 1),
+      errorMessage: entry.errorMessage || null,
+      metadata: entry.metadata || {}
+    };
+    await prisma.emailLog.upsert({
+      where: { idempotencyKey: data.idempotencyKey },
+      update: data,
+      create: data
+    });
   } catch (dbErr) {
     console.error('[EmailService] Failed to persist EmailLog:', dbErr.message);
   }
@@ -204,7 +219,7 @@ async function sendTransactionalEmail({
   // 2. Check persisted idempotency log so repeated requests/webhooks never duplicate emails
   if (!allowDuplicate && idempotencyKey) {
     try {
-      const existing = await EmailLog.findOne({ idempotencyKey: effectiveKey }).lean();
+      const existing = await prisma.emailLog.findUnique({ where: { idempotencyKey: effectiveKey } });
       if (existing && existing.status === 'sent') {
         return {
           sent: true,

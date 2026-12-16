@@ -3,16 +3,16 @@ const dotenv = require('dotenv');
 const helmet = require('helmet');
 const cors = require('cors');
 const morgan = require('morgan');
-const connectDB = require('./config/db');
+const { initRedis } = require('./config/redis');
 const errorHandler = require('./middleware/errorHandler');
-const { mongoSanitizeMiddleware, ipJailCheckMiddleware } = require('./middleware/security');
+const { mongoSanitizeMiddleware, ipJailCheckMiddleware, requireInternalApiKeyMiddleware } = require('./middleware/security');
 const { router: subscriptionsRouter } = require('./routes/subscriptions');
 
 // Load environment variables
 dotenv.config();
 
-// Connect to MongoDB
-connectDB();
+// Warm up Redis Cloud (Goldfish) asynchronously (non-blocking)
+initRedis();
 
 const app = express();
 
@@ -63,7 +63,7 @@ if (process.env.NODE_ENV === 'development') {
 // Body Parser with Raw Body Capture (Required for cryptographic Cashfree Webhook HMAC-SHA256 verification)
 app.use(
   express.json({
-    limit: '100kb',
+    limit: '350kb',
     verify: (req, res, buf) => {
       if (buf && buf.length) {
         req.rawBody = buf.toString('utf8');
@@ -78,23 +78,8 @@ app.use(mongoSanitizeMiddleware);
 // Intercept requests from IPs sentenced to the 24-Hour Security Jail
 app.use(ipJailCheckMiddleware);
 
-// Middleware to ensure active MongoDB connection before routing (fast-fail 503 instead of 10s Mongoose buffer hang)
-app.use(async (req, res, next) => {
-  if (req.path === '/' || req.path === '/api/health') return next();
-  if (require('mongoose').connection.readyState !== 1) {
-    try {
-      await connectDB();
-    } catch (e) {
-      console.warn('On-demand DB reconnect error:', e.message);
-      res.setHeader('Retry-After', '3');
-      return res.status(503).json({
-        success: false,
-        error: 'Database is temporarily reconnecting. Please try again in a few seconds.'
-      });
-    }
-  }
-  next();
-});
+// Enforce server-to-server shared secret key (INTERNAL_API_SECRET)
+app.use(requireInternalApiKeyMiddleware);
 
 // Health Check Route
 app.get('/api/health', async (req, res) => {
@@ -107,14 +92,13 @@ app.get('/api/health', async (req, res) => {
   } catch (_) {
     pgConnected = false;
   }
-  const state = require('mongoose').connection.readyState;
-  res.status(200).json({
-    status: 'ok',
+  res.status(pgConnected ? 200 : 503).json({
+    status: pgConnected ? 'ok' : 'degraded',
     architecture: 'elephant_neon_pg18_plus_goldfish_redis',
-    postgres: pgConnected ? 'connected' : 'reconnecting',
+    postgres: pgConnected ? 'connected' : 'disconnected',
     redis: isRedisConnected() ? 'connected' : 'fallback_mode',
-    database: pgConnected || state === 1 ? 'connected' : 'disconnected',
-    connected: pgConnected || state === 1
+    database: pgConnected ? 'connected' : 'disconnected',
+    connected: pgConnected
   });
 });
 

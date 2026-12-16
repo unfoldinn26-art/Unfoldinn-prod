@@ -1,7 +1,6 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
-const GoogleIntegration = require('../models/GoogleIntegration');
-const Booking = require('../models/Booking');
+const { prisma } = require('../config/prisma');
 
 const INTEGRATION_KEY = 'primary_mentor_calendar';
 const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
@@ -106,17 +105,20 @@ async function createAdminGoogleAuthUrl({ adminId, req, redirectUri: customRedir
   const nonceHash = crypto.createHash('sha256').update(nonce).digest('hex');
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
-  await GoogleIntegration.findOneAndUpdate(
-    { key: INTEGRATION_KEY },
-    {
-      $set: {
-        pendingOAuthStateHash: nonceHash,
-        pendingOAuthStateExpiresAt: expiresAt,
-        pendingOAuthRedirectUri: redirectUri
-      }
+  await prisma.googleIntegration.upsert({
+    where: { key: INTEGRATION_KEY },
+    create: {
+      key: INTEGRATION_KEY,
+      pendingOAuthStateHash: nonceHash,
+      pendingOAuthStateExpiresAt: expiresAt,
+      pendingOAuthRedirectUri: redirectUri
     },
-    { upsert: true, new: true }
-  );
+    update: {
+      pendingOAuthStateHash: nonceHash,
+      pendingOAuthStateExpiresAt: expiresAt,
+      pendingOAuthRedirectUri: redirectUri
+    }
+  });
 
   const stateToken = jwt.sign(
     {
@@ -170,9 +172,9 @@ async function handleAdminGoogleCallback({ code, state }) {
     throw new Error('Invalid OAuth state payload.');
   }
 
-  const integration = await GoogleIntegration.findOne({ key: INTEGRATION_KEY }).select(
-    '+pendingOAuthStateHash +refreshTokenEncrypted +accessTokenEncrypted'
-  );
+  const integration = await prisma.googleIntegration.findUnique({
+    where: { key: INTEGRATION_KEY }
+  });
 
   if (
     !integration ||
@@ -196,9 +198,13 @@ async function handleAdminGoogleCallback({ code, state }) {
   const redirectUri = decoded.redirectUri || integration.pendingOAuthRedirectUri;
 
   // Consume nonce immediately to prevent replay
-  integration.pendingOAuthStateHash = null;
-  integration.pendingOAuthStateExpiresAt = null;
-  await integration.save();
+  await prisma.googleIntegration.update({
+    where: { key: INTEGRATION_KEY },
+    data: {
+      pendingOAuthStateHash: null,
+      pendingOAuthStateExpiresAt: null
+    }
+  });
 
   // Exchange authorization code for tokens
   const tokenResp = await fetch('https://oauth2.googleapis.com/token', {
@@ -217,9 +223,13 @@ async function handleAdminGoogleCallback({ code, state }) {
   if (!tokenResp.ok || tokenData.error) {
     const errMsg =
       tokenData.error_description || tokenData.error || 'Failed to exchange Google OAuth code';
-    integration.status = 'error';
-    integration.lastError = errMsg;
-    await integration.save();
+    await prisma.googleIntegration.update({
+      where: { key: INTEGRATION_KEY },
+      data: {
+        status: 'error',
+        lastError: errMsg
+      }
+    });
     throw new Error(errMsg);
   }
 
@@ -239,42 +249,51 @@ async function handleAdminGoogleCallback({ code, state }) {
     // Non-fatal if userinfo scope wasn't returned
   }
 
+  let refreshTokenEncrypted = integration.refreshTokenEncrypted || null;
   if (tokenData.refresh_token) {
-    integration.refreshTokenEncrypted = encryptSecret(tokenData.refresh_token);
-  } else if (!integration.refreshTokenEncrypted && process.env.GOOGLE_REFRESH_TOKEN) {
-    integration.refreshTokenEncrypted = encryptSecret(process.env.GOOGLE_REFRESH_TOKEN);
+    refreshTokenEncrypted = encryptSecret(tokenData.refresh_token);
+  } else if (!refreshTokenEncrypted && process.env.GOOGLE_REFRESH_TOKEN) {
+    refreshTokenEncrypted = encryptSecret(process.env.GOOGLE_REFRESH_TOKEN);
   }
 
-  if (!integration.refreshTokenEncrypted) {
-    integration.status = 'error';
-    integration.lastError =
+  if (!refreshTokenEncrypted) {
+    const missingErr =
       'Google did not return a refresh_token. Please reconnect and approve offline access.';
-    await integration.save();
-    throw new Error(integration.lastError);
+    await prisma.googleIntegration.update({
+      where: { key: INTEGRATION_KEY },
+      data: {
+        status: 'error',
+        lastError: missingErr
+      }
+    });
+    throw new Error(missingErr);
   }
 
-  integration.accessTokenEncrypted = encryptSecret(tokenData.access_token);
-  integration.tokenExpiryDate = new Date(
-    Date.now() + Number(tokenData.expires_in || 3500) * 1000
-  );
-  integration.status = 'connected';
-  integration.connectedEmail = connectedEmail;
-  integration.connectedName = connectedName;
-  integration.scopes = tokenData.scope ? String(tokenData.scope).split(' ') : REQUIRED_SCOPES;
-  integration.connectedByAdminId = decoded.adminId || null;
-  integration.connectedAt = new Date();
-  integration.lastUsedAt = new Date();
-  integration.lastError = null;
-
-  await integration.save();
+  const now = new Date();
+  const updatedIntegration = await prisma.googleIntegration.update({
+    where: { key: INTEGRATION_KEY },
+    data: {
+      refreshTokenEncrypted,
+      accessTokenEncrypted: encryptSecret(tokenData.access_token),
+      tokenExpiryDate: new Date(Date.now() + Number(tokenData.expires_in || 3500) * 1000),
+      status: 'connected',
+      connectedEmail,
+      connectedName,
+      scopes: tokenData.scope ? String(tokenData.scope).split(' ') : REQUIRED_SCOPES,
+      connectedByAdminId: decoded.adminId ? String(decoded.adminId) : null,
+      connectedAt: now,
+      lastUsedAt: now,
+      lastError: null
+    }
+  });
 
   return {
     connected: true,
-    status: integration.status,
-    connectedEmail: integration.connectedEmail,
-    connectedName: integration.connectedName,
-    calendarId: integration.calendarId,
-    connectedAt: integration.connectedAt
+    status: updatedIntegration.status,
+    connectedEmail: updatedIntegration.connectedEmail,
+    connectedName: updatedIntegration.connectedName,
+    calendarId: updatedIntegration.calendarId,
+    connectedAt: updatedIntegration.connectedAt
   };
 }
 
@@ -283,9 +302,9 @@ async function handleAdminGoogleCallback({ code, state }) {
  */
 async function getGoogleIntegrationStatus() {
   const config = getGoogleOAuthConfig();
-  const integration = await GoogleIntegration.findOne({ key: INTEGRATION_KEY }).select(
-    '+refreshTokenEncrypted'
-  );
+  const integration = await prisma.googleIntegration.findUnique({
+    where: { key: INTEGRATION_KEY }
+  });
 
   const hasRefreshToken = Boolean(
     (integration && integration.refreshTokenEncrypted) || process.env.GOOGLE_REFRESH_TOKEN
@@ -316,19 +335,24 @@ async function getGoogleIntegrationStatus() {
  * Disconnect / Clear stored Google OAuth credentials (Admin Only)
  */
 async function disconnectGoogleIntegration() {
-  await GoogleIntegration.findOneAndUpdate(
-    { key: INTEGRATION_KEY },
-    {
-      $set: {
-        status: 'disconnected',
-        refreshTokenEncrypted: null,
-        accessTokenEncrypted: null,
-        tokenExpiryDate: null,
-        lastError: null
-      }
+  await prisma.googleIntegration.upsert({
+    where: { key: INTEGRATION_KEY },
+    create: {
+      key: INTEGRATION_KEY,
+      status: 'disconnected',
+      refreshTokenEncrypted: null,
+      accessTokenEncrypted: null,
+      tokenExpiryDate: null,
+      lastError: null
     },
-    { upsert: true }
-  );
+    update: {
+      status: 'disconnected',
+      refreshTokenEncrypted: null,
+      accessTokenEncrypted: null,
+      tokenExpiryDate: null,
+      lastError: null
+    }
+  });
   return { connected: false, status: 'disconnected' };
 }
 
@@ -342,9 +366,9 @@ async function getValidAccessToken() {
     return { accessToken: null, calendarId: 'primary', error: 'google_oauth_not_configured' };
   }
 
-  let integration = await GoogleIntegration.findOne({ key: INTEGRATION_KEY }).select(
-    '+refreshTokenEncrypted +accessTokenEncrypted'
-  );
+  let integration = await prisma.googleIntegration.findUnique({
+    where: { key: INTEGRATION_KEY }
+  });
 
   // Return cached access token if still valid for > 2 minutes
   if (
@@ -398,30 +422,41 @@ async function getValidAccessToken() {
       const errCode = data.error || 'token_refresh_failed';
       const errDesc = data.error_description || data.error || 'Failed to refresh Google token';
       if (integration) {
-        integration.status = errCode === 'invalid_grant' ? 'revoked_or_expired' : 'error';
-        integration.lastError = errDesc;
-        await integration.save();
+        await prisma.googleIntegration.update({
+          where: { key: INTEGRATION_KEY },
+          data: {
+            status: errCode === 'invalid_grant' ? 'revoked_or_expired' : 'error',
+            lastError: errDesc
+          }
+        });
       }
       console.error(`[GoogleMeetService] Token refresh error (${errCode}): ${errDesc}`);
       return { accessToken: null, calendarId: 'primary', error: errDesc };
     }
 
-    if (!integration) {
-      integration = new GoogleIntegration({
+    const tokenExpiryDate = new Date(Date.now() + Number(data.expires_in || 3500) * 1000);
+    const accessTokenEncrypted = encryptSecret(data.access_token);
+    const now = new Date();
+
+    integration = await prisma.googleIntegration.upsert({
+      where: { key: INTEGRATION_KEY },
+      create: {
         key: INTEGRATION_KEY,
         status: 'connected',
-        refreshTokenEncrypted: encryptSecret(refreshToken)
-      });
-    }
-
-    integration.accessTokenEncrypted = encryptSecret(data.access_token);
-    integration.tokenExpiryDate = new Date(
-      Date.now() + Number(data.expires_in || 3500) * 1000
-    );
-    integration.status = 'connected';
-    integration.lastUsedAt = new Date();
-    integration.lastError = null;
-    await integration.save();
+        refreshTokenEncrypted: encryptSecret(refreshToken),
+        accessTokenEncrypted,
+        tokenExpiryDate,
+        lastUsedAt: now,
+        lastError: null
+      },
+      update: {
+        accessTokenEncrypted,
+        tokenExpiryDate,
+        status: 'connected',
+        lastUsedAt: now,
+        lastError: null
+      }
+    });
 
     return {
       accessToken: data.access_token,
@@ -550,7 +585,7 @@ function extractMeetDetailsFromEvent(eventData) {
 }
 
 function buildCalendarEventPayload(booking, windowInfo, connectedEmail) {
-  const bookingId = String(booking._id);
+  const bookingId = String(booking.id || booking._id);
   const shortRef = `#${bookingId.slice(-6).toUpperCase()}`;
   const studentName = booking.name || 'Participant';
   const sessionNum = booking.sessionNumber || 1;
@@ -638,13 +673,15 @@ function buildCalendarEventPayload(booking, windowInfo, connectedEmail) {
  */
 async function ensureBookingCalendarAndMeet(bookingDocOrId) {
   const booking =
-    typeof bookingDocOrId === 'string' || bookingDocOrId instanceof require('mongoose').Types.ObjectId
-      ? await Booking.findById(bookingDocOrId)
+    typeof bookingDocOrId === 'string'
+      ? await prisma.booking.findUnique({ where: { id: bookingDocOrId } })
       : bookingDocOrId;
 
   if (!booking) {
     return { created: false, reason: 'booking_not_found', meetingLink: null };
   }
+
+  const bookingId = String(booking.id || booking._id);
 
   // 1. Idempotency check: if this booking already has a confirmed event & valid Meet link, return it
   if (
@@ -666,7 +703,13 @@ async function ensureBookingCalendarAndMeet(bookingDocOrId) {
   if (!tokenInfo.accessToken) {
     booking.calendarEventStatus = 'not_created';
     booking.calendarLastError = tokenInfo.error || 'Google Calendar not connected';
-    await booking.save();
+    await prisma.booking.update({
+      where: { id: bookingId },
+      data: {
+        calendarEventStatus: booking.calendarEventStatus,
+        calendarLastError: booking.calendarLastError
+      }
+    });
     return {
       created: false,
       reason: tokenInfo.error || 'google_calendar_not_connected',
@@ -717,7 +760,13 @@ async function ensureBookingCalendarAndMeet(bookingDocOrId) {
   if (!eventData || !eventData.id) {
     booking.calendarEventStatus = 'failed';
     booking.calendarLastError = lastError || 'Failed to create Google Calendar event';
-    await booking.save();
+    await prisma.booking.update({
+      where: { id: bookingId },
+      data: {
+        calendarEventStatus: booking.calendarEventStatus,
+        calendarLastError: booking.calendarLastError
+      }
+    });
     console.error('[GoogleMeetService] Failed to create Calendar event:', booking.calendarLastError);
     return {
       created: false,
@@ -766,7 +815,19 @@ async function ensureBookingCalendarAndMeet(bookingDocOrId) {
     ? null
     : 'Calendar event created, but Google Meet conference link is still pending.';
 
-  await booking.save();
+  await prisma.booking.update({
+    where: { id: bookingId },
+    data: {
+      calendarEventId: booking.calendarEventId,
+      calendarHtmlLink: booking.calendarHtmlLink,
+      meetConferenceId: booking.meetConferenceId,
+      meetingLink: booking.meetingLink,
+      scheduledStartAt: booking.scheduledStartAt,
+      scheduledEndAt: booking.scheduledEndAt,
+      calendarEventStatus: booking.calendarEventStatus,
+      calendarLastError: booking.calendarLastError
+    }
+  });
 
   return {
     created: Boolean(meetUrl),
@@ -783,8 +844,8 @@ async function ensureBookingCalendarAndMeet(bookingDocOrId) {
  */
 async function updateBookingCalendarEvent(bookingDocOrId) {
   const booking =
-    typeof bookingDocOrId === 'string' || bookingDocOrId instanceof require('mongoose').Types.ObjectId
-      ? await Booking.findById(bookingDocOrId)
+    typeof bookingDocOrId === 'string'
+      ? await prisma.booking.findUnique({ where: { id: bookingDocOrId } })
       : bookingDocOrId;
 
   if (!booking) return { updated: false, reason: 'booking_not_found' };
@@ -804,7 +865,7 @@ async function updateBookingCalendarEvent(bookingDocOrId) {
 
   const windowInfo = computeSessionWindow(booking);
   const calendarId = encodeURIComponent(tokenInfo.calendarId || 'primary');
-  const bookingId = String(booking._id);
+  const bookingId = String(booking.id || booking._id);
   const shortRef = `#${bookingId.slice(-6).toUpperCase()}`;
 
   try {
@@ -836,7 +897,10 @@ async function updateBookingCalendarEvent(bookingDocOrId) {
       const errData = await resp.json().catch(() => ({}));
       booking.calendarLastError =
         errData?.error?.message || `Failed to update Calendar event (HTTP ${resp.status})`;
-      await booking.save();
+      await prisma.booking.update({
+        where: { id: bookingId },
+        data: { calendarLastError: booking.calendarLastError }
+      });
       return { updated: false, error: booking.calendarLastError };
     }
 
@@ -848,7 +912,17 @@ async function updateBookingCalendarEvent(bookingDocOrId) {
     booking.scheduledEndAt = windowInfo.endDate;
     booking.calendarEventStatus = booking.meetingLink ? 'confirmed' : 'pending';
     booking.calendarLastError = null;
-    await booking.save();
+    await prisma.booking.update({
+      where: { id: bookingId },
+      data: {
+        ...(meetUrl ? { meetingLink: meetUrl } : {}),
+        ...(conferenceId ? { meetConferenceId: conferenceId } : {}),
+        scheduledStartAt: booking.scheduledStartAt,
+        scheduledEndAt: booking.scheduledEndAt,
+        calendarEventStatus: booking.calendarEventStatus,
+        calendarLastError: null
+      }
+    });
 
     return {
       updated: true,
@@ -857,7 +931,10 @@ async function updateBookingCalendarEvent(bookingDocOrId) {
     };
   } catch (err) {
     booking.calendarLastError = err.message;
-    await booking.save();
+    await prisma.booking.update({
+      where: { id: bookingId },
+      data: { calendarLastError: booking.calendarLastError }
+    });
     return { updated: false, error: err.message };
   }
 }
@@ -867,14 +944,15 @@ async function updateBookingCalendarEvent(bookingDocOrId) {
  */
 async function cancelBookingCalendarEvent(bookingDocOrId) {
   const booking =
-    typeof bookingDocOrId === 'string' || bookingDocOrId instanceof require('mongoose').Types.ObjectId
-      ? await Booking.findById(bookingDocOrId)
+    typeof bookingDocOrId === 'string'
+      ? await prisma.booking.findUnique({ where: { id: bookingDocOrId } })
       : bookingDocOrId;
 
   if (!booking || !booking.calendarEventId) {
     return { cancelled: false, reason: 'no_calendar_event' };
   }
 
+  const bookingId = String(booking.id || booking._id);
   const tokenInfo = await getValidAccessToken();
   if (!tokenInfo.accessToken) {
     return { cancelled: false, reason: tokenInfo.error || 'google_calendar_not_connected' };
@@ -898,18 +976,30 @@ async function cancelBookingCalendarEvent(bookingDocOrId) {
     if (resp.ok || resp.status === 404 || resp.status === 410) {
       booking.calendarEventStatus = 'cancelled';
       booking.calendarLastError = null;
-      await booking.save();
+      await prisma.booking.update({
+        where: { id: bookingId },
+        data: {
+          calendarEventStatus: 'cancelled',
+          calendarLastError: null
+        }
+      });
       return { cancelled: true, calendarEventId: booking.calendarEventId };
     }
 
     const errData = await resp.json().catch(() => ({}));
     booking.calendarLastError =
       errData?.error?.message || `Failed to cancel Calendar event (HTTP ${resp.status})`;
-    await booking.save();
+    await prisma.booking.update({
+      where: { id: bookingId },
+      data: { calendarLastError: booking.calendarLastError }
+    });
     return { cancelled: false, error: booking.calendarLastError };
   } catch (err) {
     booking.calendarLastError = err.message;
-    await booking.save();
+    await prisma.booking.update({
+      where: { id: bookingId },
+      data: { calendarLastError: booking.calendarLastError }
+    });
     return { cancelled: false, error: err.message };
   }
 }

@@ -316,7 +316,7 @@ export default function FigmaHomepage() {
 
   // Load admin-managed testimonials (photo, quote, post link) with curated fallback
   useEffect(() => {
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const apiBase = '/api/proxy';
     let cancelled = false;
     fetch(`${apiBase}/testimonials`)
       .then((r) => (r.ok ? r.json() : null))

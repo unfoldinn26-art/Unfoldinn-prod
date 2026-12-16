@@ -224,6 +224,7 @@ model User {
   hasUsedFreeSession       Boolean         @default(false)
   totalSessionsCompleted   Int             @default(0)
   isActive                 Boolean         @default(true)
+  tokenVersion             Int             @default(0)
   lastLoginAt              DateTime?
 
   // Brute-Force Lockout
@@ -378,6 +379,7 @@ model Admin {
   passwordHash        String
   role                AdminRole           @default(admin)
   isActive            Boolean             @default(true)
+  tokenVersion        Int                 @default(0)
   lastLogin           DateTime?
   failedLoginAttempts Int                 @default(0)
   lockUntil           DateTime?
@@ -1092,7 +1094,9 @@ model Testimonial {
   id         String   @id @default(uuid())
   name       String
   role       String?
-  quote      String   @db.VarChar(1000)
+  quote      String   @db.Text
+  photoUrl   String?  @db.Text
+  postUrl    String?
   isApproved Boolean  @default(false)
   isFeatured Boolean  @default(false)
   order      Int      @default(0)

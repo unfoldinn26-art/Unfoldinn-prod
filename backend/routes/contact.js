@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
-const Contact = require('../models/Contact');
+const { prisma } = require('../config/prisma');
+const { withId, withIds } = require('../utils/prismaCompat');
 const { sendContactEmails } = require('../services/emailService');
 const { protectAdmin } = require('../middleware/auth');
 const { publicFormLimiter, honeypotMiddleware } = require('../middleware/security');
@@ -17,21 +18,23 @@ router.post('/', publicFormLimiter, honeypotMiddleware(), verifyCaptcha, async (
       });
     }
 
-    const contact = await Contact.create({
-      name: String(name).trim().slice(0, 120),
-      email: String(email).trim().toLowerCase().slice(0, 120),
-      phone: phone ? String(phone).trim().slice(0, 30) : '',
-      subject: String(subject).trim().slice(0, 200),
-      message: String(message).trim().slice(0, 2000),
-      type: ['general', 'student', 'parent', 'other'].includes(type) ? type : 'general',
-      status: 'new'
+    const contact = await prisma.contact.create({
+      data: {
+        name: String(name).trim().slice(0, 120),
+        email: String(email).trim().toLowerCase().slice(0, 120),
+        phone: phone ? String(phone).trim().slice(0, 30) : '',
+        subject: String(subject).trim().slice(0, 200),
+        message: String(message).trim().slice(0, 2000),
+        type: ['general', 'student', 'parent', 'other'].includes(type) ? type : 'general',
+        status: 'new'
+      }
     });
 
-    const emailNotifications = await sendContactEmails(contact);
+    const emailNotifications = await sendContactEmails(withId(contact));
 
     res.status(201).json({
       success: true,
-      data: contact,
+      data: withId(contact),
       emailNotifications: {
         userConfirmed: Boolean(emailNotifications.userEmail && emailNotifications.userEmail.sent),
         adminNotified: Boolean(emailNotifications.adminEmail && emailNotifications.adminEmail.sent)
@@ -45,8 +48,12 @@ router.post('/', publicFormLimiter, honeypotMiddleware(), verifyCaptcha, async (
 // GET /api/contact - Get all contacts (Admin Only)
 router.get('/', protectAdmin, async (req, res, next) => {
   try {
-    const contacts = await Contact.find().sort({ createdAt: -1 });
-    res.status(200).json({ success: true, count: contacts.length, data: contacts });
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 250);
+    const contacts = await prisma.contact.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: limit
+    });
+    res.status(200).json({ success: true, count: contacts.length, data: withIds(contacts) });
   } catch (error) {
     next(error);
   }
@@ -56,16 +63,15 @@ router.get('/', protectAdmin, async (req, res, next) => {
 router.patch('/:id', protectAdmin, async (req, res, next) => {
   try {
     const { status } = req.body;
-    const contact = await Contact.findByIdAndUpdate(
-      req.params.id,
-      { status },
-      { new: true, runValidators: true }
-    );
-    if (!contact) {
+    const contact = await prisma.contact.update({
+      where: { id: req.params.id },
+      data: { status }
+    });
+    res.status(200).json({ success: true, data: withId(contact) });
+  } catch (error) {
+    if (error.code === 'P2025') {
       return res.status(404).json({ success: false, error: 'Contact not found' });
     }
-    res.status(200).json({ success: true, data: contact });
-  } catch (error) {
     next(error);
   }
 });

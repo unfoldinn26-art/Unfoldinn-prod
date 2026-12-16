@@ -299,11 +299,61 @@ async function isIpTemporarilyBlocked(ip) {
   const blockKey = RedisKeys.ipBlock(ip);
   if (isRedisConnected()) {
     try {
-      const val = await redisClient.get(blockKey);
-      return Boolean(val);
+      const ttl = await redisClient.ttl(blockKey);
+      if (ttl > 0) {
+        return { blocked: true, retryAfterSeconds: ttl };
+      }
+      return { blocked: false, retryAfterSeconds: 0 };
     } catch (err) {}
   }
-  return false;
+  return { blocked: false, retryAfterSeconds: 0 };
+}
+
+/**
+ * Distributed Sliding/Fixed-Window Rate Limiter backed by Redis Cloud
+ * Falls back to local memory if Redis is temporarily unreachable.
+ */
+async function checkDistributedRateLimit(keyPrefix, ip, windowMs, max) {
+  const redisKey = RedisKeys.rateLimit(`${keyPrefix}:${ip}`);
+  const now = Date.now();
+
+  if (isRedisConnected()) {
+    try {
+      const count = await redisClient.incr(redisKey);
+      if (count === 1) {
+        await redisClient.pexpire(redisKey, windowMs);
+      }
+      let pttl = await redisClient.pttl(redisKey);
+      if (pttl < 0) {
+        await redisClient.pexpire(redisKey, windowMs);
+        pttl = windowMs;
+      }
+      const retryAfterSeconds = Math.max(1, Math.ceil(pttl / 1000));
+      return {
+        count,
+        remaining: Math.max(0, max - count),
+        limited: count > max,
+        retryAfterSeconds
+      };
+    } catch (err) {
+      // Fall through to in-memory fallback
+    }
+  }
+
+  let entry = fallbackMemory.get(redisKey);
+  if (!entry || now > entry.expiresAt) {
+    entry = { count: 1, expiresAt: now + windowMs };
+    fallbackMemory.set(redisKey, entry);
+  } else {
+    entry.count += 1;
+  }
+
+  return {
+    count: entry.count,
+    remaining: Math.max(0, max - entry.count),
+    limited: entry.count > max,
+    retryAfterSeconds: Math.max(1, Math.ceil((entry.expiresAt - now) / 1000))
+  };
 }
 
 // ============================================================================
@@ -379,6 +429,7 @@ module.exports = {
   verifyOtpInGoldfish,
   recordGraduatedIpStrike,
   isIpTemporarilyBlocked,
+  checkDistributedRateLimit,
   getCachedJson,
   setCachedJson,
   invalidateCacheKeys,

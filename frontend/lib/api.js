@@ -1,4 +1,7 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+const API_URL =
+  typeof window !== 'undefined'
+    ? '/api/proxy'
+    : (process.env.BACKEND_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api');
 
 export function getUserToken() {
   return typeof window !== 'undefined' ? localStorage.getItem('si_user_token') : null;
@@ -30,6 +33,9 @@ export async function fetchAPI(endpoint, options = {}, _retryCount = 0) {
   const userToken = getUserToken();
   const headers = {
     'Content-Type': 'application/json',
+    ...(typeof window === 'undefined' && process.env.INTERNAL_API_SECRET
+      ? { 'x-unfoldinn-internal-key': process.env.INTERNAL_API_SECRET.trim() }
+      : {}),
     ...(userToken ? { Authorization: `Bearer ${userToken}` } : {}),
     ...options.headers
   };

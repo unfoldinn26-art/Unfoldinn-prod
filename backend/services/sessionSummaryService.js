@@ -1,11 +1,12 @@
 const crypto = require('crypto');
-const Booking = require('../models/Booking');
-const SessionSummary = require('../models/SessionSummary');
+const { prisma } = require('../config/prisma');
+const { withId, getDefaultMentorProfileId } = require('../utils/prismaCompat');
 
 const UNAVAILABLE_TEXT = 'Unavailable — not explicitly recorded in session notes.';
 
 function computeParticipantKey(booking) {
-  if (booking.userId) return `uid:${booking.userId}`;
+  const uid = booking.studentId || booking.userId;
+  if (uid) return `uid:${uid}`;
   if (booking.email) return `email:${String(booking.email).trim().toLowerCase()}`;
   const digits = String(booking.phone || '').replace(/[^0-9]/g, '').slice(-10);
   return `phone:${digits || 'unknown'}`;
@@ -264,7 +265,7 @@ async function generateSessionSummaryForBooking(
     forceRegenerate = false
   } = {}
 ) {
-  const booking = await Booking.findById(bookingId);
+  const booking = await prisma.booking.findUnique({ where: { id: String(bookingId) } });
   if (!booking) {
     const err = new Error('Booking not found');
     err.statusCode = 404;
@@ -302,7 +303,9 @@ async function generateSessionSummaryForBooking(
   const sourceHash = crypto.createHash('sha256').update(hashPayload).digest('hex');
 
   // Check if an identical summary is already generated (prevents duplicate processing)
-  const existingSummary = await SessionSummary.findOne({ bookingId: booking._id });
+  const existingSummary = await prisma.sessionSummary.findUnique({
+    where: { bookingId: booking.id }
+  });
   if (
     existingSummary &&
     !forceRegenerate &&
@@ -310,7 +313,7 @@ async function generateSessionSummaryForBooking(
     ['ready', 'reviewed'].includes(existingSummary.status)
   ) {
     return {
-      summary: existingSummary,
+      summary: withId(existingSummary),
       deduplicated: true
     };
   }
@@ -318,26 +321,35 @@ async function generateSessionSummaryForBooking(
   // Find immediate previous session for this student to report progress on previous actions
   const participantKey = computeParticipantKey(booking);
   const orFilters = [];
-  if (booking.userId) orFilters.push({ userId: booking.userId });
-  if (booking.email) orFilters.push({ email: booking.email.toLowerCase() });
+  if (booking.studentId) orFilters.push({ studentId: booking.studentId });
+  if (booking.email) {
+    orFilters.push({ email: { equals: booking.email.toLowerCase(), mode: 'insensitive' } });
+  }
   if (booking.phone) {
     const digits = String(booking.phone).replace(/[^0-9]/g, '').slice(-10);
-    if (digits.length === 10) orFilters.push({ phone: { $regex: digits + '$' } });
+    if (digits.length === 10) orFilters.push({ phone: { endsWith: digits } });
   }
 
   const previousBooking =
     orFilters.length > 0
-      ? await Booking.findOne({
-          _id: { $ne: booking._id },
-          $or: orFilters,
-          status: { $ne: 'cancelled' },
-          createdAt: { $lt: booking.createdAt || new Date() }
-        }).sort({ createdAt: -1 })
+      ? await prisma.booking.findFirst({
+          where: {
+            id: { not: booking.id },
+            OR: orFilters,
+            status: { not: 'cancelled' },
+            createdAt: { lt: booking.createdAt || new Date() }
+          },
+          orderBy: { createdAt: 'desc' }
+        })
       : null;
 
+  const mentorProfileId = booking.mentorProfileId || (await getDefaultMentorProfileId());
+
   // Mark summary as processing
-  booking.summaryStatus = 'processing';
-  await booking.save();
+  await prisma.booking.update({
+    where: { id: booking.id },
+    data: { summaryStatus: 'processing' }
+  });
 
   try {
     let structured = await tryGeminiStructuredSummary({
@@ -357,73 +369,90 @@ async function generateSessionSummaryForBooking(
       generationMethod = 'deterministic_structured';
     }
 
-    const summaryDoc = await SessionSummary.findOneAndUpdate(
-      { bookingId: booking._id },
-      {
-        $set: {
-          bookingId: booking._id,
-          userId: booking.userId || null,
-          participantKey,
-          studentName: booking.name,
-          studentEmail: booking.email || '',
-          sessionNumber: booking.sessionNumber || 1,
-          sessionDate: booking.scheduledStartAt || booking.preferredDate || booking.createdAt || new Date(),
-          status: existingSummary?.status === 'reviewed' ? 'reviewed' : 'ready',
-          sourceType,
-          consentRecorded: Boolean(booking.aiNotesConsent),
-          consentMode: booking.aiNotesConsent ? 'ai_notes_consented' : 'mentor_notes_fallback',
-          rawSourceText: combinedRawInput,
-          sourceHash,
-          goalsAndConcernsDiscussed:
-            structured.goalsAndConcernsDiscussed || UNAVAILABLE_TEXT,
-          keyTopicsAndPerspectives:
-            structured.keyTopicsAndPerspectives || UNAVAILABLE_TEXT,
-          importantObservations: {
-            factualStatements:
-              structured.importantObservations?.factualStatements || UNAVAILABLE_TEXT,
-            mentorInterpretations:
-              structured.importantObservations?.mentorInterpretations || UNAVAILABLE_TEXT
-          },
-          agreedActions: structured.agreedActions || UNAVAILABLE_TEXT,
-          progressFromPreviousSession:
-            structured.progressFromPreviousSession || UNAVAILABLE_TEXT,
-          unresolvedQuestions: structured.unresolvedQuestions || UNAVAILABLE_TEXT,
-          suggestedOpeningQuestions: Array.isArray(structured.suggestedOpeningQuestions)
-            ? structured.suggestedOpeningQuestions
-            : [],
-          privateMentorPrepBrief:
-            structured.privateMentorPrepBrief || UNAVAILABLE_TEXT,
-          generationMethod,
-          lastError: null
-        }
+    const summaryPayload = {
+      studentId: booking.studentId,
+      mentorProfileId,
+      participantKey,
+      studentName: booking.name,
+      studentEmail: booking.email || '',
+      sessionNumber: booking.sessionNumber || 1,
+      sessionDate: booking.scheduledStartAt || booking.preferredDate || booking.createdAt || new Date(),
+      status: existingSummary?.status === 'reviewed' ? 'reviewed' : 'ready',
+      sourceType,
+      consentRecorded: Boolean(booking.aiNotesConsent),
+      consentMode: booking.aiNotesConsent ? 'ai_notes_consented' : 'mentor_notes_fallback',
+      rawSourceTextEncrypted: combinedRawInput,
+      sourceHash,
+      goalsAndConcernsDiscussed:
+        structured.goalsAndConcernsDiscussed || UNAVAILABLE_TEXT,
+      keyTopicsAndPerspectives:
+        structured.keyTopicsAndPerspectives || UNAVAILABLE_TEXT,
+      importantObservations: {
+        factualStatements:
+          structured.importantObservations?.factualStatements || UNAVAILABLE_TEXT,
+        mentorInterpretations:
+          structured.importantObservations?.mentorInterpretations || UNAVAILABLE_TEXT
       },
-      { upsert: true, new: true }
-    );
+      agreedActions: structured.agreedActions || UNAVAILABLE_TEXT,
+      progressFromPreviousSession:
+        structured.progressFromPreviousSession || UNAVAILABLE_TEXT,
+      unresolvedQuestions: structured.unresolvedQuestions || UNAVAILABLE_TEXT,
+      suggestedOpeningQuestions: Array.isArray(structured.suggestedOpeningQuestions)
+        ? structured.suggestedOpeningQuestions
+        : [],
+      privateMentorPrepBrief:
+        structured.privateMentorPrepBrief || UNAVAILABLE_TEXT,
+      generationMethod,
+      lastError: null
+    };
 
-    booking.summaryId = summaryDoc._id;
-    booking.summaryStatus = summaryDoc.status;
-    await booking.save();
+    const summaryDoc = await prisma.sessionSummary.upsert({
+      where: { bookingId: booking.id },
+      create: {
+        bookingId: booking.id,
+        ...summaryPayload
+      },
+      update: summaryPayload
+    });
+
+    await prisma.booking.update({
+      where: { id: booking.id },
+      data: { summaryStatus: summaryDoc.status }
+    });
 
     return {
-      summary: summaryDoc,
+      summary: withId(summaryDoc),
       deduplicated: false
     };
   } catch (err) {
-    booking.summaryStatus = 'failed';
-    await booking.save();
-    await SessionSummary.findOneAndUpdate(
-      { bookingId: booking._id },
-      {
-        $set: {
-          bookingId: booking._id,
+    await prisma.booking
+      .update({
+        where: { id: booking.id },
+        data: { summaryStatus: 'failed' }
+      })
+      .catch(() => null);
+
+    await prisma.sessionSummary
+      .upsert({
+        where: { bookingId: booking.id },
+        create: {
+          bookingId: booking.id,
+          studentId: booking.studentId,
+          mentorProfileId,
+          participantKey,
+          studentName: booking.name,
+          status: 'failed',
+          lastError: err.message
+        },
+        update: {
           participantKey,
           studentName: booking.name,
           status: 'failed',
           lastError: err.message
         }
-      },
-      { upsert: true }
-    );
+      })
+      .catch(() => null);
+
     throw err;
   }
 }
@@ -432,7 +461,9 @@ async function generateSessionSummaryForBooking(
  * Review, edit, correct, and approve a SessionSummary (Mentor / Admin Only)
  */
 async function updateAndApproveSessionSummary(bookingId, updates = {}, adminId = null) {
-  let summary = await SessionSummary.findOne({ bookingId });
+  let summary = await prisma.sessionSummary.findUnique({
+    where: { bookingId: String(bookingId) }
+  });
   if (!summary) {
     const gen = await generateSessionSummaryForBooking(bookingId, {
       mentorNotesText: updates.mentorNotesText || ''
@@ -440,6 +471,7 @@ async function updateAndApproveSessionSummary(bookingId, updates = {}, adminId =
     summary = gen.summary;
   }
 
+  const updateData = {};
   const allowedFields = [
     'goalsAndConcernsDiscussed',
     'keyTopicsAndPerspectives',
@@ -452,63 +484,79 @@ async function updateAndApproveSessionSummary(bookingId, updates = {}, adminId =
 
   for (const field of allowedFields) {
     if (updates[field] !== undefined) {
-      summary[field] = updates[field];
+      updateData[field] = updates[field];
     }
   }
 
   // Support UI alias fields seamlessly
   if (updates.studentGoalsAndConcerns !== undefined) {
-    summary.goalsAndConcernsDiscussed = updates.studentGoalsAndConcerns;
+    updateData.goalsAndConcernsDiscussed = updates.studentGoalsAndConcerns;
   }
   if (updates.agreedStudentActions !== undefined) {
-    summary.agreedActions = updates.agreedStudentActions;
+    updateData.agreedActions = updates.agreedStudentActions;
   }
   if (updates.unresolvedQuestionsToRevisit !== undefined) {
-    summary.unresolvedQuestions = updates.unresolvedQuestionsToRevisit;
+    updateData.unresolvedQuestions = updates.unresolvedQuestionsToRevisit;
   }
   if (updates.suggestedOpeningQuestionsNextSession !== undefined) {
-    summary.suggestedOpeningQuestions = Array.isArray(updates.suggestedOpeningQuestionsNextSession)
+    updateData.suggestedOpeningQuestions = Array.isArray(updates.suggestedOpeningQuestionsNextSession)
       ? updates.suggestedOpeningQuestionsNextSession
       : String(updates.suggestedOpeningQuestionsNextSession)
           .split('\n')
           .map((s) => s.trim())
           .filter(Boolean);
   }
+
+  const currentObs =
+    summary.importantObservations && typeof summary.importantObservations === 'object'
+      ? { ...summary.importantObservations }
+      : {};
+  let obsChanged = false;
+
   if (updates.importantObservationsFacts !== undefined) {
-    summary.importantObservations.factualStatements = updates.importantObservationsFacts;
+    currentObs.factualStatements = updates.importantObservationsFacts;
+    obsChanged = true;
   }
   if (updates.importantObservationsInterpretations !== undefined) {
-    summary.importantObservations.mentorInterpretations =
-      updates.importantObservationsInterpretations;
+    currentObs.mentorInterpretations = updates.importantObservationsInterpretations;
+    obsChanged = true;
   }
 
   if (updates.importantObservations && typeof updates.importantObservations === 'object') {
     if (updates.importantObservations.factualStatements !== undefined) {
-      summary.importantObservations.factualStatements =
-        updates.importantObservations.factualStatements;
+      currentObs.factualStatements = updates.importantObservations.factualStatements;
+      obsChanged = true;
     }
     if (updates.importantObservations.mentorInterpretations !== undefined) {
-      summary.importantObservations.mentorInterpretations =
-        updates.importantObservations.mentorInterpretations;
+      currentObs.mentorInterpretations = updates.importantObservations.mentorInterpretations;
+      obsChanged = true;
     }
+  }
+
+  if (obsChanged) {
+    updateData.importantObservations = currentObs;
   }
 
   if (updates.approve === true || updates.status === 'reviewed') {
-    summary.status = 'reviewed';
-    summary.isApproved = true;
-    summary.reviewedByAdminId = adminId;
-    summary.reviewedAt = new Date();
+    updateData.status = 'reviewed';
+    updateData.isApproved = true;
+    updateData.reviewedByAdminId = adminId ? String(adminId) : null;
+    updateData.reviewedAt = new Date();
   }
 
-  summary.generationMethod = 'manual_mentor_edit';
-  await summary.save();
+  updateData.generationMethod = 'manual_mentor_edit';
 
-  await Booking.findByIdAndUpdate(bookingId, {
-    summaryId: summary._id,
-    summaryStatus: summary.status
+  const updatedSummary = await prisma.sessionSummary.update({
+    where: { id: summary.id },
+    data: updateData
   });
 
-  return summary;
+  await prisma.booking.update({
+    where: { id: String(bookingId) },
+    data: { summaryStatus: updatedSummary.status }
+  });
+
+  return withId(updatedSummary);
 }
 
 /**
@@ -516,7 +564,9 @@ async function updateAndApproveSessionSummary(bookingId, updates = {}, adminId =
  * (Mentor / Admin Only)
  */
 async function getStudentContinuityBrief(bookingId) {
-  const targetBooking = await Booking.findById(bookingId).lean();
+  const targetBooking = await prisma.booking.findUnique({
+    where: { id: String(bookingId) }
+  });
   if (!targetBooking) {
     const err = new Error('Booking not found');
     err.statusCode = 404;
@@ -524,29 +574,35 @@ async function getStudentContinuityBrief(bookingId) {
   }
 
   const orFilters = [];
-  if (targetBooking.userId) orFilters.push({ userId: targetBooking.userId });
-  if (targetBooking.email) orFilters.push({ email: targetBooking.email.toLowerCase() });
+  if (targetBooking.studentId) orFilters.push({ studentId: targetBooking.studentId });
+  if (targetBooking.email) {
+    orFilters.push({ email: { equals: targetBooking.email.toLowerCase(), mode: 'insensitive' } });
+  }
   if (targetBooking.phone) {
     const digits = String(targetBooking.phone).replace(/[^0-9]/g, '').slice(-10);
-    if (digits.length === 10) orFilters.push({ phone: { $regex: digits + '$' } });
+    if (digits.length === 10) orFilters.push({ phone: { endsWith: digits } });
   }
 
   const allBookings =
     orFilters.length > 0
-      ? await Booking.find({ $or: orFilters }).sort({ createdAt: 1 }).lean()
+      ? await prisma.booking.findMany({
+          where: { OR: orFilters },
+          orderBy: { createdAt: 'asc' }
+        })
       : [targetBooking];
 
-  const bookingIds = allBookings.map((b) => b._id);
-  const summaries = await SessionSummary.find({ bookingId: { $in: bookingIds } })
-    .sort({ sessionDate: 1 })
-    .lean();
+  const bookingIds = allBookings.map((b) => b.id);
+  const summaries = await prisma.sessionSummary.findMany({
+    where: { bookingId: { in: bookingIds } },
+    orderBy: { sessionDate: 'asc' }
+  });
 
-  const summaryByBookingId = new Map(summaries.map((s) => [String(s.bookingId), s]));
+  const summaryByBookingId = new Map(summaries.map((s) => [String(s.bookingId), withId(s)]));
 
   const chronologicalTimeline = allBookings.map((b, index) => {
-    const s = summaryByBookingId.get(String(b._id)) || null;
+    const s = summaryByBookingId.get(String(b.id)) || null;
     return {
-      bookingId: b._id,
+      bookingId: b.id,
       sessionNumber: b.sessionNumber || index + 1,
       date: b.scheduledStartAt || b.preferredDate || b.createdAt,
       status: b.status,
@@ -561,7 +617,7 @@ async function getStudentContinuityBrief(bookingId) {
   });
 
   const previousSessions = chronologicalTimeline.filter(
-    (item) => String(item.bookingId) !== String(targetBooking._id)
+    (item) => String(item.bookingId) !== String(targetBooking.id)
   );
   const lastSession =
     previousSessions.length > 0 ? previousSessions[previousSessions.length - 1] : null;
@@ -590,7 +646,7 @@ async function getStudentContinuityBrief(bookingId) {
           `Welcome to Session #${targetBooking.sessionNumber || 1}. What would make our conversation today most valuable for you?`
         ];
 
-  const currentSummaryObj = summaryByBookingId.get(String(targetBooking._id)) || null;
+  const currentSummaryObj = summaryByBookingId.get(String(targetBooking.id)) || null;
   const latestPreviousSummary = lastSession?.summary || null;
 
   return {

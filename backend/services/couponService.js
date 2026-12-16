@@ -1,12 +1,9 @@
-const Setting = require('../models/Setting');
-const Coupon = require('../models/Coupon');
-const Booking = require('../models/Booking');
-const SubscriptionPlan = require('../models/SubscriptionPlan');
 const { prisma } = require('../config/prisma');
+const { withId } = require('../utils/prismaCompat');
 const { RedisKeys, getCache, setCache } = require('../config/redis');
 
 /**
- * Read payment, introductory complimentary session, and fee settings from Redis Cache -> Neon PostgreSQL -> MongoDB
+ * Read payment, introductory complimentary session, and fee settings from Redis Cache -> Neon PostgreSQL
  */
 async function getPaymentSettings({ bypassCache = false } = {}) {
   if (!bypassCache) {
@@ -25,17 +22,8 @@ async function getPaymentSettings({ bypassCache = false } = {}) {
   ];
 
   const map = {};
-
-  // Read from Neon PostgreSQL first, then merge any updates from MongoDB runtime store
-  const [pgDocs, mongoDocs] = await Promise.all([
-    prisma.setting.findMany({ where: { key: { in: keys } } }).catch(() => []),
-    Setting.find({ key: { $in: keys } }).lean().catch(() => [])
-  ]);
-
+  const pgDocs = await prisma.setting.findMany({ where: { key: { in: keys } } }).catch(() => []);
   for (const doc of pgDocs) {
-    map[doc.key] = doc.value;
-  }
-  for (const doc of mongoDocs) {
     map[doc.key] = doc.value;
   }
 
@@ -58,11 +46,14 @@ async function getPaymentSettings({ bypassCache = false } = {}) {
 async function evaluateUserFreeSessionEligibility(user, preloadedSettings = null) {
   const settings = preloadedSettings || (await getPaymentSettings());
 
+  const userId = user?.id || user?._id || null;
   let prevBookingsCount = 0;
-  if (user && user._id) {
-    prevBookingsCount = await Booking.countDocuments({
-      userId: user._id,
-      status: { $ne: 'cancelled' }
+  if (userId) {
+    prevBookingsCount = await prisma.booking.count({
+      where: {
+        studentId: String(userId),
+        status: { not: 'cancelled' }
+      }
     });
   }
 
@@ -116,7 +107,7 @@ async function validateAndComputeCoupon({ code, user, planCode = 'SINGLE_SESSION
     throw err;
   }
 
-  const coupon = await Coupon.findOne({ code: normalizedCode });
+  const coupon = await prisma.coupon.findUnique({ where: { code: normalizedCode } });
   if (!coupon || !coupon.isActive) {
     const err = new Error('Invalid or inactive coupon code.');
     err.statusCode = 404;
@@ -136,16 +127,28 @@ async function validateAndComputeCoupon({ code, user, planCode = 'SINGLE_SESSION
   }
 
   if (user && coupon.maxUsesPerUser && coupon.maxUsesPerUser > 0) {
-    const userUses = (coupon.usedBy || []).filter(
-      (u) =>
-        (u.userId && String(u.userId) === String(user._id)) ||
-        (u.email && user.email && u.email.toLowerCase() === user.email.toLowerCase())
-    ).length;
+    const userId = user.id || user._id || null;
+    const orClauses = [];
+    if (userId) orClauses.push({ userId: String(userId) });
+    if (user.email) {
+      orClauses.push({
+        email: { equals: String(user.email).trim().toLowerCase(), mode: 'insensitive' }
+      });
+    }
 
-    if (userUses >= coupon.maxUsesPerUser) {
-      const err = new Error('You have already used this coupon code the maximum number of times.');
-      err.statusCode = 400;
-      throw err;
+    if (orClauses.length > 0) {
+      const userUses = await prisma.couponRedemption.count({
+        where: {
+          couponId: coupon.id,
+          OR: orClauses
+        }
+      });
+
+      if (userUses >= coupon.maxUsesPerUser) {
+        const err = new Error('You have already used this coupon code the maximum number of times.');
+        err.statusCode = 400;
+        throw err;
+      }
     }
   }
 
@@ -162,23 +165,25 @@ async function validateAndComputeCoupon({ code, user, planCode = 'SINGLE_SESSION
   }
 
   const originalAmount = Math.max(0, Number(baseAmount || 0));
+  const numericDiscountValue = Number(coupon.discountValue || 0);
   let discountAmount = 0;
 
   if (coupon.discountType === 'PERCENTAGE') {
-    const pct = Math.min(100, Math.max(1, Number(coupon.discountValue || 0)));
+    const pct = Math.min(100, Math.max(1, numericDiscountValue));
     discountAmount = Math.round((originalAmount * pct) / 100);
   } else {
-    discountAmount = Math.min(originalAmount, Math.max(0, Number(coupon.discountValue || 0)));
+    discountAmount = Math.min(originalAmount, Math.max(0, numericDiscountValue));
   }
 
   const finalAmount = Math.max(0, originalAmount - discountAmount);
+  const compatCoupon = { ...withId(coupon), discountValue: numericDiscountValue };
 
   return {
-    coupon,
+    coupon: compatCoupon,
     code: coupon.code,
     description: coupon.description,
     discountType: coupon.discountType,
-    discountValue: coupon.discountValue,
+    discountValue: numericDiscountValue,
     applicableTo: coupon.applicableTo,
     originalAmount,
     discountAmount,
@@ -193,54 +198,89 @@ async function validateAndComputeCoupon({ code, user, planCode = 'SINGLE_SESSION
 async function recordCouponRedemption({ couponCode, user, orderId = null, bookingId = null }) {
   if (!couponCode) return null;
   const normalizedCode = String(couponCode).trim().toUpperCase();
+  const userId = user?.id || user?._id || null;
+  const normalizedEmail = user?.email ? String(user.email).trim().toLowerCase() : null;
 
-  // Build atomic filter: avoid double-counting the same orderId or bookingId, and enforce maxUses if set
-  const duplicateChecks = [];
+  const coupon = await prisma.coupon.findUnique({ where: { code: normalizedCode } });
+  if (!coupon) return null;
+
+  // Validate paymentOrderId FK if orderId is provided (may be a Cashfree orderId rather than PaymentOrder.id)
+  let validPaymentOrderId = null;
   if (orderId) {
-    duplicateChecks.push({ 'usedBy.orderId': orderId });
-  }
-  if (bookingId) {
-    duplicateChecks.push({ 'usedBy.bookingId': bookingId });
+    const existingOrder = await prisma.paymentOrder
+      .findUnique({ where: { id: String(orderId) }, select: { id: true } })
+      .catch(() => null);
+    if (existingOrder) {
+      validPaymentOrderId = existingOrder.id;
+    }
   }
 
-  const filter = {
-    code: normalizedCode,
-    ...(duplicateChecks.length > 0 ? { $nor: duplicateChecks } : {}),
-    $or: [
-      { maxUses: null },
-      { maxUses: { $lte: 0 } },
-      { $expr: { $lt: ['$usedCount', '$maxUses'] } }
-    ]
-  };
+  const validBookingId = bookingId ? String(bookingId) : null;
 
-  const updated = await Coupon.findOneAndUpdate(
-    filter,
-    {
-      $inc: { usedCount: 1 },
-      $push: {
-        usedBy: {
-          userId: user?._id || null,
-          email: user?.email || '',
-          orderId: orderId || '',
-          bookingId: bookingId || null,
-          usedAt: new Date()
+  try {
+    const updatedCoupon = await prisma.$transaction(async (tx) => {
+      // Prevent duplicate redemption for the same paymentOrderId or bookingId
+      const dupOr = [];
+      if (validPaymentOrderId) dupOr.push({ paymentOrderId: validPaymentOrderId });
+      if (validBookingId) dupOr.push({ bookingId: validBookingId });
+
+      if (dupOr.length > 0) {
+        const existingRedemption = await tx.couponRedemption.findFirst({
+          where: {
+            couponId: coupon.id,
+            OR: dupOr
+          },
+          select: { id: true }
+        });
+        if (existingRedemption) {
+          return tx.coupon.findUnique({ where: { id: coupon.id } });
         }
       }
-    },
-    { new: true }
-  );
 
-  if (updated) {
-    // Also increment usedCount in Neon PostgreSQL if coupon exists there
-    await prisma.coupon
-      .updateMany({
-        where: { code: normalizedCode },
-        data: { usedCount: { increment: 1 } }
-      })
-      .catch(() => null);
-    return updated;
+      // Enforce maxUses atomically
+      if (coupon.maxUses && coupon.maxUses > 0) {
+        const incResult = await tx.coupon.updateMany({
+          where: {
+            id: coupon.id,
+            usedCount: { lt: coupon.maxUses }
+          },
+          data: { usedCount: { increment: 1 } }
+        });
+        if (incResult.count === 0) {
+          return tx.coupon.findUnique({ where: { id: coupon.id } });
+        }
+      } else {
+        await tx.coupon.update({
+          where: { id: coupon.id },
+          data: { usedCount: { increment: 1 } }
+        });
+      }
+
+      await tx.couponRedemption.create({
+        data: {
+          couponId: coupon.id,
+          userId: userId ? String(userId) : null,
+          email: normalizedEmail,
+          paymentOrderId: validPaymentOrderId,
+          bookingId: validBookingId,
+          usedAt: new Date()
+        }
+      });
+
+      return tx.coupon.findUnique({ where: { id: coupon.id } });
+    });
+
+    return updatedCoupon
+      ? { ...withId(updatedCoupon), discountValue: Number(updatedCoupon.discountValue || 0) }
+      : null;
+  } catch (err) {
+    // Handle concurrent unique constraint collision on (couponId, paymentOrderId) or (couponId, bookingId)
+    if (err.code === 'P2002') {
+      const current = await prisma.coupon.findUnique({ where: { code: normalizedCode } });
+      return current ? { ...withId(current), discountValue: Number(current.discountValue || 0) } : null;
+    }
+    throw err;
   }
-  return Coupon.findOne({ code: normalizedCode });
 }
 
 module.exports = {

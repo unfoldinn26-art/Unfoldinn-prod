@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
-const SupportTicket = require('../models/SupportTicket');
+const { prisma } = require('../config/prisma');
+const { withId, withIds } = require('../utils/prismaCompat');
 const { sendSupportTicketEmails } = require('../services/emailService');
 const { protectAdmin } = require('../middleware/auth');
 const { publicFormLimiter, honeypotMiddleware } = require('../middleware/security');
@@ -28,24 +29,26 @@ router.post('/', publicFormLimiter, honeypotMiddleware(), verifyCaptcha, async (
       });
     }
 
-    const ticket = await SupportTicket.create({
-      name: String(name).trim().slice(0, 120),
-      email: String(email).trim().toLowerCase().slice(0, 120),
-      phone: phone ? String(phone).trim().slice(0, 30) : '',
-      category: category || 'bug_report',
-      pageUrl: pageUrl ? String(pageUrl).trim().slice(0, 500) : '',
-      subject: String(subject).trim().slice(0, 200),
-      description: String(description).trim().slice(0, 3000),
-      deviceInfo: deviceInfo ? String(deviceInfo).trim().slice(0, 500) : '',
-      priority: ['low', 'medium', 'high', 'urgent'].includes(priority) ? priority : 'medium',
-      status: 'open'
+    const ticket = await prisma.supportTicket.create({
+      data: {
+        name: String(name).trim().slice(0, 120),
+        email: String(email).trim().toLowerCase().slice(0, 120),
+        phone: phone ? String(phone).trim().slice(0, 30) : '',
+        category: category || 'bug_report',
+        pageUrl: pageUrl ? String(pageUrl).trim().slice(0, 500) : '',
+        subject: String(subject).trim().slice(0, 200),
+        description: String(description).trim().slice(0, 3000),
+        deviceInfo: deviceInfo ? String(deviceInfo).trim().slice(0, 500) : '',
+        priority: ['low', 'medium', 'high', 'urgent'].includes(priority) ? priority : 'medium',
+        status: 'open'
+      }
     });
 
-    const emailNotifications = await sendSupportTicketEmails(ticket);
+    const emailNotifications = await sendSupportTicketEmails(withId(ticket));
 
     res.status(201).json({
       success: true,
-      data: ticket,
+      data: withId(ticket),
       emailNotifications: {
         userConfirmed: Boolean(emailNotifications.userEmail && emailNotifications.userEmail.sent),
         adminNotified: Boolean(emailNotifications.adminEmail && emailNotifications.adminEmail.sent)
@@ -60,12 +63,17 @@ router.post('/', publicFormLimiter, honeypotMiddleware(), verifyCaptcha, async (
 router.get('/', protectAdmin, async (req, res, next) => {
   try {
     const { status, category } = req.query;
-    const filter = {};
-    if (status && status !== 'all') filter.status = status;
-    if (category && category !== 'all') filter.category = category;
+    const where = {};
+    if (status && status !== 'all') where.status = String(status);
+    if (category && category !== 'all') where.category = String(category);
 
-    const tickets = await SupportTicket.find(filter).sort({ createdAt: -1 });
-    res.status(200).json({ success: true, count: tickets.length, data: tickets });
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 250);
+    const tickets = await prisma.supportTicket.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: limit
+    });
+    res.status(200).json({ success: true, count: tickets.length, data: withIds(tickets) });
   } catch (error) {
     next(error);
   }
@@ -74,11 +82,11 @@ router.get('/', protectAdmin, async (req, res, next) => {
 // GET /api/support/:id - Get single support ticket (Admin Only)
 router.get('/:id', protectAdmin, async (req, res, next) => {
   try {
-    const ticket = await SupportTicket.findById(req.params.id);
+    const ticket = await prisma.supportTicket.findUnique({ where: { id: req.params.id } });
     if (!ticket) {
       return res.status(404).json({ success: false, error: 'Support ticket not found' });
     }
-    res.status(200).json({ success: true, data: ticket });
+    res.status(200).json({ success: true, data: withId(ticket) });
   } catch (error) {
     next(error);
   }
@@ -88,21 +96,20 @@ router.get('/:id', protectAdmin, async (req, res, next) => {
 router.patch('/:id', protectAdmin, async (req, res, next) => {
   try {
     const { status, priority, adminNotes } = req.body;
-    const updateData = {};
-    if (status) updateData.status = status;
-    if (priority) updateData.priority = priority;
-    if (adminNotes !== undefined) updateData.adminNotes = adminNotes;
+    const data = {};
+    if (status) data.status = status;
+    if (priority) data.priority = priority;
+    if (adminNotes !== undefined) data.adminNotes = adminNotes;
 
-    const ticket = await SupportTicket.findByIdAndUpdate(
-      req.params.id,
-      updateData,
-      { new: true, runValidators: true }
-    );
-    if (!ticket) {
+    const ticket = await prisma.supportTicket.update({
+      where: { id: req.params.id },
+      data
+    });
+    res.status(200).json({ success: true, data: withId(ticket) });
+  } catch (error) {
+    if (error.code === 'P2025') {
       return res.status(404).json({ success: false, error: 'Support ticket not found' });
     }
-    res.status(200).json({ success: true, data: ticket });
-  } catch (error) {
     next(error);
   }
 });
@@ -110,12 +117,12 @@ router.patch('/:id', protectAdmin, async (req, res, next) => {
 // DELETE /api/support/:id - Delete support ticket (Admin Only)
 router.delete('/:id', protectAdmin, async (req, res, next) => {
   try {
-    const ticket = await SupportTicket.findByIdAndDelete(req.params.id);
-    if (!ticket) {
-      return res.status(404).json({ success: false, error: 'Support ticket not found' });
-    }
+    await prisma.supportTicket.delete({ where: { id: req.params.id } });
     res.status(200).json({ success: true, data: {} });
   } catch (error) {
+    if (error.code === 'P2025') {
+      return res.status(404).json({ success: false, error: 'Support ticket not found' });
+    }
     next(error);
   }
 });

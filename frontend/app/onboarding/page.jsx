@@ -2,13 +2,30 @@
 
 import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import {
   ArrowRight,
+  ArrowLeft,
   ShieldCheck,
-  
-  UserCheck
+  MessageCircle,
+  User,
+  GraduationCap,
+  Users,
+  Building2,
+  Compass,
+  Sparkles,
+  Check,
+  Phone,
+  MapPin
 } from 'lucide-react';
 import { useUserAuth } from '../../context/UserAuthContext';
+
+const ROLE_OPTIONS = [
+  { value: 'student', label: 'Student / Young Adult', sub: 'Exploring studies, career, or next steps', icon: GraduationCap },
+  { value: 'parent', label: 'Parent / Guardian', sub: 'Seeking clarity & support for my child', icon: Users },
+  { value: 'institution', label: 'Institution / Educator', sub: 'School, college, or university partner', icon: Building2 },
+  { value: 'other', label: 'Working / Exploring', sub: 'Career transition or personal clarity', icon: Compass }
+];
 
 const CURRENT_STAGE_OPTIONS = [
   'School (Class 11–12)',
@@ -16,7 +33,7 @@ const CURRENT_STAGE_OPTIONS = [
   'Postgraduate',
   'Working',
   'Taking a gap / figuring things out',
-  'Other',
+  'Other'
 ];
 
 const SOURCE_OPTIONS = [
@@ -26,15 +43,20 @@ const SOURCE_OPTIONS = [
   'Instagram / Social Media',
   'School / College / University',
   'Search / Website',
-  'Other',
+  'Other'
 ];
 
 function OnboardingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = searchParams.get('next') || '/book';
+  const initialNext = searchParams.get('next') || '/book';
 
   const { user, loading, isAuthenticated, completeOnboarding } = useUserAuth();
+
+  // Choice screen shown first for brand-new users: 'welcome' | 'quest'
+  const [phase, setPhase] = useState('welcome');
+  const [targetDestination, setTargetDestination] = useState(initialNext);
+  const [stepIdx, setStepIdx] = useState(0);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -59,9 +81,9 @@ function OnboardingContent() {
 
   useEffect(() => {
     if (!loading && !isAuthenticated) {
-      router.replace(`/login?next=${encodeURIComponent(nextPath)}`);
+      router.replace(`/login?next=${encodeURIComponent(initialNext)}`);
     }
-  }, [loading, isAuthenticated, router, nextPath]);
+  }, [loading, isAuthenticated, router, initialNext]);
 
   useEffect(() => {
     if (user) {
@@ -82,6 +104,10 @@ function OnboardingContent() {
         source: user.source || prev.source,
         referredBy: user.referredBy || prev.referredBy
       }));
+      // Returning onboarded users editing profile jump straight into the quest
+      if (user.onboardingCompleted) {
+        setPhase('quest');
+      }
     }
   }, [user]);
 
@@ -92,47 +118,70 @@ function OnboardingContent() {
     !isNaN(numericAge) &&
     numericAge < 18;
 
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: type === 'checkbox' ? checked : value
-    }));
-  };
+  // Dynamic step list (100% of original fields; Under-18 parent card appears dynamically when age < 18)
+  const steps = [
+    { id: 'role', title: 'First things first — who are you?' },
+    { id: 'nameAge', title: formData.userType === 'student' ? 'Confirm your name & age' : 'Confirm your full name' },
+    ...(isUnder18 ? [{ id: 'parent', title: 'Parent / Guardian Safeguarding (Under 18)' }] : []),
+    { id: 'stage', title: 'Where are you in your journey right now?' },
+    { id: 'context', title: 'Where are you studying or based?' },
+    { id: 'phone', title: 'Where should we send your session link?' },
+    { id: 'consent', title: 'Almost ready — one quick privacy check' }
+  ];
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const safeStepIdx = Math.min(stepIdx, steps.length - 1);
+  const currentStep = steps[safeStepIdx];
+  const progressPct = Math.round(((safeStepIdx + 1) / steps.length) * 100);
+
+  const goNext = () => {
     setError('');
-
-    if (formData.userType === 'student' && (!formData.age || numericAge < 10 || numericAge > 99)) {
-      setError('Please enter a valid age between 10 and 99.');
-      return;
-    }
-
-    const cleanPhone = (formData.phone || '').replace(/[^0-9]/g, '');
-    if (cleanPhone.length < 10) {
-      setError('Please enter a valid 10-digit mobile / WhatsApp number.');
-      return;
-    }
-
-    if (isUnder18) {
-      if (
-        !formData.parentName.trim() ||
-        !formData.parentPhone.trim() ||
-        !formData.parentEmail.trim() ||
-        !formData.parentConsentConfirmed
-      ) {
-        setError(
-          'Under India’s DPDP Act (Section 9) for minors under 18, please share your parent/guardian’s name, phone number, email address, and confirm their consent.'
-        );
+    if (currentStep.id === 'nameAge') {
+      if (!formData.name.trim()) {
+        setError('Please enter your full name.');
+        return;
+      }
+      if (formData.userType === 'student' && (!formData.age || isNaN(numericAge) || numericAge < 10 || numericAge > 99)) {
+        setError('Please enter a valid age between 10 and 99.');
         return;
       }
     }
+    if (currentStep.id === 'parent') {
+      const cleanParentPhone = (formData.parentPhone || '').replace(/[^0-9]/g, '');
+      if (!formData.parentName.trim() || cleanParentPhone.length < 10 || !formData.parentEmail.trim()) {
+        setError('Please provide parent/guardian name, 10-digit mobile number, and email.');
+        return;
+      }
+      if (!formData.parentConsentConfirmed) {
+        setError('Please confirm parent/guardian consent to continue.');
+        return;
+      }
+    }
+    if (currentStep.id === 'phone') {
+      const cleanPhone = (formData.phone || '').replace(/[^0-9]/g, '');
+      if (cleanPhone.length < 10) {
+        setError('Please enter a valid 10-digit mobile / WhatsApp number.');
+        return;
+      }
+    }
+    if (safeStepIdx < steps.length - 1) {
+      setStepIdx(safeStepIdx + 1);
+    }
+  };
 
+  const goBack = () => {
+    setError('');
+    if (safeStepIdx > 0) {
+      setStepIdx(safeStepIdx - 1);
+    } else if (!user?.onboardingCompleted) {
+      setPhase('welcome');
+    }
+  };
+
+  const handleComplete = async (e) => {
+    e?.preventDefault();
+    setError('');
     if (!formData.dpdpConsentConfirmed) {
-      setError(
-        'Please confirm that you have read and consent to the Unfoldinn Privacy Notice (DPDP Act, 2023).'
-      );
+      setError('Please confirm the DPDP privacy & non-clinical mentoring notice to finish.');
       return;
     }
 
@@ -142,337 +191,446 @@ function OnboardingContent() {
         ...formData,
         age: formData.age ? Number(formData.age) : undefined
       });
-      router.push(nextPath);
+      router.push(targetDestination);
     } catch (err) {
-      setError(err.message || 'Could not save your profile. Please check the fields.');
+      setError(err.message || 'Could not save your profile. Please try again.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (loading || !user) {
+  const firstName = (user?.name || formData.name || 'Friend').split(' ')[0];
+
+  if (loading || !isAuthenticated) {
     return (
-      <div className="min-h-screen bg-paper pt-36 pb-24 flex items-center justify-center">
-        <p className="text-sm text-charcoal font-mono">Preparing your one-time profile...</p>
+      <div className="min-h-[70vh] flex items-center justify-center">
+        <div className="w-8 h-8 border-2 border-[#2E2A45] border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
 
-  return (
-    <div className="min-h-screen bg-paper pt-24 sm:pt-32 md:pt-44 pb-14 sm:pb-20">
-      <div className="container-editorial max-w-3xl">
-        <div className="mb-8">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-sage/15 text-sage text-xs font-semibold mb-4">
-            <span className="w-1.5 h-1.5 rounded-full bg-signal inline-block" />
-            <span>One-Time Profile Setup • Asked Only Once</span>
+  // =========================================================================
+  // WELCOME CHOICE SCREEN (First-Time Signup: Start Conversation vs Profile)
+  // =========================================================================
+  if (phase === 'welcome') {
+    return (
+      <div className="min-h-[82vh] flex items-center justify-center px-4 py-14 bg-linear-to-b from-[#FAF8FF] via-white to-[#FFF8F2] dark:from-[#0f0e17] dark:via-[#141221] dark:to-[#0f0e17]">
+        <div className="max-w-2xl w-full space-y-8 text-center">
+          <div className="space-y-3">
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#EDE7FF] dark:bg-white/10 text-[#2E2A45] dark:text-[#D5C9F7] text-xs font-semibold tracking-wide">
+              <Sparkles size={13} className="text-[#D97724]" /> Welcome to Unfoldinn
+            </span>
+            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#1E1B2E] dark:text-white">
+              Hey {firstName}, what would you like to do first?
+            </h1>
+            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 max-w-lg mx-auto">
+              You only set up your profile once — takes under 45 seconds, one quick question at a time.
+            </p>
           </div>
-          <h1 className="font-serif text-3xl md:text-5xl text-ink leading-tight">
-            Welcome, {user.name.split(' ')[0]}. <br />
-            <span className="italic text-terracotta">Tell us a little about yourself once.</span>
-          </h1>
-          <p className="text-charcoal text-sm md:text-base mt-3 leading-relaxed">
-            We save these details to your Mentee Profile so that every time you book a session—whether a single session or part of a 4-session monthly plan—you can book in seconds without re-filling forms.
-          </p>
+
+          <div className="grid sm:grid-cols-2 gap-4 text-left">
+            <button
+              type="button"
+              onClick={() => {
+                setTargetDestination('/book');
+                setPhase('quest');
+                setStepIdx(0);
+              }}
+              className="group relative p-6 rounded-3xl bg-[#2E2A45] text-white shadow-xl hover:shadow-2xl hover:-translate-y-1 transition-all duration-200 border border-white/10"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#D97724] text-white flex items-center justify-center mb-5 group-hover:scale-105 transition-transform">
+                <MessageCircle size={22} />
+              </div>
+              <h2 className="text-xl font-bold mb-1.5 flex items-center justify-between">
+                Start a Conversation
+                <ArrowRight size={18} className="text-amber-300 group-hover:translate-x-1 transition-transform" />
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                Answer a few quick prompts &amp; jump straight into booking your 1-on-1 mentoring session.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setTargetDestination('/dashboard');
+                setPhase('quest');
+                setStepIdx(0);
+              }}
+              className="group relative p-6 rounded-3xl bg-white dark:bg-[#1B182C] text-[#1E1B2E] dark:text-white shadow-md hover:shadow-xl hover:-translate-y-1 transition-all duration-200 border border-slate-200 dark:border-white/10"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#EDE7FF] dark:bg-white/10 text-[#2E2A45] dark:text-amber-300 flex items-center justify-center mb-5 group-hover:scale-105 transition-transform">
+                <User size={22} />
+              </div>
+              <h2 className="text-xl font-bold mb-1.5 flex items-center justify-between">
+                Go to Profile
+                <ArrowRight size={18} className="text-[#D97724] group-hover:translate-x-1 transition-transform" />
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-300 leading-relaxed">
+                Complete your quick profile setup and head to your personal Mentee Dashboard.
+              </p>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // INTERACTIVE ONE-BY-ONE QUEST FLOW
+  // =========================================================================
+  return (
+    <div className="min-h-[84vh] flex flex-col justify-center px-4 py-10 bg-linear-to-b from-[#FAF8FF] via-white to-[#FFF8F2] dark:from-[#0f0e17] dark:via-[#141221] dark:to-[#0f0e17]">
+      <div className="max-w-xl w-full mx-auto space-y-6">
+        {/* Progress Header */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-[#D97724]" />
+              One-Time Quick Setup · Question {safeStepIdx + 1} of {steps.length}
+            </span>
+            <span className="text-[#2E2A45] dark:text-amber-300 font-bold">{progressPct}%</span>
+          </div>
+          <div className="h-2 w-full rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-linear-to-r from-[#2E2A45] via-[#6B5CA5] to-[#D97724] transition-all duration-300 ease-out"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="card-editorial bg-white p-5 sm:p-7 md:p-10 space-y-6">
-          {/* Role Selector */}
-          <div>
-            <label className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-2.5">
-              I am joining Unfoldinn as a: <span className="text-terracotta">*</span>
-            </label>
+        {/* Interactive Question Card */}
+        <div className="rounded-3xl bg-white dark:bg-[#1B182C] border border-slate-200/80 dark:border-white/10 shadow-xl p-6 sm:p-8 space-y-6 transition-all">
+          <div className="space-y-1.5">
+            <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#1E1B2E] dark:text-white leading-snug">
+              {currentStep.title}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+              Saved once — you won&apos;t be asked this again when booking future conversations.
+            </p>
+          </div>
+
+          {error && (
+            <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-medium">
+              {error}
+            </div>
+          )}
+
+          {/* STEP 1: ROLE */}
+          {currentStep.id === 'role' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {[
-                { id: 'student', title: 'Young Person / Student (16–25)', desc: 'School, college, PG, early work, or figuring things out' },
-                { id: 'parent', title: 'Parent / Guardian', desc: 'Exploring mentoring support for my son or daughter' }
-              ].map((role) => {
-                const active = formData.userType === role.id;
+              {ROLE_OPTIONS.map((opt) => {
+                const Icon = opt.icon;
+                const selected = formData.userType === opt.value;
                 return (
                   <button
-                    key={role.id}
+                    key={opt.value}
                     type="button"
-                    onClick={() => setFormData((prev) => ({ ...prev, userType: role.id }))}
-                    className={`p-4 rounded-xl border text-left transition-all ${
-                      active
-                        ? 'border-ink bg-ink text-paper shadow-sm'
-                        : 'border-stone/60 bg-paper/60 text-ink hover:border-ink/40'
+                    onClick={() => {
+                      setFormData((p) => ({ ...p, userType: opt.value }));
+                      setError('');
+                      setTimeout(() => setStepIdx((i) => i + 1), 160);
+                    }}
+                    className={`p-4 rounded-2xl border-2 text-left transition-all duration-150 hover:-translate-y-0.5 ${
+                      selected
+                        ? 'border-[#D97724] bg-amber-50/70 dark:bg-[#D97724]/15 shadow-sm'
+                        : 'border-slate-200 dark:border-white/10 hover:border-[#2E2A45]/40'
                     }`}
                   >
-                    <p className="font-semibold text-sm">{role.title}</p>
-                    <p className={`text-xs mt-1 ${active ? 'text-paper/75' : 'text-charcoal'}`}>
-                      {role.desc}
-                    </p>
+                    <div className="flex items-center justify-between mb-2">
+                      <Icon size={20} className={selected ? 'text-[#D97724]' : 'text-[#2E2A45] dark:text-slate-300'} />
+                      {selected && <Check size={16} className="text-[#D97724]" />}
+                    </div>
+                    <div className="font-bold text-sm text-[#1E1B2E] dark:text-white">{opt.label}</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{opt.sub}</div>
                   </button>
                 );
               })}
             </div>
-          </div>
+          )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">
-            {/* 1. Name */}
-            <div>
-              <label className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-2">
-                1. Your Full Name <span className="text-terracotta">*</span>
-              </label>
-              <input
-                type="text"
-                name="name"
-                required
-                value={formData.name}
-                onChange={handleChange}
-                className="w-full px-4 py-3 rounded-lg border border-stone bg-paper text-ink focus:outline-none focus:border-ink transition-colors text-sm"
-              />
-            </div>
-
-            {/* 2. Age */}
-            <div>
-              <label className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-2">
-                2. {formData.userType === 'parent' ? "Your Child's Age" : 'Your Age'}{' '}
-                <span className="text-terracotta">*</span>
-              </label>
-              <input
-                type="number"
-                name="age"
-                min="10"
-                max="99"
-                required={formData.userType === 'student'}
-                value={formData.age}
-                onChange={handleChange}
-                placeholder="e.g., 19"
-                className="w-full px-4 py-3 rounded-lg border border-stone bg-paper text-ink focus:outline-none focus:border-ink transition-colors text-sm"
-              />
-            </div>
-          </div>
-
-          {/* Under-18 Safeguarding Block */}
-          {isUnder18 && (
-            <div className="p-5 rounded-xl bg-warm border border-terracotta/30 space-y-4">
-              <div className="flex items-start gap-3">
-                <ShieldCheck className="w-5 h-5 text-terracotta shrink-0 mt-0.5" />
-                <div>
-                  <h4 className="font-serif text-lg text-ink">
-                    Parent / Guardian Consent (Under 18 Safeguarding)
-                  </h4>
-                  <p className="text-xs text-charcoal leading-relaxed mt-1">
-                    Since you are under 18, we keep a one-time parent or guardian consent record on your profile for your safety.
-                  </p>
-                </div>
+          {/* STEP 2: FULL NAME & AGE */}
+          {currentStep.id === 'nameAge' && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  value={formData.name}
+                  onChange={(e) => setFormData((p) => ({ ...p, name: e.target.value }))}
+                  placeholder="Your full name"
+                  className="w-full px-4 py-3 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#D97724]/30"
+                />
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
-                <div>
-                  <label className="block text-[11px] font-mono uppercase tracking-wider text-charcoal mb-1.5">
-                    Parent / Guardian Name <span className="text-terracotta">*</span>
+              {formData.userType === 'student' && (
+                <div className="space-y-3">
+                  <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    Your Age *
                   </label>
+                  <div className="flex flex-wrap gap-2">
+                    {[16, 17, 18, 19, 20, 21, 22, 23, 24, 25].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => {
+                          setFormData((p) => ({ ...p, age: String(preset) }));
+                          setError('');
+                        }}
+                        className={`px-3.5 py-2 rounded-xl text-sm font-bold border transition-all ${
+                          String(formData.age) === String(preset)
+                            ? 'bg-[#2E2A45] text-white border-[#2E2A45] shadow-sm scale-105'
+                            : 'bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/10 hover:border-[#D97724]'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
                   <input
-                    type="text"
-                    name="parentName"
-                    required={isUnder18}
-                    value={formData.parentName}
-                    onChange={handleChange}
-                    placeholder="Full name"
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-stone bg-paper text-ink text-sm focus:outline-none focus:border-ink"
+                    type="number"
+                    min={10}
+                    max={99}
+                    value={formData.age}
+                    onChange={(e) => setFormData((p) => ({ ...p, age: e.target.value }))}
+                    onKeyDown={(e) => e.key === 'Enter' && goNext()}
+                    placeholder="Or type exact age (10–99)"
+                    className="w-full px-4 py-3 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#D97724]/30"
                   />
                 </div>
-                <div>
-                  <label className="block text-[11px] font-mono uppercase tracking-wider text-charcoal mb-1.5">
-                    Parent Mobile / WhatsApp <span className="text-terracotta">*</span>
-                  </label>
-                  <input
-                    type="tel"
-                    name="parentPhone"
-                    required={isUnder18}
-                    value={formData.parentPhone}
-                    onChange={handleChange}
-                    placeholder="+91 98765 43210"
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-stone bg-paper text-ink text-sm focus:outline-none focus:border-ink"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-mono uppercase tracking-wider text-charcoal mb-1.5">
-                    Parent Email (Safeguarding Notice) <span className="text-terracotta">*</span>
-                  </label>
-                  <input
-                    type="email"
-                    name="parentEmail"
-                    required={isUnder18}
-                    value={formData.parentEmail}
-                    onChange={handleChange}
-                    placeholder="parent@email.com"
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-stone bg-paper text-ink text-sm focus:outline-none focus:border-ink"
-                  />
-                </div>
-              </div>
+              )}
+            </div>
+          )}
 
-              <label className="flex items-start gap-2.5 cursor-pointer pt-1">
+          {/* STEP 3 (CONDITIONAL): UNDER-18 PARENT CONSENT */}
+          {currentStep.id === 'parent' && (
+            <div className="space-y-3.5">
+              <div className="p-3.5 rounded-2xl bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/20 text-xs text-amber-900 dark:text-amber-200">
+                Under India&apos;s DPDP Act (Section 9) for minors under 18, please share your parent/guardian&apos;s name, relationship, phone number, email address, and confirm their consent.
+              </div>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  value={formData.parentName}
+                  onChange={(e) => setFormData((p) => ({ ...p, parentName: e.target.value }))}
+                  placeholder="Parent / Guardian Full Name *"
+                  className="w-full px-4 py-3 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#D97724]/30"
+                />
+                <input
+                  type="text"
+                  value={formData.parentRelation}
+                  onChange={(e) => setFormData((p) => ({ ...p, parentRelation: e.target.value }))}
+                  placeholder="Relation (e.g. Father, Mother, Guardian)"
+                  className="w-full px-4 py-3 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#D97724]/30"
+                />
+              </div>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <input
+                  type="tel"
+                  value={formData.parentPhone}
+                  onChange={(e) => setFormData((p) => ({ ...p, parentPhone: e.target.value }))}
+                  placeholder="Parent Mobile (10 digits) *"
+                  className="w-full px-4 py-3 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#D97724]/30"
+                />
+                <input
+                  type="email"
+                  value={formData.parentEmail}
+                  onChange={(e) => setFormData((p) => ({ ...p, parentEmail: e.target.value }))}
+                  placeholder="Parent Email Address *"
+                  className="w-full px-4 py-3 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#D97724]/30"
+                />
+              </div>
+              <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-slate-50 dark:bg-white/5 cursor-pointer text-xs text-slate-700 dark:text-slate-300">
                 <input
                   type="checkbox"
-                  name="parentConsentConfirmed"
                   checked={formData.parentConsentConfirmed}
-                  onChange={handleChange}
-                  className="mt-1 rounded border-stone text-terracotta focus:ring-terracotta"
+                  onChange={(e) => setFormData((p) => ({ ...p, parentConsentConfirmed: e.target.checked }))}
+                  className="mt-0.5 w-4 h-4 accent-[#D97724]"
                 />
-                <span className="text-xs text-ink font-medium leading-relaxed">
-                  My parent or guardian is aware that I am creating a Unfoldinn mentoring account and consents to these conversations. <span className="text-terracotta">*</span>
+                <span>My parent/guardian knows about Unfoldinn, will receive a safeguarding notice via email, and consents to my non-clinical mentoring sessions.</span>
+              </label>
+            </div>
+          )}
+
+          {/* STEP 4: CURRENT STAGE */}
+          {currentStep.id === 'stage' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {CURRENT_STAGE_OPTIONS.map((stage) => {
+                const selected = formData.whereCurrently === stage;
+                return (
+                  <button
+                    key={stage}
+                    type="button"
+                    onClick={() => {
+                      setFormData((p) => ({ ...p, whereCurrently: stage }));
+                      setTimeout(() => setStepIdx((i) => i + 1), 150);
+                    }}
+                    className={`px-4 py-3.5 rounded-2xl border-2 text-left text-sm font-semibold transition-all flex items-center justify-between ${
+                      selected
+                        ? 'border-[#D97724] bg-amber-50/70 dark:bg-[#D97724]/15 text-[#1E1B2E] dark:text-white'
+                        : 'border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:border-[#2E2A45]/40'
+                    }`}
+                  >
+                    <span>{stage}</span>
+                    {selected && <Check size={16} className="text-[#D97724] shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* STEP 5: INSTITUTION & CITY */}
+          {currentStep.id === 'context' && (
+            <div className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                  School, College, or Workplace (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={formData.institutionOrOrg}
+                  onChange={(e) => setFormData((p) => ({ ...p, institutionOrOrg: e.target.value }))}
+                  placeholder="e.g. JKLU Jaipur, DU, Infosys..."
+                  className="w-full px-4 py-3 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#D97724]/30"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5 flex items-center gap-1">
+                  <MapPin size={13} /> City
+                </label>
+                <input
+                  type="text"
+                  value={formData.city}
+                  onChange={(e) => setFormData((p) => ({ ...p, city: e.target.value }))}
+                  onKeyDown={(e) => e.key === 'Enter' && goNext()}
+                  placeholder="e.g. Jaipur, Delhi, Bengaluru"
+                  className="w-full px-4 py-3 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#D97724]/30"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* STEP 6: PHONE / WHATSAPP */}
+          {currentStep.id === 'phone' && (
+            <div className="space-y-3">
+              <div className="relative">
+                <Phone size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="tel"
+                  value={formData.phone}
+                  onChange={(e) => setFormData((p) => ({ ...p, phone: e.target.value }))}
+                  onKeyDown={(e) => e.key === 'Enter' && goNext()}
+                  placeholder="10-digit Mobile / WhatsApp Number *"
+                  className="w-full pl-11 pr-4 py-3.5 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-base font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#D97724]/30"
+                />
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Used only for session reminders and sharing your private Google Meet link. Never shared with third parties.
+              </p>
+            </div>
+          )}
+
+          {/* STEP 7: DPDP CONSENT + SOURCE */}
+          {currentStep.id === 'consent' && (
+            <div className="space-y-4">
+              <div>
+                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
+                  How did you hear about Unfoldinn? (Optional)
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {SOURCE_OPTIONS.map((src) => (
+                    <button
+                      key={src}
+                      type="button"
+                      onClick={() => setFormData((p) => ({ ...p, source: src }))}
+                      className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${
+                        formData.source === src
+                          ? 'bg-[#2E2A45] text-white border-[#2E2A45]'
+                          : 'bg-slate-50 dark:bg-white/5 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10'
+                      }`}
+                    >
+                      {src}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                  Referred by (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={formData.referredBy}
+                  onChange={(e) => setFormData((p) => ({ ...p, referredBy: e.target.value }))}
+                  placeholder="Name of friend, faculty, or alumni who referred you"
+                  className="w-full px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#D97724]/30"
+                />
+              </div>
+
+              <label className="flex items-start gap-3 p-4 rounded-2xl bg-[#FAF8FF] dark:bg-white/5 border border-[#EDE7FF] dark:border-white/10 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formData.dpdpConsentConfirmed}
+                  onChange={(e) => setFormData((p) => ({ ...p, dpdpConsentConfirmed: e.target.checked }))}
+                  className="mt-0.5 w-4 h-4 accent-[#D97724] shrink-0"
+                />
+                <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                  I have read and consent to the{' '}
+                  <Link href="/privacy-policy" target="_blank" className="underline font-semibold text-[#2E2A45] dark:text-amber-300">
+                    Privacy Notice (DPDP Act, 2023)
+                  </Link>
+                  ,{' '}
+                  <Link href="/terms-and-conditions" target="_blank" className="underline font-semibold text-[#2E2A45] dark:text-amber-300">
+                    Terms &amp; Conditions
+                  </Link>
+                  , and{' '}
+                  <Link href="/privacy-boundaries" target="_blank" className="underline font-semibold text-[#2E2A45] dark:text-amber-300">
+                    Mentoring Boundaries
+                  </Link>
+                  . I understand Unfoldinn offers structured personal mentoring, not medical or clinical therapy.
                 </span>
               </label>
             </div>
           )}
 
-          {/* 3 & 4: Current Stage & Institution */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div>
-              <label className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-2">
-                3. Where are you currently? <span className="text-terracotta">*</span>
-              </label>
-              <select
-                name="whereCurrently"
-                required
-                value={formData.whereCurrently}
-                onChange={handleChange}
-                className="w-full px-4 py-3 rounded-lg border border-stone bg-paper text-ink focus:outline-none focus:border-ink transition-colors text-sm"
-              >
-                <option value="">Select current stage</option>
-                {CURRENT_STAGE_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-2">
-                4. School / College / Organisation
-              </label>
-              <input
-                type="text"
-                name="institutionOrOrg"
-                value={formData.institutionOrOrg}
-                onChange={handleChange}
-                placeholder="e.g., JKLU, St. Xavier's, etc."
-                className="w-full px-4 py-3 rounded-lg border border-stone bg-paper text-ink focus:outline-none focus:border-ink transition-colors text-sm"
-              />
-            </div>
-          </div>
-
-          {/* 5 & 6: City & WhatsApp Phone */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div>
-              <label className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-2">
-                5. Which city are you in? <span className="text-terracotta">*</span>
-              </label>
-              <input
-                type="text"
-                name="city"
-                required
-                value={formData.city}
-                onChange={handleChange}
-                placeholder="e.g., Jaipur"
-                className="w-full px-4 py-3 rounded-lg border border-stone bg-paper text-ink focus:outline-none focus:border-ink transition-colors text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-2">
-                6. Mobile / WhatsApp Number <span className="text-terracotta">*</span>
-              </label>
-              <input
-                type="tel"
-                name="phone"
-                required
-                value={formData.phone}
-                onChange={handleChange}
-                placeholder="+91 98765 43210"
-                className="w-full px-4 py-3 rounded-lg border border-stone bg-paper text-ink focus:outline-none focus:border-ink transition-colors text-sm"
-              />
-            </div>
-          </div>
-
-          {/* 7 & 8: How did you hear & Referred by */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div>
-              <label className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-2">
-                7. How did you hear about Unfoldinn?
-              </label>
-              <select
-                name="source"
-                value={formData.source}
-                onChange={handleChange}
-                className="w-full px-4 py-3 rounded-lg border border-stone bg-paper text-ink focus:outline-none focus:border-ink transition-colors text-sm"
-              >
-                <option value="">Select an option</option>
-                {SOURCE_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-2">
-                8. Did someone suggest you speak with us?
-              </label>
-              <input
-                type="text"
-                name="referredBy"
-                value={formData.referredBy}
-                onChange={handleChange}
-                placeholder="Name of teacher, friend, or parent (optional)"
-                className="w-full px-4 py-3 rounded-lg border border-stone bg-paper text-ink focus:outline-none focus:border-ink transition-colors text-sm"
-              />
-            </div>
-          </div>
-
-          {/* Mandatory DPDP Act 2023 Section 6(1) Affirmative Privacy Notice Consent */}
-          <div className="p-4 rounded-xl border border-stone bg-paper/70">
-            <label className="flex items-start gap-3 cursor-pointer">
-              <input
-                type="checkbox"
-                name="dpdpConsentConfirmed"
-                required
-                checked={formData.dpdpConsentConfirmed}
-                onChange={handleChange}
-                className="mt-1 rounded border-stone text-ink focus:ring-ink"
-              />
-              <span className="text-xs text-charcoal leading-relaxed">
-                I have read the{' '}
-                <a
-                  href="/privacy-policy"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-ink underline font-medium"
-                >
-                  DPDP Data Protection &amp; Privacy Notice
-                </a>{' '}
-                and give my free, specific, and informed affirmative consent for Unfoldinn to process my personal data for mentoring conversations. I understand I can withdraw consent or erase my data anytime from my Dashboard. <span className="text-terracotta">*</span>
-              </span>
-            </label>
-          </div>
-
-          {error && (
-            <div className="p-3.5 rounded-xl bg-terracotta/10 border border-terracotta/30 text-terracotta text-xs font-medium">
-              {error}
-            </div>
-          )}
-
-          <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <span className="text-xs text-ash flex items-center gap-1.5">
-              <UserCheck className="w-4 h-4 text-sage" />
-              Saved to {user.email} — editable anytime in Dashboard
-            </span>
-
+          {/* Navigation Footer */}
+          <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-white/10">
             <button
-              type="submit"
-              disabled={submitting}
-              className="btn-editorial w-full sm:w-auto justify-center py-3.5 px-8 text-sm disabled:opacity-50"
+              type="button"
+              onClick={goBack}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
             >
-              <span>{submitting ? 'Saving Profile...' : 'Save Profile & Continue'}</span>
-              <ArrowRight className="w-4 h-4" />
+              <ArrowLeft size={15} /> Back
             </button>
+
+            {safeStepIdx < steps.length - 1 ? (
+              <button
+                type="button"
+                onClick={goNext}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#2E2A45] hover:bg-[#3d375c] text-white text-sm font-semibold shadow-md transition-all"
+              >
+                Continue <ArrowRight size={16} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleComplete}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-linear-to-r from-[#D97724] to-[#E07A28] hover:opacity-95 text-white text-sm font-bold shadow-lg transition-all disabled:opacity-60"
+              >
+                <ShieldCheck size={17} />
+                {submitting
+                  ? 'Saving...'
+                  : targetDestination === '/book'
+                  ? 'Finish & Start Conversation'
+                  : 'Save & Go to Profile'}
+              </button>
+            )}
           </div>
-        </form>
+        </div>
       </div>
     </div>
   );
@@ -482,8 +640,8 @@ export default function OnboardingPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-paper pt-36 pb-24 flex items-center justify-center">
-          <p className="text-sm text-charcoal font-mono">Loading onboarding...</p>
+        <div className="min-h-[70vh] flex items-center justify-center">
+          <div className="w-8 h-8 border-2 border-[#2E2A45] border-t-transparent rounded-full animate-spin" />
         </div>
       }
     >

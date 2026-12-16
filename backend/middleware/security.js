@@ -1,8 +1,21 @@
 const crypto = require('crypto');
 const {
   recordGraduatedIpStrike,
-  isIpTemporarilyBlocked
+  isIpTemporarilyBlocked,
+  checkDistributedRateLimit
 } = require('../config/redis');
+
+/**
+ * Extract trusted client IP (prevents X-Forwarded-For leftmost header spoofing).
+ * Uses Vercel's x-real-ip or Express req.ip (with trust proxy = 1).
+ */
+function getClientIp(req) {
+  const vercelRealIp = req.headers['x-real-ip'];
+  if (vercelRealIp && typeof vercelRealIp === 'string') {
+    return vercelRealIp.trim();
+  }
+  return req.ip || req.socket?.remoteAddress || 'unknown';
+}
 
 /**
  * Recursive NoSQL Injection Sanitizer
@@ -59,38 +72,50 @@ setInterval(() => {
 }, 5 * 60 * 1000).unref();
 
 function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 30, message = 'Too many requests, please try again later.', keyPrefix = 'global' }) {
-  return (req, res, next) => {
-    const ip =
-      (req.headers['x-forwarded-for'] && req.headers['x-forwarded-for'].split(',')[0].trim()) ||
-      req.ip ||
-      req.socket?.remoteAddress ||
-      'unknown';
+  return async (req, res, next) => {
+    const ip = getClientIp(req);
 
-    const key = `${keyPrefix}:${ip}`;
-    const now = Date.now();
-    let entry = buckets.get(key);
+    try {
+      const result = await checkDistributedRateLimit(keyPrefix, ip, windowMs, max);
+      res.setHeader('X-RateLimit-Limit', String(max));
+      res.setHeader('X-RateLimit-Remaining', String(result.remaining));
 
-    if (!entry || now > entry.resetAt) {
-      entry = { count: 1, resetAt: now + windowMs };
-      buckets.set(key, entry);
-    } else {
-      entry.count += 1;
+      if (result.limited) {
+        res.setHeader('Retry-After', String(result.retryAfterSeconds));
+        return res.status(429).json({
+          success: false,
+          error: message,
+          retryAfterSeconds: result.retryAfterSeconds
+        });
+      }
+      return next();
+    } catch (_) {
+      // Fail-open to local bucket if unexpected error occurs
+      const key = `${keyPrefix}:${ip}`;
+      const now = Date.now();
+      let entry = buckets.get(key);
+
+      if (!entry || now > entry.resetAt) {
+        entry = { count: 1, resetAt: now + windowMs };
+        buckets.set(key, entry);
+      } else {
+        entry.count += 1;
+      }
+
+      res.setHeader('X-RateLimit-Limit', String(max));
+      res.setHeader('X-RateLimit-Remaining', String(Math.max(0, max - entry.count)));
+
+      if (entry.count > max) {
+        const retryAfterSec = Math.ceil((entry.resetAt - now) / 1000);
+        res.setHeader('Retry-After', String(retryAfterSec));
+        return res.status(429).json({
+          success: false,
+          error: message,
+          retryAfterSeconds: retryAfterSec
+        });
+      }
+      return next();
     }
-
-    res.setHeader('X-RateLimit-Limit', String(max));
-    res.setHeader('X-RateLimit-Remaining', String(Math.max(0, max - entry.count)));
-
-    if (entry.count > max) {
-      const retryAfterSec = Math.ceil((entry.resetAt - now) / 1000);
-      res.setHeader('Retry-After', String(retryAfterSec));
-      return res.status(429).json({
-        success: false,
-        error: message,
-        retryAfterSeconds: retryAfterSec
-      });
-    }
-
-    next();
   };
 }
 
@@ -175,11 +200,7 @@ function isIpJailed(ip) {
  * Intercepts incoming requests before routes. Checks graduated strikes in memory + Redis Cloud.
  */
 async function ipJailCheckMiddleware(req, res, next) {
-  const clientIp =
-    (req.headers['x-forwarded-for'] && req.headers['x-forwarded-for'].split(',')[0].trim()) ||
-    req.ip ||
-    req.socket?.remoteAddress ||
-    'unknown';
+  const clientIp = getClientIp(req);
 
   if (isIpJailed(clientIp)) {
     const entry = ipJail.get(clientIp);
@@ -223,11 +244,7 @@ function honeypotMiddleware(fieldName = '_hp_website', tarpitDelayMs = 4000) {
       req.body._honeypot;
 
     if (trapValue && String(trapValue).trim().length > 0) {
-      const clientIp =
-        (req.headers['x-forwarded-for'] && req.headers['x-forwarded-for'].split(',')[0].trim()) ||
-        req.ip ||
-        req.socket?.remoteAddress ||
-        'unknown';
+      const clientIp = getClientIp(req);
 
       console.warn(`[Security Honeypot] Bot trapped from IP ${clientIp}: trapField=${fieldName}, value=${trapValue}`);
 
@@ -286,6 +303,50 @@ function computeDedupFingerprint(parts) {
     .slice(0, 32);
 }
 
+/**
+ * Server-to-Server Shared Secret Gate (X-Unfoldinn-Internal-Key)
+ * When INTERNAL_API_SECRET is configured, rejects direct public requests that do not originate
+ * from our trusted server-side proxy (exempting health checks, Cashfree HMAC webhook, and Google OAuth redirect).
+ */
+const INTERNAL_KEY_EXEMPT_PATHS = new Set([
+  '/',
+  '/api/health',
+  '/api/payment/webhook',
+  '/api/admin/google/callback'
+]);
+
+function requireInternalApiKeyMiddleware(req, res, next) {
+  const expected = (process.env.INTERNAL_API_SECRET || '').trim();
+  if (!expected) return next();
+  if (req.method === 'OPTIONS') return next();
+  if (INTERNAL_KEY_EXEMPT_PATHS.has(req.path)) return next();
+
+  const provided = String(req.headers['x-unfoldinn-internal-key'] || '').trim();
+  if (!provided || provided.length !== expected.length) {
+    return res.status(403).json({
+      success: false,
+      error: 'Forbidden: Direct API access is restricted.'
+    });
+  }
+
+  try {
+    const ok = crypto.timingSafeEqual(Buffer.from(provided, 'utf8'), Buffer.from(expected, 'utf8'));
+    if (!ok) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden: Invalid internal API credentials.'
+      });
+    }
+  } catch (_) {
+    return res.status(403).json({
+      success: false,
+      error: 'Forbidden: Invalid internal API credentials.'
+    });
+  }
+
+  return next();
+}
+
 module.exports = {
   mongoSanitizeMiddleware,
   escapeRegex,
@@ -297,6 +358,8 @@ module.exports = {
   ipJailCheckMiddleware,
   jailIp,
   isIpJailed,
+  getClientIp,
   getTrustedFrontendOrigin,
-  computeDedupFingerprint
+  computeDedupFingerprint,
+  requireInternalApiKeyMiddleware
 };

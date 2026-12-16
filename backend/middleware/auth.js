@@ -1,6 +1,6 @@
 const jwt = require('jsonwebtoken');
-const Admin = require('../models/Admin');
-const User = require('../models/User');
+const { prisma } = require('../config/prisma');
+const { sanitizeAdmin, sanitizeUser } = require('../utils/prismaCompat');
 
 /**
  * Extract Bearer token from Authorization header
@@ -30,15 +30,18 @@ const protectAdmin = async (req, res, next) => {
       return res.status(403).json({ success: false, error: 'Forbidden: User token cannot access admin resources' });
     }
 
-    const admin = await Admin.findById(decoded.id).select('-password');
+    const admin = await prisma.admin.findUnique({ where: { id: String(decoded.id) } });
     if (!admin || !admin.isActive) {
       return res.status(401).json({ success: false, error: 'Not authorized, admin account inactive or not found' });
     }
-    if (admin.lockUntil && admin.lockUntil > Date.now()) {
+    if ((decoded.tokenVersion ?? 0) !== (admin.tokenVersion ?? 0)) {
+      return res.status(401).json({ success: false, error: 'Admin session has been revoked. Please sign in again.' });
+    }
+    if (admin.lockUntil && new Date(admin.lockUntil).getTime() > Date.now()) {
       return res.status(423).json({ success: false, error: 'Admin account is temporarily locked due to security checks.' });
     }
 
-    req.admin = admin;
+    req.admin = sanitizeAdmin(admin);
     next();
   } catch (error) {
     return res.status(401).json({ success: false, error: 'Not authorized, invalid or expired admin token' });
@@ -55,9 +58,9 @@ const optionalAdmin = async (req, res, next) => {
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     if (decoded.tokenType !== 'user') {
-      const admin = await Admin.findById(decoded.id).select('-password');
-      if (admin && admin.isActive) {
-        req.admin = admin;
+      const admin = await prisma.admin.findUnique({ where: { id: String(decoded.id) } });
+      if (admin && admin.isActive && (decoded.tokenVersion ?? 0) === (admin.tokenVersion ?? 0)) {
+        req.admin = sanitizeAdmin(admin);
       }
     }
   } catch (_) {
@@ -83,12 +86,15 @@ const protectUser = async (req, res, next) => {
       return res.status(401).json({ success: false, error: 'Invalid user session token' });
     }
 
-    const user = await User.findById(decoded.id);
+    const user = await prisma.user.findUnique({ where: { id: String(decoded.id) } });
     if (!user || !user.isActive) {
       return res.status(401).json({ success: false, error: 'User account not found or inactive' });
     }
+    if ((decoded.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
+      return res.status(401).json({ success: false, error: 'Session revoked. Please sign in again.' });
+    }
 
-    req.user = user;
+    req.user = sanitizeUser(user);
     next();
   } catch (error) {
     return res.status(401).json({ success: false, error: 'Session expired. Please sign in again.' });
@@ -105,14 +111,14 @@ const optionalAuth = async (req, res, next) => {
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     if (decoded.tokenType === 'user') {
-      const user = await User.findById(decoded.id);
-      if (user && user.isActive) {
-        req.user = user;
+      const user = await prisma.user.findUnique({ where: { id: String(decoded.id) } });
+      if (user && user.isActive && (decoded.tokenVersion ?? 0) === (user.tokenVersion ?? 0)) {
+        req.user = sanitizeUser(user);
       }
     } else {
-      const admin = await Admin.findById(decoded.id).select('-password');
-      if (admin && admin.isActive) {
-        req.admin = admin;
+      const admin = await prisma.admin.findUnique({ where: { id: String(decoded.id) } });
+      if (admin && admin.isActive && (decoded.tokenVersion ?? 0) === (admin.tokenVersion ?? 0)) {
+        req.admin = sanitizeAdmin(admin);
       }
     }
   } catch (_) {

@@ -1,15 +1,31 @@
 const express = require('express');
 const router = express.Router();
-const Testimonial = require('../models/Testimonial');
+const { prisma } = require('../config/prisma');
+const { withId, withIds } = require('../utils/prismaCompat');
 const { protectAdmin, optionalAdmin } = require('../middleware/auth');
 const { publicFormLimiter, honeypotMiddleware } = require('../middleware/security');
+
+const sanitizeSafeUrl = (val, allowDataImage = false) => {
+  if (!val) return '';
+  const s = String(val).trim();
+  if (allowDataImage && /^data:image\/(webp|jpeg|jpg|png);base64,[A-Za-z0-9+/=]+$/i.test(s) && s.length <= 280000) {
+    return s;
+  }
+  const shortUrl = s.slice(0, 500);
+  if (/^(https?:\/\/|\/)/i.test(shortUrl)) return shortUrl;
+  return '';
+};
 
 // GET /api/testimonials/featured - Get featured testimonials (Public)
 router.get('/featured', async (req, res, next) => {
   try {
-    const testimonials = await Testimonial.find({ isApproved: true, isFeatured: true }).sort({ order: 1, createdAt: -1 });
+    const testimonials = await prisma.testimonial.findMany({
+      where: { isApproved: true, isFeatured: true },
+      orderBy: [{ order: 'asc' }, { createdAt: 'desc' }],
+      take: 30
+    });
     res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=600');
-    res.status(200).json({ success: true, count: testimonials.length, data: testimonials });
+    res.status(200).json({ success: true, count: testimonials.length, data: withIds(testimonials) });
   } catch (error) {
     next(error);
   }
@@ -19,27 +35,23 @@ router.get('/featured', async (req, res, next) => {
 router.get('/', optionalAdmin, async (req, res, next) => {
   try {
     const { all } = req.query;
-    const query = {};
     const isAdminRequest = Boolean(req.admin) && all === 'true';
-    if (!isAdminRequest) {
-      query.isApproved = true;
-    }
-    const testimonials = await Testimonial.find(query).sort({ order: 1, createdAt: -1 });
+    const where = isAdminRequest ? {} : { isApproved: true };
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 250);
+
+    const testimonials = await prisma.testimonial.findMany({
+      where,
+      orderBy: [{ order: 'asc' }, { createdAt: 'desc' }],
+      take: limit
+    });
     if (!isAdminRequest) {
       res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=600');
     }
-    res.status(200).json({ success: true, count: testimonials.length, data: testimonials });
+    res.status(200).json({ success: true, count: testimonials.length, data: withIds(testimonials) });
   } catch (error) {
     next(error);
   }
 });
-
-const sanitizeSafeUrl = (val) => {
-  if (!val) return '';
-  const s = String(val).trim().slice(0, 500);
-  if (/^(https?:\/\/|\/)/i.test(s)) return s;
-  return '';
-};
 
 // POST /api/testimonials - Submit testimonial (Public or Admin)
 router.post('/', publicFormLimiter, honeypotMiddleware(), optionalAdmin, async (req, res, next) => {
@@ -49,20 +61,19 @@ router.post('/', publicFormLimiter, honeypotMiddleware(), optionalAdmin, async (
       return res.status(400).json({ success: false, error: 'Name and quote are required.' });
     }
 
-    const payload = {
-      name: String(name).trim().slice(0, 120),
-      role: role ? String(role).trim().slice(0, 120) : '',
-      quote: String(quote).trim().slice(0, 1000),
-      photoUrl: req.admin ? sanitizeSafeUrl(photoUrl) : '',
-      postUrl: req.admin ? sanitizeSafeUrl(postUrl) : '',
-      // Only an authenticated Admin can immediately approve/feature on creation
-      isApproved: req.admin ? Boolean(isApproved) : false,
-      isFeatured: req.admin ? Boolean(isFeatured) : false,
-      order: req.admin && order !== undefined ? Number(order) : 0
-    };
-
-    const testimonial = await Testimonial.create(payload);
-    res.status(201).json({ success: true, data: testimonial });
+    const testimonial = await prisma.testimonial.create({
+      data: {
+        name: String(name).trim().slice(0, 120),
+        role: role ? String(role).trim().slice(0, 120) : '',
+        quote: String(quote).trim().slice(0, 3000),
+        photoUrl: req.admin ? sanitizeSafeUrl(photoUrl, true) : '',
+        postUrl: req.admin ? sanitizeSafeUrl(postUrl, false) : '',
+        isApproved: req.admin ? Boolean(isApproved) : false,
+        isFeatured: req.admin ? Boolean(isFeatured) : false,
+        order: req.admin && order !== undefined ? Number(order) : 0
+      }
+    });
+    res.status(201).json({ success: true, data: withId(testimonial) });
   } catch (error) {
     next(error);
   }
@@ -72,26 +83,25 @@ router.post('/', publicFormLimiter, honeypotMiddleware(), optionalAdmin, async (
 router.patch('/:id', protectAdmin, async (req, res, next) => {
   try {
     const { isApproved, isFeatured, order, name, role, quote, photoUrl, postUrl } = req.body;
-    const updateData = {};
-    if (isApproved !== undefined) updateData.isApproved = isApproved;
-    if (isFeatured !== undefined) updateData.isFeatured = isFeatured;
-    if (order !== undefined) updateData.order = order;
-    if (name) updateData.name = name;
-    if (role !== undefined) updateData.role = role;
-    if (quote) updateData.quote = quote;
-    if (photoUrl !== undefined) updateData.photoUrl = sanitizeSafeUrl(photoUrl);
-    if (postUrl !== undefined) updateData.postUrl = sanitizeSafeUrl(postUrl);
+    const data = {};
+    if (isApproved !== undefined) data.isApproved = Boolean(isApproved);
+    if (isFeatured !== undefined) data.isFeatured = Boolean(isFeatured);
+    if (order !== undefined) data.order = Number(order);
+    if (name) data.name = String(name).trim().slice(0, 120);
+    if (role !== undefined) data.role = String(role).trim().slice(0, 120);
+    if (quote) data.quote = String(quote).trim().slice(0, 3000);
+    if (photoUrl !== undefined) data.photoUrl = sanitizeSafeUrl(photoUrl, true);
+    if (postUrl !== undefined) data.postUrl = sanitizeSafeUrl(postUrl, false);
 
-    const testimonial = await Testimonial.findByIdAndUpdate(
-      req.params.id,
-      updateData,
-      { new: true, runValidators: true }
-    );
-    if (!testimonial) {
+    const testimonial = await prisma.testimonial.update({
+      where: { id: req.params.id },
+      data
+    });
+    res.status(200).json({ success: true, data: withId(testimonial) });
+  } catch (error) {
+    if (error.code === 'P2025') {
       return res.status(404).json({ success: false, error: 'Testimonial not found' });
     }
-    res.status(200).json({ success: true, data: testimonial });
-  } catch (error) {
     next(error);
   }
 });
@@ -99,12 +109,12 @@ router.patch('/:id', protectAdmin, async (req, res, next) => {
 // DELETE /api/testimonials/:id - Delete testimonial (Admin Only)
 router.delete('/:id', protectAdmin, async (req, res, next) => {
   try {
-    const testimonial = await Testimonial.findByIdAndDelete(req.params.id);
-    if (!testimonial) {
-      return res.status(404).json({ success: false, error: 'Testimonial not found' });
-    }
+    await prisma.testimonial.delete({ where: { id: req.params.id } });
     res.status(200).json({ success: true, message: 'Testimonial deleted' });
   } catch (error) {
+    if (error.code === 'P2025') {
+      return res.status(404).json({ success: false, error: 'Testimonial not found' });
+    }
     next(error);
   }
 });

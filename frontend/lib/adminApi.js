@@ -1,4 +1,7 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+export const API_URL =
+  typeof window !== 'undefined'
+    ? '/api/proxy'
+    : (process.env.BACKEND_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api');
 
 // Token management
 export function getToken() { return typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null; }
