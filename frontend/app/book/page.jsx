@@ -29,7 +29,10 @@ import {
   Check,
   Edit3,
   RefreshCw,
-  Video
+  Video,
+  Mail,
+  Phone,
+  UserCheck
 } from 'lucide-react';
 
 const TOPIC_PROMPTS = [
@@ -410,19 +413,94 @@ export default function BookPage() {
   }
 
   // =========================================================================
-  // GATE 1: ONE-BY-ONE INTERACTIVE SIGN IN / REGISTER (IF NOT LOGGED IN)
+  // GATE 1: EDITORIAL 2-COLUMN SIGN IN / REGISTER (IF NOT LOGGED IN)
   // =========================================================================
   if (!isAuthenticated) {
     return (
-      <div className="min-h-[84vh] flex items-center justify-center px-4 py-12 bg-linear-to-b from-[#FAF8FF] via-white to-[#FFF8F2] dark:from-[#0f0e17] dark:via-[#141221] dark:to-[#0f0e17]">
-        <InteractiveAuthCards
-          defaultMode="register"
-          onAuthenticated={(res) => {
-            if (!res?.user?.onboardingCompleted) {
-              router.push('/onboarding?next=/book');
-            }
-          }}
-        />
+      <div className="min-h-[86vh] bg-[#FAF8FF] dark:bg-[#0f0e17] pt-28 sm:pt-32 pb-16 px-6 sm:px-10">
+        <div className="mx-auto max-w-[1160px] grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
+          {/* Left Editorial Info Column (Non-slop editorial hierarchy) */}
+          <div className="lg:col-span-6 space-y-8 pt-2">
+            <div className="space-y-4">
+              <p className="font-wix-text text-[11px] font-bold uppercase tracking-[1.6px] text-[#765c9c] dark:text-[#c7b1ea]">
+                Start a Conversation · 1-on-1 Mentoring
+              </p>
+              <h1 className="font-wix-display text-3xl sm:text-4xl lg:text-[44px] font-medium leading-[1.1] tracking-[-0.03em] text-[#29253a] dark:text-white">
+                You do not need to have everything{' '}
+                <span className="italic text-[#D97724]">figured out</span> before reaching out.
+              </h1>
+              <p className="text-sm sm:text-base text-[#5b5670] dark:text-slate-300 leading-relaxed max-w-xl">
+                We replaced long repetitive forms with a simple one-time setup. Sign in once and your details stay saved for every future conversation.
+              </p>
+            </div>
+
+            {/* Clean Editorial 01 / 02 / 03 Steps */}
+            <div className="border-l border-[#e2dbee] dark:border-white/15 pl-6 space-y-6">
+              <div className="relative">
+                <span className="text-[11px] font-mono font-bold tracking-widest text-[#D97724]">01</span>
+                <h2 className="font-wix-display text-base font-semibold text-[#29253a] dark:text-white mt-0.5">
+                  Sign in with Google or Email + OTP
+                </h2>
+                <p className="text-xs sm:text-sm text-[#686579] dark:text-slate-400 mt-1 leading-relaxed">
+                  Creates your private Mentee Account with verified email and 2-step security.
+                </p>
+              </div>
+
+              <div className="relative">
+                <span className="text-[11px] font-mono font-bold tracking-widest text-[#D97724]">02</span>
+                <h2 className="font-wix-display text-base font-semibold text-[#29253a] dark:text-white mt-0.5">
+                  One-time 45-second background setup
+                </h2>
+                <p className="text-xs sm:text-sm text-[#686579] dark:text-slate-400 mt-1 leading-relaxed">
+                  Answered once and stored securely — never asked again when you book follow-ups.
+                </p>
+              </div>
+
+              <div className="relative">
+                <span className="text-[11px] font-mono font-bold tracking-widest text-[#D97724]">03</span>
+                <h2 className="font-wix-display text-base font-semibold text-[#29253a] dark:text-white mt-0.5">
+                  Pick a live slot &amp; receive your Meet link
+                </h2>
+                <p className="text-xs sm:text-sm text-[#686579] dark:text-slate-400 mt-1 leading-relaxed">
+                  Your 1st introductory conversation is complimentary. Every session includes a concrete 7-Day Next Step.
+                </p>
+              </div>
+            </div>
+
+            {/* Direct Contact & Privacy Strip */}
+            <div className="pt-4 border-t border-[#e8e2f2] dark:border-white/10 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-[#686579] dark:text-slate-400">
+              <a
+                href="https://wa.me/917737220724"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 font-medium text-[#29253a] dark:text-slate-200 hover:text-[#D97724] transition-colors"
+              >
+                <MessageCircle size={14} className="text-[#D97724]" /> +91 77372 20724
+              </a>
+              <a
+                href="mailto:secondinnings136@gmail.com"
+                className="inline-flex items-center gap-1.5 font-medium text-[#29253a] dark:text-slate-200 hover:text-[#D97724] transition-colors"
+              >
+                <Mail size={14} className="text-[#765c9c]" /> secondinnings136@gmail.com
+              </a>
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck size={14} className="text-emerald-600" /> DPDP Act 2023 Compliant
+              </span>
+            </div>
+          </div>
+
+          {/* Right Column: One-by-One Auth Cards */}
+          <div className="lg:col-span-6 w-full">
+            <InteractiveAuthCards
+              defaultMode="register"
+              onAuthenticated={(res) => {
+                if (!res?.user?.onboardingCompleted) {
+                  router.push('/onboarding?next=/book');
+                }
+              }}
+            />
+          </div>
+        </div>
       </div>
     );
   }
@@ -499,27 +577,96 @@ export default function BookPage() {
   }
 
   // =========================================================================
-  // INTERACTIVE ONE-BY-ONE CONVERSATIONAL BOOKING DECK (ZERO REPETITION!)
+  // INTERACTIVE 2-COLUMN EDITORIAL + ONE-BY-ONE BOOKING DECK
   // =========================================================================
   return (
-    <div className="min-h-[85vh] flex flex-col justify-center px-4 py-10 bg-linear-to-b from-[#FAF8FF] via-white to-[#FFF8F2] dark:from-[#0f0e17] dark:via-[#141221] dark:to-[#0f0e17]">
-      <div className="max-w-2xl w-full mx-auto space-y-5">
-        {/* Saved Profile Pill (Proves we remember them & never re-ask profile questions) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-white/80 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 text-xs">
-          <div className="flex items-center gap-2 text-slate-700 dark:text-slate-200">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
-            <span>
-              Booking as <strong>{user?.name}</strong> · Session #{(sessionCount || 0) + 1}
-              {remainingCredits > 0 ? ` · ${remainingCredits} Credit${remainingCredits > 1 ? 's' : ''} Active` : ''}
-            </span>
+    <div className="min-h-[86vh] bg-[#FAF8FF] dark:bg-[#0f0e17] pt-28 sm:pt-32 pb-16 px-6 sm:px-10">
+      <div className="mx-auto max-w-[1180px] grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+        {/* Left Sidebar: Saved 1-Time Profile + Session Info */}
+        <aside className="lg:col-span-5 space-y-5">
+          <div className="rounded-3xl bg-white dark:bg-[#1B182C] border border-[#e8e2f2] dark:border-white/10 p-6 space-y-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-emerald-700 dark:text-emerald-400 font-bold">
+                <UserCheck size={14} /> 1-Time Profile Verified
+              </span>
+              <Link
+                href="/onboarding?next=/book"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#D97724] hover:underline"
+              >
+                <Edit3 size={12} /> Edit
+              </Link>
+            </div>
+
+            <div>
+              <h2 className="font-wix-display text-2xl font-semibold text-[#29253a] dark:text-white">
+                {user?.name}
+              </h2>
+              <p className="text-xs text-[#686579] dark:text-slate-400 mt-1.5 leading-relaxed">
+                {user?.whereCurrently || 'Mentee'}
+                {user?.institutionOrOrg ? ` · ${user.institutionOrOrg}` : ''}
+                {user?.city ? ` · ${user.city}` : ''}
+              </p>
+              <p className="text-xs text-[#686579] dark:text-slate-400 mt-1">
+                {user?.phone ? `WhatsApp: ${user.phone} · ` : ''}
+                {user?.email}
+              </p>
+            </div>
+
+            {remainingCredits > 0 && (
+              <div className="p-3.5 rounded-2xl bg-emerald-50/80 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-bold text-[#29253a] dark:text-white block">
+                    Subscription Credits Active
+                  </span>
+                  <span className="text-[11px] text-[#686579] dark:text-slate-400">
+                    {activeSubscription?.planName || 'Mentorship Plan'}
+                  </span>
+                </div>
+                <span className="font-wix-display text-xl font-bold text-emerald-700 dark:text-emerald-300">
+                  {remainingCredits}
+                </span>
+              </div>
+            )}
+
+            <div className="pt-3 border-t border-slate-100 dark:border-white/10 space-y-2 text-xs text-[#686579] dark:text-slate-400">
+              <div className="flex items-center justify-between">
+                <span>Session number</span>
+                <span className="font-semibold text-[#29253a] dark:text-white">#{(sessionCount || 0) + 1}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Format</span>
+                <span className="font-semibold text-[#29253a] dark:text-white">45 min · 1-on-1 Google Meet</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Outcome</span>
+                <span className="font-semibold text-[#29253a] dark:text-white">Personalized 7-Day Next Step</span>
+              </div>
+            </div>
           </div>
-          <Link
-            href="/onboarding?next=/book"
-            className="inline-flex items-center gap-1 text-[#D97724] font-semibold hover:underline"
-          >
-            <Edit3 size={12} /> Edit profile
-          </Link>
-        </div>
+
+          <div className="px-2 space-y-2 text-xs text-[#686579] dark:text-slate-400">
+            <p className="font-semibold text-[#29253a] dark:text-slate-200">Need help scheduling?</p>
+            <div className="flex flex-wrap gap-4">
+              <a
+                href="https://wa.me/917737220724"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 hover:text-[#D97724] transition-colors"
+              >
+                <MessageCircle size={13} className="text-[#D97724]" /> +91 77372 20724
+              </a>
+              <a
+                href="mailto:secondinnings136@gmail.com"
+                className="inline-flex items-center gap-1.5 hover:text-[#D97724] transition-colors"
+              >
+                <Mail size={13} className="text-[#765c9c]" /> secondinnings136@gmail.com
+              </a>
+            </div>
+          </div>
+        </aside>
+
+        {/* Right Column: Interactive 4-Step Question Deck */}
+        <div className="lg:col-span-7 space-y-5">
 
         {/* Game-Like Step Progress Bar */}
         <div className="space-y-2">
@@ -878,6 +1025,7 @@ export default function BookPage() {
               </button>
             )}
           </div>
+        </div>
         </div>
       </div>
     </div>

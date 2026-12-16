@@ -1480,6 +1480,12 @@ export default function FigmaHomepage() {
                 <span className="font-wix-text text-[14px] font-semibold text-[#29253a] dark:text-white">
                   Trusted by 3k+ Students Globally
                 </span>
+                <Link
+                  href="/voices"
+                  className="ml-2 inline-flex items-center gap-1 rounded-full bg-[#f5f0ff] px-3 py-1 font-wix-text text-[12px] font-semibold text-[#765c9c] transition-colors hover:bg-[#e8ddfc] dark:bg-[#262138] dark:text-[#f6b47d]"
+                >
+                  Read all voices <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
               </div>
             </div>
 
@@ -1618,24 +1624,23 @@ export default function FigmaHomepage() {
                       </>
                     );
 
-                    return s.postUrl ? (
-                      <a
+                    const storySlug = encodeURIComponent(
+                      String(s.name || '')
+                        .toLowerCase()
+                        .trim()
+                        .replace(/[^a-z0-9]+/g, '-')
+                        .replace(/(^-|-$)/g, '')
+                    );
+
+                    return (
+                      <Link
                         key={`${s.name}-${idx}`}
-                        href={s.postUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Read ${s.name}'s post`}
+                        href={`/voices?story=${storySlug}`}
+                        aria-label={`Read ${s.name}'s full story`}
                         className="group relative block h-[276px] w-[211px] shrink-0 overflow-hidden rounded-[20px] bg-[#29253a] text-white shadow-sm"
                       >
                         {cardInner}
-                      </a>
-                    ) : (
-                      <div
-                        key={`${s.name}-${idx}`}
-                        className="group relative h-[276px] w-[211px] shrink-0 overflow-hidden rounded-[20px] bg-[#29253a] text-white shadow-sm"
-                      >
-                        {cardInner}
-                      </div>
+                      </Link>
                     );
                   })}
                 </div>

@@ -8,6 +8,7 @@ const exploreLinks = [
   { name: 'For Parents', href: '/for-parents' },
   { name: 'For Institutions', href: '/for-institutions' },
   { name: 'How It Works', href: '/how-it-works' },
+  { name: 'Student Voices', href: '/voices' },
   { name: 'About Deepak', href: '/about' },
 ];
 
