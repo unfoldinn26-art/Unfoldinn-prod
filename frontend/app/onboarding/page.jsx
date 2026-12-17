@@ -312,38 +312,38 @@ function OnboardingContent() {
   // INTERACTIVE ONE-BY-ONE QUEST FLOW
   // =========================================================================
   return (
-    <div className="min-h-[84vh] flex flex-col justify-center px-4 py-10 bg-gradient-to-b from-[#FAF8FF] via-white to-[#FFF8F2] dark:from-[#0f0e17] dark:via-[#141221] dark:to-[#0f0e17]">
-      <div className="max-w-xl w-full mx-auto space-y-6">
+    <div className="min-h-screen bg-paper pt-24 sm:pt-28 pb-16 px-4">
+      <div className="max-w-xl w-full mx-auto space-y-5">
         {/* Progress Header */}
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#D97724]" />
-              One-Time Quick Setup · Question {safeStepIdx + 1} of {steps.length}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+            <span className="inline-flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-signal" aria-hidden="true" />
+              <span>Quick Setup · Step {safeStepIdx + 1} of {steps.length}</span>
             </span>
-            <span className="text-[#2E2A45] dark:text-amber-300 font-bold">{progressPct}%</span>
+            <span className="text-ink font-semibold tabular-nums">{progressPct}%</span>
           </div>
-          <div className="h-2 w-full rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
+          <div className="h-1.5 w-full rounded-full bg-paper-3 overflow-hidden">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[#2E2A45] via-[#6B5CA5] to-[#D97724] transition-all duration-300 ease-out"
+              className="h-full rounded-full bg-ink transition-all duration-300 ease-out"
               style={{ width: `${progressPct}%` }}
             />
           </div>
         </div>
 
-        {/* Interactive Question Card */}
-        <div className="rounded-3xl bg-white dark:bg-[#1B182C] border border-slate-200/80 dark:border-white/10 shadow-xl p-6 sm:p-8 space-y-6 transition-all">
-          <div className="space-y-1.5">
-            <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#1E1B2E] dark:text-white leading-snug">
+        {/* Interactive Question Surface */}
+        <div className="rounded-2xl bg-white border border-line p-6 sm:p-8 space-y-6">
+          <div className="space-y-1">
+            <h1 className="font-wix-display text-2xl sm:text-[26px] font-semibold tracking-tight text-ink leading-snug">
               {currentStep.title}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+            <p className="text-xs sm:text-sm text-ink-2">
               Saved once — you won&apos;t be asked this again when booking future conversations.
             </p>
           </div>
 
           {error && (
-            <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-medium">
+            <div role="alert" className="p-3.5 rounded-xl bg-signal-soft border border-signal/40 text-signal-deep text-xs font-medium">
               {error}
             </div>
           )}
@@ -383,133 +383,137 @@ function OnboardingContent() {
 
           {/* STEP 2: FULL NAME & AGE */}
           {currentStep.id === 'nameAge' && (
-            <div className="space-y-4">
-              {/* Optional Profile Photo / Avatar (Preset OR Private Upload Max 1 MB) */}
-              <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/5 space-y-3">
+            <div className="space-y-5">
+              {/* Unboxed Avatar Picker (5x3 Balanced Grid + Private Upload) */}
+              <div className="pb-5 border-b border-line space-y-3.5">
                 <div className="flex items-center gap-4">
-                  <div className="w-14 h-14 rounded-2xl overflow-hidden bg-[#2E2A45]/10 dark:bg-white/10 border border-slate-200 dark:border-white/15 flex items-center justify-center shrink-0">
+                  <div className="w-14 h-14 rounded-2xl overflow-hidden bg-paper-2 border border-line flex items-center justify-center shrink-0">
                     {formData.avatar ? (
                       <img
                         src={formData.avatar}
-                        alt="Profile preview"
+                        alt="Selected avatar"
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <User size={22} className="text-[#2E2A45] dark:text-slate-300" />
+                      <User size={22} className="text-ink-2" aria-hidden="true" />
                     )}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-[#1E1B2E] dark:text-white">
-                      Profile Avatar <span className="font-normal text-slate-500">(Optional)</span>
+                    <p className="text-sm font-semibold text-ink">
+                      Profile Avatar <span className="font-normal text-muted text-xs">(Optional)</span>
                     </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Pick an avatar below or upload your own (max 1 MB, private to you &amp; mentor).
+                    <p className="text-xs text-ink-2">
+                      Pick an avatar or upload your own (max 1 MB, private).
                     </p>
-                    <div className="flex flex-wrap items-center gap-2 mt-1.5">
-                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-white/10 border border-slate-200 dark:border-white/15 text-xs font-semibold text-[#1E1B2E] dark:text-white cursor-pointer hover:border-[#D97724] transition-colors">
-                        <Camera size={13} />
-                        <span>{formData.avatar?.startsWith('data:') ? 'Change Photo' : 'Upload & Crop'}</span>
-                        <input
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp"
-                          onChange={handleAvatarFileChange}
-                          className="sr-only"
-                        />
-                      </label>
-                      {formData.avatar && (
-                        <button
-                          type="button"
-                          onClick={() => setFormData((p) => ({ ...p, avatar: '' }))}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs text-slate-500 hover:text-red-600 transition-colors"
-                        >
-                          <X size={13} />
-                          <span>Remove</span>
-                        </button>
-                      )}
-                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <label className="inline-flex min-h-[40px] items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-paper border border-line text-xs font-semibold text-ink cursor-pointer hover:border-ink/40 transition-colors">
+                      <Camera size={13} aria-hidden="true" />
+                      <span>{formData.avatar?.startsWith('data:') ? 'Change' : 'Upload'}</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={handleAvatarFileChange}
+                        className="sr-only"
+                      />
+                    </label>
+                    {formData.avatar && (
+                      <button
+                        type="button"
+                        onClick={() => setFormData((p) => ({ ...p, avatar: '' }))}
+                        aria-label="Remove selected avatar"
+                        className="inline-flex min-h-[40px] items-center px-2.5 py-1.5 rounded-full text-xs text-muted hover:text-signal-deep transition-colors"
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                {/* 15 Preset Avatars Grid */}
-                <div>
-                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-2">
-                    Or choose an Unfoldinn avatar
-                  </p>
-                  <div className="grid grid-cols-5 sm:grid-cols-8 gap-2">
-                    {PRESET_AVATARS.map((url, idx) => {
-                      const selected = formData.avatar === url;
-                      return (
-                        <button
-                          key={url}
-                          type="button"
-                          onClick={() => setFormData((p) => ({ ...p, avatar: url }))}
-                          aria-label={`Select preset avatar ${idx + 1}`}
-                          aria-pressed={selected}
-                          className={`relative aspect-square rounded-xl overflow-hidden border-2 transition-all hover:scale-105 ${
-                            selected
-                              ? 'border-[#D97724] ring-2 ring-[#D97724]/30 scale-105'
-                              : 'border-transparent hover:border-slate-300 dark:hover:border-white/30'
-                          }`}
-                        >
-                          <img
-                            src={url}
-                            alt={`Avatar ${idx + 1}`}
-                            loading="lazy"
-                            className="w-full h-full object-cover"
-                          />
-                        </button>
-                      );
-                    })}
-                  </div>
+                {/* 5x3 Balanced Preset Grid */}
+                <div className="grid grid-cols-5 gap-2.5 max-w-md">
+                  {PRESET_AVATARS.map((url, idx) => {
+                    const selected = formData.avatar === url;
+                    return (
+                      <button
+                        key={url}
+                        type="button"
+                        onClick={() => setFormData((p) => ({ ...p, avatar: url }))}
+                        aria-label={`Select preset avatar ${idx + 1}`}
+                        aria-pressed={selected}
+                        className={`relative aspect-square rounded-xl overflow-hidden border-2 transition-transform hover:scale-105 ${
+                          selected
+                            ? 'border-signal ring-2 ring-signal/30 scale-105'
+                            : 'border-transparent hover:border-line'
+                        }`}
+                      >
+                        <img
+                          src={url}
+                          alt={`Avatar ${idx + 1}`}
+                          loading="lazy"
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                <label htmlFor="onboarding-full-name" className="field-label">
                   Full Name *
                 </label>
                 <input
+                  id="onboarding-full-name"
                   type="text"
                   value={formData.name}
                   onChange={(e) => setFormData((p) => ({ ...p, name: e.target.value }))}
                   placeholder="Your full name"
-                  className="w-full px-4 py-3 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#D97724]/30"
+                  className="field"
                 />
               </div>
 
               {formData.userType === 'student' && (
-                <div className="space-y-3">
-                  <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
+                <div className="space-y-2.5">
+                  <label htmlFor="onboarding-custom-age" className="field-label mb-0">
                     Your Age *
                   </label>
-                  <div className="flex flex-wrap gap-2">
-                    {[16, 17, 18, 19, 20, 21, 22, 23, 24, 25].map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => {
-                          setFormData((p) => ({ ...p, age: String(preset) }));
-                          setError('');
-                        }}
-                        className={`px-3.5 py-2 rounded-xl text-sm font-bold border transition-all ${
-                          String(formData.age) === String(preset)
-                            ? 'bg-[#2E2A45] text-white border-[#2E2A45] shadow-sm scale-105'
-                            : 'bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/10 hover:border-[#D97724]'
-                        }`}
-                      >
-                        {preset}
-                      </button>
-                    ))}
+                  <div className="grid grid-cols-5 gap-2">
+                    {[16, 17, 18, 19, 20, 21, 22, 23, 24, 25].map((preset) => {
+                      const active = String(formData.age) === String(preset);
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => {
+                            setFormData((p) => ({ ...p, age: String(preset) }));
+                            setError('');
+                          }}
+                          className={`min-h-[44px] rounded-xl text-sm font-semibold border transition-colors tabular-nums ${
+                            active
+                              ? 'bg-ink text-paper border-ink'
+                              : 'bg-paper text-ink border-line hover:border-ink/40'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      );
+                    })}
                   </div>
                   <input
+                    id="onboarding-custom-age"
                     type="number"
                     min={10}
                     max={99}
-                    value={formData.age}
+                    value={
+                      [16, 17, 18, 19, 20, 21, 22, 23, 24, 25].includes(Number(formData.age))
+                        ? ''
+                        : formData.age
+                    }
                     onChange={(e) => setFormData((p) => ({ ...p, age: e.target.value }))}
                     onKeyDown={(e) => e.key === 'Enter' && goNext()}
-                    placeholder="Or type exact age (10–99)"
-                    className="w-full px-4 py-3 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#D97724]/30"
+                    placeholder="Outside 16–25? Type exact age (10–99)"
+                    className="field text-sm"
                   />
                 </div>
               )}
@@ -709,36 +713,40 @@ function OnboardingContent() {
           )}
 
           {/* Navigation Footer */}
-          <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-white/10">
+          <div className="flex items-center justify-between pt-4 border-t border-line">
             <button
               type="button"
               onClick={goBack}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+              disabled={safeStepIdx === 0}
+              className="inline-flex min-h-[44px] items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold text-ink-2 hover:bg-paper-2 transition-colors disabled:opacity-40 disabled:pointer-events-none"
             >
-              <ArrowLeft size={15} /> Back
+              <ArrowLeft size={15} aria-hidden="true" /> Back
             </button>
 
             {safeStepIdx < steps.length - 1 ? (
               <button
                 type="button"
                 onClick={goNext}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#2E2A45] hover:bg-[#3d375c] text-white text-sm font-semibold shadow-md transition-all"
+                className="btn-editorial text-xs py-2.5 px-6"
               >
-                Continue <ArrowRight size={16} />
+                <span>Continue</span>
+                <ArrowRight size={15} aria-hidden="true" />
               </button>
             ) : (
               <button
                 type="button"
                 disabled={submitting}
                 onClick={handleComplete}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-[#D97724] to-[#E07A28] hover:opacity-95 text-white text-sm font-bold shadow-lg transition-all disabled:opacity-60"
+                className="btn-editorial text-xs py-2.5 px-6 disabled:opacity-60"
               >
-                <ShieldCheck size={17} />
-                {submitting
-                  ? 'Saving...'
-                  : targetDestination === '/book'
-                  ? 'Finish & Start Conversation'
-                  : 'Save & Go to Profile'}
+                <ShieldCheck size={16} aria-hidden="true" />
+                <span>
+                  {submitting
+                    ? 'Saving...'
+                    : user?.onboardingCompleted
+                    ? 'Save Profile'
+                    : 'Complete Setup'}
+                </span>
               </button>
             )}
           </div>
