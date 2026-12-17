@@ -112,6 +112,7 @@ export const getResources = async (params='') => {
 };
 export const createResource = (data) => adminFetch('/resources', { method: 'POST', body: JSON.stringify(data) });
 export const updateResource = (id, data) => adminFetch(`/resources/${id}`, { method: 'PUT', body: JSON.stringify(data) });
+export const uploadAdminMedia = (data) => adminFetch('/admin/media', { method: 'POST', body: JSON.stringify(data) });
 
 // Testimonials
 export const getTestimonials = async () => {

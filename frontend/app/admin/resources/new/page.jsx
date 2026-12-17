@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { createResource } from '../../../../lib/adminApi';
+import AdminMediaUploader from '../../../../components/admin/AdminMediaUploader';
 
 export default function NewResourcePage() {
   const router = useRouter();
@@ -113,8 +114,16 @@ export default function NewResourcePage() {
             <textarea required name="excerpt" value={formData.excerpt} onChange={handleChange} rows="3" maxLength={300} className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none"></textarea>
           </div>
 
-          <div className="md:col-span-2">
+          <div className="md:col-span-2 space-y-3">
             <label className="block text-sm font-medium text-gray-700 mb-1">Content * (Markdown supported)</label>
+            <AdminMediaUploader
+              onInsert={(snippet) =>
+                setFormData((prev) => ({
+                  ...prev,
+                  content: prev.content ? `${prev.content}\n\n${snippet}` : snippet
+                }))
+              }
+            />
             <textarea required name="content" value={formData.content} onChange={handleChange} rows="15" className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none font-mono text-sm"></textarea>
           </div>
         </div>

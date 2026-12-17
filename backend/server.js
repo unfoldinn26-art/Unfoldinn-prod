@@ -84,6 +84,9 @@ if (process.env.NODE_ENV === 'development') {
   app.use(morgan('dev'));
 }
 
+// Allow larger base64 payloads (up to 5 MB) strictly on Admin Media R2 upload endpoint
+app.use('/api/admin/media', express.json({ limit: '5mb' }));
+
 // Body Parser with Raw Body Capture (Required for cryptographic Cashfree Webhook HMAC-SHA256 verification)
 app.use(
   express.json({
