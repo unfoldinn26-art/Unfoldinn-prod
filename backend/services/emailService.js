@@ -498,21 +498,24 @@ function renderBrandEmailLayout({
     ? `${mediaBase}/brand/unfoldinn-email-logo.png`
     : `${publicAssetBaseUrl}/logo/unfoldinn-email-logo.png`;
 
+  const cleanRows = detailsRows.filter(
+    (r) => r && r.value !== undefined && r.value !== null && String(r.value).trim() !== ''
+  );
+
   const rowsHtml =
-    detailsRows.length > 0
-      ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 22px 0; background-color: #F8F6F0; border: 1px solid #E5DFD3; border-radius: 12px; overflow: hidden;">
+    cleanRows.length > 0
+      ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 24px 0; border-top: 1px solid #E5E1EE;">
           <tbody>
-            ${detailsRows
-              .filter((r) => r && r.value !== undefined && r.value !== null && String(r.value).trim() !== '')
+            ${cleanRows
               .map(
-                (r, idx, arr) => `
+                (r) => `
               <tr>
-                <td style="padding: 12px 16px; font-size: 13px; color: #6E6A63; font-weight: 600; width: 38%; vertical-align: top; ${
-                  idx < arr.length - 1 ? 'border-bottom: 1px solid #EAE4D8;' : ''
-                }">${escapeHtml(r.label)}</td>
-                <td style="padding: 12px 16px; font-size: 14px; color: #1C1B18; font-weight: 500; vertical-align: top; ${
-                  idx < arr.length - 1 ? 'border-bottom: 1px solid #EAE4D8;' : ''
-                }">${r.isSafeHtml ? r.value : escapeHtml(r.value)}</td>
+                <td style="padding: 11px 12px 11px 0; font-size: 13px; color: #686579; font-weight: 500; width: 38%; vertical-align: top; border-bottom: 1px solid #E5E1EE;">${escapeHtml(
+                  r.label
+                )}</td>
+                <td style="padding: 11px 0; font-size: 14px; color: #29253A; font-weight: 600; vertical-align: top; border-bottom: 1px solid #E5E1EE;">${
+                  r.isSafeHtml ? r.value : escapeHtml(r.value)
+                }</td>
               </tr>`
               )
               .join('')}
@@ -521,24 +524,24 @@ function renderBrandEmailLayout({
       : '';
 
   const calloutHtml = calloutBodyHtml
-    ? `<div style="margin: 22px 0; padding: 18px 20px; background-color: #FDFBF7; border-left: 4px solid #B85D3B; border-radius: 8px; border-top: 1px solid #EFEAE0; border-right: 1px solid #EFEAE0; border-bottom: 1px solid #EFEAE0;">
+    ? `<div style="margin: 24px 0; padding: 4px 0 4px 16px; border-left: 3px solid #E39A5D;">
         ${
           calloutTitle
-            ? `<p style="margin: 0 0 6px 0; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #B85D3B;">${escapeHtml(
+            ? `<p style="margin: 0 0 6px 0; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #B56727;">${escapeHtml(
                 calloutTitle
               )}</p>`
             : ''
         }
-        <div style="margin: 0; font-size: 14px; line-height: 1.65; color: #2C2A26;">${calloutBodyHtml}</div>
+        <div style="margin: 0; font-size: 14px; line-height: 1.65; color: #29253A;">${calloutBodyHtml}</div>
       </div>`
     : '';
 
   const ctaHtml =
     ctaLabel && ctaUrl
-      ? `<div style="margin: 26px 0 18px 0;">
+      ? `<div style="margin: 28px 0 20px 0;">
           <a href="${escapeHtml(
             ctaUrl
-          )}" style="display: inline-block; background-color: #1C1B18; color: #F8F6F0; text-decoration: none; font-size: 14px; font-weight: 600; padding: 13px 24px; border-radius: 8px; letter-spacing: 0.02em;">${escapeHtml(
+          )}" style="display: inline-block; background-color: #29253A; color: #FAF8FF; text-decoration: none; font-size: 14px; font-weight: 600; padding: 12px 24px; border-radius: 9999px; letter-spacing: 0.01em;">${escapeHtml(
           ctaLabel
         )}</a>
         </div>`
@@ -551,48 +554,57 @@ function renderBrandEmailLayout({
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(title)}</title>
 </head>
-<body style="margin: 0; padding: 0; background-color: #F3EFE6; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1C1B18;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #F3EFE6; padding: 32px 16px;">
+<body style="margin: 0; padding: 0; background-color: #FAF8FF; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #29253A;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #FAF8FF; padding: 28px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; background-color: #FFFFFF; border-radius: 16px; border: 1px solid #E5DFD3; overflow: hidden; box-shadow: 0 4px 20px rgba(28, 27, 24, 0.04);">
-          <!-- Header -->
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 580px; background-color: #FFFFFF; border-radius: 16px; border: 1px solid #E5E1EE;">
+          <!-- Quiet Brand Bar -->
           <tr>
-            <td style="padding: 28px 32px 20px 32px; background-color: #1C1B18; color: #F8F6F0;">
+            <td style="padding: 24px 32px 18px 32px; border-bottom: 1px solid #E5E1EE;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
                 <tr>
-                  <td>
-                    <p style="margin: 0; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: #D49A7D; font-weight: 700;">${escapeHtml(
-                      eyebrow
-                    )}</p>
-                    <h1 style="margin: 8px 0 0 0; font-size: 22px; line-height: 1.3; font-weight: 600; color: #F8F6F0; font-family: Georgia, 'Times New Roman', serif;">${escapeHtml(
-                      title
-                    )}</h1>
-                  </td>
-                  <td align="right" style="vertical-align: top; padding-left: 16px;">
+                  <td style="vertical-align: middle;">
                     <a href="${escapeHtml(
                       publicAssetBaseUrl
-                    )}" style="display: inline-block; text-decoration: none; color: #F8F6F0; font-size: 13px; font-weight: 600;">
-                      <img src="${escapeHtml(
-                        logoUrl
-                      )}" alt="Unfoldinn" width="52" height="52" style="display: block; width: 52px; height: 52px; object-fit: cover; border-radius: 10px; background-color: #FAF7F0; border: 1px solid rgba(248, 246, 240, 0.25);" />
+                    )}" style="text-decoration: none; color: #29253A; display: inline-block;">
+                      <table role="presentation" cellpadding="0" cellspacing="0">
+                        <tr>
+                          <td style="vertical-align: middle; padding-right: 10px;">
+                            <img src="${escapeHtml(
+                              logoUrl
+                            )}" alt="Unfoldinn" width="30" height="30" style="display: block; width: 30px; height: 30px; border-radius: 8px;" />
+                          </td>
+                          <td style="vertical-align: middle; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; color: #29253A;">
+                            Unfoldinn
+                          </td>
+                        </tr>
+                      </table>
                     </a>
+                  </td>
+                  <td align="right" style="vertical-align: middle;">
+                    <span style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: #B56727; font-weight: 700;">${escapeHtml(
+                      eyebrow
+                    )}</span>
                   </td>
                 </tr>
               </table>
             </td>
           </tr>
-          <!-- Body -->
+          <!-- Letter Body -->
           <tr>
-            <td style="padding: 30px 32px;">
+            <td style="padding: 28px 32px 24px 32px;">
+              <h1 style="margin: 0 0 18px 0; font-size: 22px; line-height: 1.28; font-weight: 700; letter-spacing: -0.02em; color: #29253A;">${escapeHtml(
+                title
+              )}</h1>
               ${
                 greeting
-                  ? `<p style="margin: 0 0 14px 0; font-size: 16px; font-weight: 600; color: #1C1B18;">${escapeHtml(
+                  ? `<p style="margin: 0 0 12px 0; font-size: 15px; font-weight: 600; color: #29253A;">${escapeHtml(
                       greeting
                     )}</p>`
                   : ''
               }
-              <div style="font-size: 15px; line-height: 1.65; color: #3A3731;">
+              <div style="font-size: 15px; line-height: 1.65; color: #4C465D;">
                 ${introHtml}
               </div>
               ${rowsHtml}
@@ -600,32 +612,32 @@ function renderBrandEmailLayout({
               ${ctaHtml}
               ${
                 closingHtml
-                  ? `<div style="margin-top: 22px; font-size: 14px; line-height: 1.65; color: #4A463F;">${closingHtml}</div>`
+                  ? `<div style="margin-top: 20px; font-size: 14px; line-height: 1.65; color: #4C465D;">${closingHtml}</div>`
                   : ''
               }
-              <p style="margin: 26px 0 0 0; font-size: 14px; line-height: 1.6; color: #1C1B18;">
+              <p style="margin: 26px 0 0 0; font-size: 14px; line-height: 1.6; color: #29253A;">
                 Warm regards,<br />
                 <strong>Deepak &amp; Team Unfoldinn</strong><br />
-                <span style="font-size: 13px; color: #6E6A63;">Thoughtful 1-on-1 Mentorship for Students &amp; Young Adults</span>
+                <span style="font-size: 12px; color: #686579;">1-on-1 Mentorship for Students &amp; Young Adults</span>
               </p>
             </td>
           </tr>
-          <!-- Footer -->
+          <!-- Quiet Footer -->
           <tr>
-            <td style="padding: 20px 32px; background-color: #F8F6F0; border-top: 1px solid #E5DFD3; font-size: 12px; line-height: 1.6; color: #6E6A63;">
-              <p style="margin: 0 0 6px 0;">
-                Need assistance? Reply directly to this email or write to us at
+            <td style="padding: 18px 32px 22px 32px; border-top: 1px solid #E5E1EE; font-size: 12px; line-height: 1.6; color: #686579;">
+              <p style="margin: 0 0 4px 0;">
+                Need help? Reply to this email or write to
                 <a href="mailto:${escapeHtml(
                   config.replyTo
-                )}" style="color: #B85D3B; text-decoration: none; font-weight: 600;">${escapeHtml(
+                )}" style="color: #B56727; text-decoration: none; font-weight: 600;">${escapeHtml(
     config.replyTo
   )}</a>.
               </p>
               <p style="margin: 0;">
                 <a href="${escapeHtml(
                   config.frontendUrl
-                )}" style="color: #6E6A63; text-decoration: underline;">www.unfoldinn.com</a>
-                &nbsp;&bull;&nbsp; ${escapeHtml(footerNote)}
+                )}" style="color: #686579; text-decoration: underline;">www.unfoldinn.com</a>
+                &nbsp;&middot;&nbsp; ${escapeHtml(footerNote)}
               </p>
             </td>
           </tr>
