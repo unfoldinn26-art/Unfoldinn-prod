@@ -234,7 +234,76 @@ async function sendTransactionalEmail({
     }
   }
 
-  // 3. Check RESEND_API_KEY configuration
+  // 3. Try ZeptoMail India API first if ZEPTOMAIL_TOKEN is configured (10,000+ emails, no 100/day cap)
+  const zeptoToken = (process.env.ZEPTOMAIL_TOKEN || '').trim();
+  if (zeptoToken) {
+    const zeptoApiUrl = (process.env.ZEPTOMAIL_API_URL || 'https://api.zeptomail.in/v1.1/email').trim();
+    const fromMatch = config.from.match(/^(.+?)\s*<([^>]+)>$/);
+    const fromName = fromMatch ? fromMatch[1].trim() : 'Unfoldinn';
+    const fromAddress = fromMatch ? fromMatch[2].trim() : config.from;
+    const authHeader = zeptoToken.startsWith('Zoho-enczapikey')
+      ? zeptoToken
+      : `Zoho-enczapikey ${zeptoToken}`;
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
+    try {
+      const zRes = await fetch(zeptoApiUrl, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: authHeader
+        },
+        body: JSON.stringify({
+          from: { address: fromAddress, name: fromName },
+          to: [{ email_address: { address: recipient } }],
+          reply_to: [{ address: effectiveReplyTo }],
+          subject,
+          htmlbody: html,
+          textbody: text
+        }),
+        signal: controller.signal
+      });
+      const zJson = await zRes.json().catch(() => ({}));
+      if (zRes.ok) {
+        const messageId =
+          zJson?.request_id ||
+          zJson?.data?.[0]?.message_id ||
+          `zepto_${Date.now()}`;
+        await recordEmailLog({
+          idempotencyKey: effectiveKey,
+          workflow: workflow || 'unknown',
+          recipient,
+          from: config.from,
+          replyTo: effectiveReplyTo,
+          subject,
+          provider: 'zeptomail',
+          providerMessageId: messageId,
+          status: 'sent',
+          fallbackSenderUsed: false,
+          attempts: 1,
+          errorMessage: null,
+          metadata
+        });
+        return {
+          sent: true,
+          status: 'sent',
+          provider: 'zeptomail',
+          id: messageId,
+          idempotencyKey: effectiveKey,
+          fallbackSenderUsed: false
+        };
+      }
+      console.warn('[EmailService] ZeptoMail failed, failing over to Resend:', zJson?.error?.message || zJson?.message || zRes.status);
+    } catch (zErr) {
+      console.warn('[EmailService] ZeptoMail network error, failing over to Resend:', zErr.message);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  // 4. Check RESEND_API_KEY configuration (Primary if no ZeptoMail, or automatic failover)
   if (!config.apiKey) {
     const logData = {
       idempotencyKey: effectiveKey,
@@ -248,16 +317,16 @@ async function sendTransactionalEmail({
       status: 'skipped_missing_key',
       fallbackSenderUsed: false,
       attempts: 0,
-      errorMessage: 'RESEND_API_KEY is not configured on the server',
+      errorMessage: 'Neither ZEPTOMAIL_TOKEN nor RESEND_API_KEY succeeded',
       metadata
     };
     await recordEmailLog(logData);
-    console.warn(`[EmailService] Skipped '${workflow}' email: RESEND_API_KEY is missing.`);
+    console.warn(`[EmailService] Skipped '${workflow}' email: no working email provider key.`);
     return {
       sent: false,
       status: 'skipped_missing_key',
       idempotencyKey: effectiveKey,
-      error: 'RESEND_API_KEY is not configured'
+      error: 'Email provider is not configured'
     };
   }
 
