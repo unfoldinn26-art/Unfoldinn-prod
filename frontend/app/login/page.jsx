@@ -32,7 +32,7 @@ function LoginPageContent() {
   };
 
   return (
-    <div className="min-h-[84vh] flex items-center justify-center px-4 py-12 bg-gradient-to-b from-[#FAF8FF] via-white to-[#FFF8F2] dark:from-[#0f0e17] dark:via-[#141221] dark:to-[#0f0e17]">
+    <div className="min-h-screen bg-paper pt-24 sm:pt-28 pb-16 px-4 flex items-center justify-center">
       <InteractiveAuthCards defaultMode={defaultMode} onAuthenticated={handleAuthenticated} />
     </div>
   );
@@ -42,8 +42,8 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-[70vh] flex items-center justify-center">
-          <div className="w-8 h-8 border-2 border-[#2E2A45] border-t-transparent rounded-full animate-spin" />
+        <div className="min-h-screen bg-paper flex items-center justify-center">
+          <div className="w-7 h-7 border-2 border-ink border-t-transparent rounded-full animate-spin" />
         </div>
       }
     >

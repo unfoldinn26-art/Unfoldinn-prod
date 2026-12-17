@@ -1,15 +1,16 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { ArrowRight, ArrowLeft, Mail, Lock, User, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowRight, ArrowLeft, Mail, Lock, User, ShieldCheck } from 'lucide-react';
 import GoogleSignInButton from './GoogleSignInButton';
 import Captcha from './Captcha';
 import HoneypotField from './HoneypotField';
 import { useUserAuth } from '../context/UserAuthContext';
 
 /**
- * Interactive One-by-One Card Sign-Up & Sign-In Component
- * Used on both /login and the unauthenticated /book gate.
+ * Editorial Auth Card (Sign-In & Sign-Up)
+ * Inline email input on the entry screen (no extra "Sign in with Email" button hop),
+ * followed by Password (+ reCAPTCHA on register) and 6-digit Email OTP.
  */
 export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'login' }) {
   const {
@@ -21,10 +22,7 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
   } = useUserAuth();
 
   const [mode, setMode] = useState(defaultMode); // 'login' | 'register'
-  // Steps:
-  // register: 'choose' -> 'name' -> 'email' -> 'password' -> 'otp'
-  // login:    'choose' -> 'email' -> 'password' -> 'otp'
-  const [step, setStep] = useState('choose');
+  const [step, setStep] = useState('choose'); // 'choose' | 'password' | 'otp'
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -46,10 +44,7 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
     return () => clearInterval(t);
   }, [resendCooldown]);
 
-  const stepOrder = mode === 'register'
-    ? ['choose', 'name', 'email', 'password', 'otp']
-    : ['choose', 'email', 'password', 'otp'];
-
+  const stepOrder = ['choose', 'password', 'otp'];
   const currentIdx = Math.max(0, stepOrder.indexOf(step));
   const progressPct = Math.round(((currentIdx + 1) / stepOrder.length) * 100);
 
@@ -66,24 +61,19 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
     }
   };
 
-  const handleNext = () => {
+  const handleEmailEntrySubmit = (e) => {
+    e?.preventDefault();
     setError('');
-    if (step === 'name') {
-      if (!name.trim()) {
-        setError('Please enter your full name.');
-        return;
-      }
-      setStep('email');
+    if (mode === 'register' && !name.trim()) {
+      setError('Please enter your full name.');
       return;
     }
-    if (step === 'email') {
-      if (!email.trim() || !email.includes('@')) {
-        setError('Please enter a valid email address.');
-        return;
-      }
-      setStep('password');
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('Please enter a valid email address.');
       return;
     }
+    setStep('password');
   };
 
   const handleBack = () => {
@@ -108,8 +98,18 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
     setSubmitting(true);
     try {
       const res = mode === 'register'
-        ? await registerWithEmail({ name: name.trim(), email: email.trim(), password, captchaToken, _hp_website: hpWebsite })
-        : await loginWithEmail({ email: email.trim(), password, _hp_website: hpWebsite });
+        ? await registerWithEmail({
+            name: name.trim(),
+            email: email.trim(),
+            password,
+            captchaToken,
+            _hp_website: hpWebsite
+          })
+        : await loginWithEmail({
+            email: email.trim(),
+            password,
+            _hp_website: hpWebsite
+          });
 
       if (res?.requiresOtp) {
         setOtpPurpose(res.purpose || (mode === 'register' ? 'register' : 'login_2fa'));
@@ -156,59 +156,73 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
     <div className="max-w-md w-full mx-auto space-y-4">
       <HoneypotField value={hpWebsite} onChange={setHpWebsite} />
 
-      {/* Progress Bar (visible once inside email steps) */}
+      {/* Quiet Step Progress (only shown during Password / OTP steps) */}
       {step !== 'choose' && (
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
-            <span className="inline-flex items-center gap-1.5">
-              <Sparkles size={12} className="text-[#D97724]" />
-              {mode === 'register' ? 'Quick Sign Up' : 'Quick Sign In'} · Step {currentIdx + 1} of {stepOrder.length}
+          <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+            <span>
+              {mode === 'register' ? 'Create Account' : 'Sign In'} · Step {currentIdx + 1} of {stepOrder.length}
             </span>
-            <span className="text-[#2E2A45] dark:text-amber-300 font-bold">{progressPct}%</span>
+            <span className="text-ink font-semibold tabular-nums">{progressPct}%</span>
           </div>
-          <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
+          <div className="h-1.5 w-full rounded-full bg-paper-3 overflow-hidden">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[#2E2A45] via-[#6B5CA5] to-[#D97724] transition-all duration-300"
+              className="h-full rounded-full bg-ink transition-all duration-300"
               style={{ width: `${progressPct}%` }}
             />
           </div>
         </div>
       )}
 
-      <div className="rounded-3xl bg-white dark:bg-[#1B182C] border border-slate-200/80 dark:border-white/10 shadow-xl p-6 sm:p-8 space-y-5">
-        {error && (
-          <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-medium">
-            {error}
-          </div>
-        )}
-
-        {/* STEP 0: CHOOSE GOOGLE OR EMAIL */}
+      <div className="rounded-2xl bg-white border border-line p-6 sm:p-8 space-y-5">
+        {/* STEP 0: GOOGLE OR INLINE EMAIL INPUT */}
         {step === 'choose' && (
           <div className="space-y-5">
-            <div className="text-center space-y-1.5">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EDE7FF] dark:bg-white/10 text-[#2E2A45] dark:text-amber-300 text-xs font-semibold">
-                <Sparkles size={12} className="text-[#D97724]" /> Unfoldinn Account
-              </span>
-              <h1 className="text-2xl font-bold text-[#1E1B2E] dark:text-white">
+            <div className="space-y-1">
+              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-signal-deep font-semibold">
+                Unfoldinn Account
+              </p>
+              <h1 className="font-wix-display text-2xl sm:text-[26px] font-semibold text-ink tracking-tight">
                 {mode === 'register' ? 'Create your account' : 'Welcome back'}
               </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Sign in once — takes 20 seconds, one step at a time.
+              <p className="text-xs sm:text-sm text-ink-2">
+                {mode === 'register'
+                  ? 'Set up your mentoring space in under a minute.'
+                  : 'Sign in with Google or your email address.'}
               </p>
             </div>
 
-            <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 dark:bg-white/5 text-xs font-semibold">
+            {/* Mode Switcher */}
+            <div
+              role="tablist"
+              aria-label="Authentication mode"
+              className="grid grid-cols-2 p-1 rounded-full bg-paper-2 border border-line text-xs font-semibold"
+            >
               <button
+                role="tab"
+                aria-selected={mode === 'login'}
                 type="button"
-                onClick={() => { setMode('login'); setError(''); }}
-                className={`py-2 rounded-xl transition-all ${mode === 'login' ? 'bg-white dark:bg-[#2E2A45] text-[#1E1B2E] dark:text-white shadow-xs' : 'text-slate-500'}`}
+                onClick={() => {
+                  setMode('login');
+                  setError('');
+                }}
+                className={`min-h-[38px] rounded-full transition-colors ${
+                  mode === 'login' ? 'bg-white text-ink border border-line' : 'text-muted hover:text-ink'
+                }`}
               >
                 Sign In
               </button>
               <button
+                role="tab"
+                aria-selected={mode === 'register'}
                 type="button"
-                onClick={() => { setMode('register'); setError(''); }}
-                className={`py-2 rounded-xl transition-all ${mode === 'register' ? 'bg-white dark:bg-[#2E2A45] text-[#1E1B2E] dark:text-white shadow-xs' : 'text-slate-500'}`}
+                onClick={() => {
+                  setMode('register');
+                  setError('');
+                }}
+                className={`min-h-[38px] rounded-full transition-colors ${
+                  mode === 'register' ? 'bg-white text-ink border border-line' : 'text-muted hover:text-ink'
+                }`}
               >
                 Create Account
               </button>
@@ -216,162 +230,191 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
 
             <GoogleSignInButton onSuccess={handleGoogleSuccess} onError={(msg) => setError(msg)} />
 
-            <div className="relative text-center text-xs text-slate-400">
-              <span className="bg-white dark:bg-[#1B182C] px-3 relative z-10">or continue with email</span>
-              <div className="absolute inset-x-0 top-1/2 h-px bg-slate-200 dark:bg-white/10" />
+            <div className="relative flex items-center justify-center">
+              <div className="w-full h-px bg-line" />
+              <span className="bg-white px-3 text-[11px] font-mono uppercase tracking-wider text-muted shrink-0">
+                or with email
+              </span>
+              <div className="w-full h-px bg-line" />
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setError('');
-                setStep(mode === 'register' ? 'name' : 'email');
-              }}
-              className="w-full py-3.5 px-4 rounded-2xl bg-[#2E2A45] hover:bg-[#3d375c] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-md transition-all"
-            >
-              <Mail size={16} />
-              {mode === 'register' ? 'Sign up with Email' : 'Sign in with Email'}
-              <ArrowRight size={16} />
-            </button>
+            {/* Inline Email (+ Name on Register) Form */}
+            <form onSubmit={handleEmailEntrySubmit} className="space-y-3.5" noValidate>
+              {mode === 'register' && (
+                <div>
+                  <label htmlFor="auth-name" className="field-label">
+                    Full Name
+                  </label>
+                  <div className="relative">
+                    <User size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
+                    <input
+                      id="auth-name"
+                      type="text"
+                      autoComplete="name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Your full name"
+                      className="field pl-10"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label htmlFor="auth-email" className="field-label">
+                  Email Address
+                </label>
+                <div className="relative">
+                  <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
+                  <input
+                    id="auth-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="field pl-10"
+                  />
+                </div>
+              </div>
+
+              {error && (
+                <div role="alert" className="p-3 rounded-xl bg-signal-soft border border-signal/40 text-signal-deep text-xs font-medium">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="btn-editorial w-full justify-center py-3 text-sm"
+              >
+                <span>{mode === 'register' ? 'Continue with Email' : 'Continue'}</span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </button>
+            </form>
           </div>
         )}
 
-        {/* STEP 1 (REGISTER): FULL NAME */}
-        {step === 'name' && (
-          <div className="space-y-4">
-            <div className="space-y-1">
-              <h2 className="text-xl font-bold text-[#1E1B2E] dark:text-white">What should we call you?</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Your full name for your mentoring profile.</p>
-            </div>
-            <div className="relative">
-              <User size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                autoFocus
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleNext()}
-                placeholder="Enter your full name"
-                className="w-full pl-11 pr-4 py-3.5 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#D97724]/30"
-              />
-            </div>
-            <div className="flex justify-between pt-2">
-              <button type="button" onClick={handleBack} className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-slate-500">
-                <ArrowLeft size={14} /> Back
-              </button>
-              <button type="button" onClick={handleNext} className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-2xl bg-[#2E2A45] text-white text-sm font-semibold">
-                Continue <ArrowRight size={15} />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* STEP 2: EMAIL */}
-        {step === 'email' && (
-          <div className="space-y-4">
-            <div className="space-y-1">
-              <h2 className="text-xl font-bold text-[#1E1B2E] dark:text-white">What&apos;s your email address?</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">We&apos;ll send a quick 6-digit verification code here.</p>
-            </div>
-            <div className="relative">
-              <Mail size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="email"
-                autoFocus
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleNext()}
-                placeholder="you@example.com"
-                className="w-full pl-11 pr-4 py-3.5 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#D97724]/30"
-              />
-            </div>
-            <div className="flex justify-between pt-2">
-              <button type="button" onClick={handleBack} className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-slate-500">
-                <ArrowLeft size={14} /> Back
-              </button>
-              <button type="button" onClick={handleNext} className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-2xl bg-[#2E2A45] text-white text-sm font-semibold">
-                Continue <ArrowRight size={15} />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* STEP 3: PASSWORD (+ CAPTCHA FOR REGISTER) */}
+        {/* STEP 1: PASSWORD (+ CAPTCHA FOR REGISTER) */}
         {step === 'password' && (
           <form onSubmit={handlePasswordSubmit} className="space-y-4">
             <div className="space-y-1">
-              <h2 className="text-xl font-bold text-[#1E1B2E] dark:text-white">
+              <h2 className="font-wix-display text-xl font-semibold text-ink">
                 {mode === 'register' ? 'Create a password' : 'Enter your password'}
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {mode === 'register' ? 'At least 6 characters to keep your account safe.' : `Signing in as ${email}`}
+              <p className="text-xs text-ink-2">
+                {mode === 'register'
+                  ? 'At least 6 characters to keep your account safe.'
+                  : `Signing in as ${email.trim()}`}
               </p>
             </div>
-            <div className="relative">
-              <Lock size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="password"
-                autoFocus
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password (min 6 characters)"
-                className="w-full pl-11 pr-4 py-3.5 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#D97724]/30"
-              />
+
+            <div>
+              <label htmlFor="auth-password" className="field-label">
+                Password
+              </label>
+              <div className="relative">
+                <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
+                <input
+                  id="auth-password"
+                  type="password"
+                  autoFocus
+                  required
+                  minLength={6}
+                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                  className="field pl-10"
+                />
+              </div>
             </div>
+
             {mode === 'register' && (
               <Captcha ref={captchaRef} onVerify={(tok) => setCaptchaToken(tok)} />
             )}
-            <div className="flex justify-between pt-2">
-              <button type="button" onClick={handleBack} className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-slate-500">
-                <ArrowLeft size={14} /> Back
+
+            {error && (
+              <div role="alert" className="p-3 rounded-xl bg-signal-soft border border-signal/40 text-signal-deep text-xs font-medium">
+                {error}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between pt-2 border-t border-line">
+              <button
+                type="button"
+                onClick={handleBack}
+                className="inline-flex min-h-[44px] items-center gap-1.5 px-3 py-2 rounded-full text-xs font-semibold text-ink-2 hover:bg-paper-2 transition-colors"
+              >
+                <ArrowLeft size={14} aria-hidden="true" /> Back
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-2xl bg-gradient-to-r from-[#D97724] to-[#E07A28] text-white text-sm font-semibold shadow-md disabled:opacity-50"
+                className="btn-editorial text-xs py-2.5 px-5 disabled:opacity-50"
               >
-                {submitting ? 'Sending code...' : 'Send 6-Digit Code'} <ArrowRight size={15} />
+                <span>{submitting ? 'Sending code...' : 'Send 6-Digit Code'}</span>
+                <ArrowRight size={15} aria-hidden="true" />
               </button>
             </div>
           </form>
         )}
 
-        {/* STEP 4: 6-DIGIT EMAIL OTP */}
+        {/* STEP 2: 6-DIGIT EMAIL OTP */}
         {step === 'otp' && (
           <form onSubmit={handleOtpSubmit} className="space-y-4">
-            <div className="space-y-1 text-center">
-              <div className="w-11 h-11 rounded-2xl bg-[#EDE7FF] dark:bg-white/10 text-[#2E2A45] dark:text-amber-300 flex items-center justify-center mx-auto mb-2">
-                <ShieldCheck size={22} />
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] text-signal-deep font-semibold">
+                <ShieldCheck size={14} aria-hidden="true" />
+                <span>Email Verification</span>
               </div>
-              <h2 className="text-xl font-bold text-[#1E1B2E] dark:text-white">Enter your 6-digit code</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">{otpInfoMsg}</p>
+              <h2 className="font-wix-display text-xl font-semibold text-ink">
+                Enter your 6-digit code
+              </h2>
+              <p className="text-xs text-ink-2 leading-relaxed">{otpInfoMsg}</p>
             </div>
 
-            <input
-              type="text"
-              autoFocus
-              inputMode="numeric"
-              maxLength={6}
-              required
-              value={otpCode}
-              onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9]/g, ''))}
-              placeholder="000000"
-              className="w-full px-4 py-3.5 text-center tracking-[0.45em] text-xl font-bold rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#D97724]/30"
-            />
+            <div>
+              <label htmlFor="auth-otp" className="sr-only">
+                6-digit verification code
+              </label>
+              <input
+                id="auth-otp"
+                type="text"
+                autoFocus
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                required
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder="000000"
+                className="field text-center tracking-[0.45em] text-xl font-bold font-mono"
+              />
+            </div>
+
+            {error && (
+              <div role="alert" className="p-3 rounded-xl bg-signal-soft border border-signal/40 text-signal-deep text-xs font-medium">
+                {error}
+              </div>
+            )}
 
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#D97724] to-[#E07A28] text-white text-sm font-bold shadow-md disabled:opacity-50"
+              className="btn-editorial w-full justify-center py-3 text-sm disabled:opacity-50"
             >
               {submitting ? 'Verifying...' : 'Verify & Continue'}
             </button>
 
-            <div className="flex justify-between text-xs pt-1">
-              <button type="button" onClick={handleBack} className="text-slate-500 hover:underline">
-                Back
+            <div className="flex items-center justify-between text-xs pt-1">
+              <button
+                type="button"
+                onClick={handleBack}
+                className="min-h-[40px] px-2 text-ink-2 hover:text-ink font-medium"
+              >
+                ← Back
               </button>
               <button
                 type="button"
@@ -384,9 +427,9 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
                     setError(e.message || 'Could not resend code');
                   }
                 }}
-                className="text-[#D97724] font-semibold disabled:opacity-40"
+                className="min-h-[40px] px-2 text-signal-deep font-semibold hover:underline disabled:opacity-40"
               >
-                {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend OTP'}
+                {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Code'}
               </button>
             </div>
           </form>
