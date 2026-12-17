@@ -42,6 +42,7 @@ const {
 } = require('../services/auditAndConsentService');
 const { mightExistEmail, addEmailToBloom } = require('../utils/bloomFilter');
 const { withId, withIds, sanitizeUser } = require('../utils/prismaCompat');
+const { isR2Configured, uploadBase64ImageToR2 } = require('../services/r2Storage');
 
 function hashEmailOtp(email, otp) {
   return crypto
@@ -976,6 +977,34 @@ router.put('/onboarding', protectUser, async (req, res, next) => {
 
     if (name && String(name).trim()) updateData.name = String(name).trim();
     if (parsedAge) updateData.age = parsedAge;
+
+    // Optional student profile avatar upload (max 1 MB, strictly private to user + admin) or removal
+    if (
+      typeof req.body.avatar === 'string' &&
+      req.body.avatar.startsWith('data:image/') &&
+      isR2Configured()
+    ) {
+      const uploadedAvatar = await uploadBase64ImageToR2(req.body.avatar, {
+        folder: 'avatars/private',
+        prefix: req.user.id,
+        uploadedById: req.user.id,
+        visibility: 'PRIVATE',
+        maxBytes: 1024 * 1024
+      });
+      if (uploadedAvatar?.url) {
+        updateData.avatar = uploadedAvatar.url;
+        if (uploadedAvatar.assetId) updateData.avatarAssetId = uploadedAvatar.assetId;
+      }
+    } else if (
+      typeof req.body.avatar === 'string' &&
+      /^https:\/\/media\.unfoldinn\.com\/avatars\/presets\/avatar-\d{2}\.webp$/i.test(req.body.avatar.trim())
+    ) {
+      updateData.avatar = req.body.avatar.trim();
+      updateData.avatarAssetId = null;
+    } else if (req.body.avatar === '') {
+      updateData.avatar = '';
+      updateData.avatarAssetId = null;
+    }
 
     let shouldNotifyParent = false;
     if (isUnder18) {

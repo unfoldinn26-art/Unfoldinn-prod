@@ -1291,7 +1291,11 @@ export default function FigmaHomepage() {
            ===================================================================== */}
         <section className="w-full overflow-hidden bg-white">
           <video
-            src="/videos/unfoldinn-loop.mp4"
+            src={
+              process.env.NEXT_PUBLIC_MEDIA_BASE_URL
+                ? `${process.env.NEXT_PUBLIC_MEDIA_BASE_URL.replace(/\/+$/, '')}/videos/unfoldinn-loop.mp4`
+                : 'https://media.unfoldinn.com/videos/unfoldinn-loop.mp4'
+            }
             autoPlay
             loop
             muted

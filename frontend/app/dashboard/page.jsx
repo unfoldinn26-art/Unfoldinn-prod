@@ -278,10 +278,18 @@ export default function MenteeDashboardPage() {
         <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 pb-6">
           <div className="flex items-center gap-4 min-w-0">
             <div
-              aria-hidden="true"
-              className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-paper-2 border border-line text-ink flex items-center justify-center font-wix-display text-xl sm:text-2xl font-semibold shrink-0"
+              aria-hidden={!user.avatar}
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl overflow-hidden bg-paper-2 border border-line text-ink flex items-center justify-center font-wix-display text-xl sm:text-2xl font-semibold shrink-0"
             >
-              {user.name?.charAt(0).toUpperCase()}
+              {user.avatar ? (
+                <img
+                  src={user.avatar}
+                  alt={user.name || 'Profile'}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                user.name?.charAt(0).toUpperCase()
+              )}
             </div>
             <div className="min-w-0">
               <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-signal-deep font-semibold">

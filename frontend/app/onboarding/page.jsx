@@ -16,9 +16,12 @@ import {
   Sparkles,
   Check,
   Phone,
-  MapPin
+  MapPin,
+  Camera,
+  X
 } from 'lucide-react';
 import { useUserAuth } from '../../context/UserAuthContext';
+import AvatarCropperModal from '../../components/AvatarCropperModal';
 
 const ROLE_OPTIONS = [
   { value: 'student', label: 'Student / Young Adult', sub: 'Exploring studies, career, or next steps', icon: GraduationCap },
@@ -46,6 +49,12 @@ const SOURCE_OPTIONS = [
   'Other'
 ];
 
+const MEDIA_BASE = (process.env.NEXT_PUBLIC_MEDIA_BASE_URL || 'https://media.unfoldinn.com').replace(/\/+$/, '');
+const PRESET_AVATARS = Array.from({ length: 15 }, (_, i) => {
+  const num = String(i + 1).padStart(2, '0');
+  return `${MEDIA_BASE}/avatars/presets/avatar-${num}.webp`;
+});
+
 function OnboardingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -60,6 +69,7 @@ function OnboardingContent() {
 
   const [formData, setFormData] = useState({
     name: '',
+    avatar: '',
     userType: 'student',
     age: '',
     parentName: '',
@@ -78,6 +88,7 @@ function OnboardingContent() {
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [pendingAvatarSrc, setPendingAvatarSrc] = useState(null);
 
   useEffect(() => {
     if (!loading && !isAuthenticated) {
@@ -90,6 +101,7 @@ function OnboardingContent() {
       setFormData((prev) => ({
         ...prev,
         name: user.name || prev.name,
+        avatar: user.avatar || prev.avatar,
         userType: user.userType || prev.userType,
         age: user.age ? String(user.age) : prev.age,
         parentName: user.parentName || prev.parentName,
@@ -175,6 +187,31 @@ function OnboardingContent() {
     } else if (!user?.onboardingCompleted) {
       setPhase('welcome');
     }
+  };
+
+  const handleAvatarFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+
+    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    if (!allowed.includes(file.type)) {
+      setError('Please choose a JPG, PNG, or WebP image for your profile photo.');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 1024 * 1024) {
+      setError('Profile photo must be 1 MB or smaller.');
+      e.target.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      setPendingAvatarSrc(String(reader.result || ''));
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   const handleComplete = async (e) => {
@@ -353,6 +390,86 @@ function OnboardingContent() {
           {/* STEP 2: FULL NAME & AGE */}
           {currentStep.id === 'nameAge' && (
             <div className="space-y-4">
+              {/* Optional Profile Photo / Avatar (Preset OR Private Upload Max 1 MB) */}
+              <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/5 space-y-3">
+                <div className="flex items-center gap-4">
+                  <div className="w-14 h-14 rounded-2xl overflow-hidden bg-[#2E2A45]/10 dark:bg-white/10 border border-slate-200 dark:border-white/15 flex items-center justify-center shrink-0">
+                    {formData.avatar ? (
+                      <img
+                        src={formData.avatar}
+                        alt="Profile preview"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <User size={22} className="text-[#2E2A45] dark:text-slate-300" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-semibold text-[#1E1B2E] dark:text-white">
+                      Profile Avatar <span className="font-normal text-slate-500">(Optional)</span>
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Pick an avatar below or upload your own (max 1 MB, private to you &amp; mentor).
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-white/10 border border-slate-200 dark:border-white/15 text-xs font-semibold text-[#1E1B2E] dark:text-white cursor-pointer hover:border-[#D97724] transition-colors">
+                        <Camera size={13} />
+                        <span>{formData.avatar?.startsWith('data:') ? 'Change Photo' : 'Upload & Crop'}</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          onChange={handleAvatarFileChange}
+                          className="sr-only"
+                        />
+                      </label>
+                      {formData.avatar && (
+                        <button
+                          type="button"
+                          onClick={() => setFormData((p) => ({ ...p, avatar: '' }))}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs text-slate-500 hover:text-red-600 transition-colors"
+                        >
+                          <X size={13} />
+                          <span>Remove</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 15 Preset Avatars Grid */}
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-2">
+                    Or choose an Unfoldinn avatar
+                  </p>
+                  <div className="grid grid-cols-5 sm:grid-cols-8 gap-2">
+                    {PRESET_AVATARS.map((url, idx) => {
+                      const selected = formData.avatar === url;
+                      return (
+                        <button
+                          key={url}
+                          type="button"
+                          onClick={() => setFormData((p) => ({ ...p, avatar: url }))}
+                          aria-label={`Select preset avatar ${idx + 1}`}
+                          aria-pressed={selected}
+                          className={`relative aspect-square rounded-xl overflow-hidden border-2 transition-all hover:scale-105 ${
+                            selected
+                              ? 'border-[#D97724] ring-2 ring-[#D97724]/30 scale-105'
+                              : 'border-transparent hover:border-slate-300 dark:hover:border-white/30'
+                          }`}
+                        >
+                          <img
+                            src={url}
+                            alt={`Avatar ${idx + 1}`}
+                            loading="lazy"
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
                   Full Name *
@@ -633,6 +750,15 @@ function OnboardingContent() {
           </div>
         </div>
       </div>
+
+      <AvatarCropperModal
+        src={pendingAvatarSrc}
+        onCancel={() => setPendingAvatarSrc(null)}
+        onApply={(croppedWebp) => {
+          setFormData((p) => ({ ...p, avatar: croppedWebp }));
+          setPendingAvatarSrc(null);
+        }}
+      />
     </div>
   );
 }

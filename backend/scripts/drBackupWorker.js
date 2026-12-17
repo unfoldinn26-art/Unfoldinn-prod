@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const { prisma } = require('../config/prisma');
+const { isR2Configured, uploadBufferToR2 } = require('../services/r2Storage');
 
 /**
  * Standalone Scheduled Disaster-Recovery Backup Worker (18:29 UTC = 23:59 IST)
@@ -210,10 +211,40 @@ async function runDisasterRecoveryBackup({ syncMongoMirror = false } = {}) {
       .update(JSON.stringify(manifestPayload))
       .digest('hex');
 
+    const manifestJsonBuffer = Buffer.from(
+      JSON.stringify({ ...manifestPayload, manifestHmac }, null, 2),
+      'utf8'
+    );
     const archivePath = path.join(backupDir, backupKey);
     const manifestPath = path.join(backupDir, `${backupKey}.manifest.json`);
     fs.writeFileSync(archivePath, finalArchiveBuffer);
-    fs.writeFileSync(manifestPath, JSON.stringify({ ...manifestPayload, manifestHmac }, null, 2));
+    fs.writeFileSync(manifestPath, manifestJsonBuffer);
+
+    let r2Uploaded = false;
+    if (isR2Configured()) {
+      await Promise.all([
+        uploadBufferToR2({
+          buffer: finalArchiveBuffer,
+          objectKey: `backups/${backupKey}`,
+          contentType: 'application/octet-stream',
+          cacheControl: 'private, no-store',
+          visibility: 'PRIVATE',
+          purpose: 'dr_backup',
+          registerAsset: false
+        }),
+        uploadBufferToR2({
+          buffer: manifestJsonBuffer,
+          objectKey: `backups/${backupKey}.manifest.json`,
+          contentType: 'application/json',
+          cacheControl: 'private, no-store',
+          visibility: 'PRIVATE',
+          purpose: 'dr_backup_manifest',
+          registerAsset: false
+        })
+      ]);
+      r2Uploaded = true;
+      console.log(`☁️  [DR Backup] Uploaded encrypted dump & manifest to R2: backups/${backupKey}`);
+    }
 
     await prisma.backupRun.update({
       where: { id: backupRun.id },
@@ -255,6 +286,7 @@ async function runDisasterRecoveryBackup({ syncMongoMirror = false } = {}) {
     const verifiedRun = await prisma.backupRun.update({
       where: { id: backupRun.id },
       data: {
+        storageProvider: r2Uploaded ? 'cloudflare_r2' : 'encrypted_vault',
         status: 'RESTORE_VERIFIED',
         restoreTested: true,
         restoreTestedAt: new Date(),

@@ -31,6 +31,7 @@ const { authLimiter, honeypotMiddleware, getClientIp } = require('../middleware/
 const { verifyCaptcha } = require('../middleware/captcha');
 const { writeAuditLog } = require('../services/auditAndConsentService');
 const { mightExistEmail, addEmailToBloom } = require('../utils/bloomFilter');
+const { isR2Configured, uploadBase64FileToR2 } = require('../services/r2Storage');
 
 const generateToken = (id, tokenVersion = 0) => {
   return jwt.sign({ id, tokenType: 'admin', tokenVersion }, process.env.JWT_SECRET, {
@@ -870,6 +871,59 @@ router.put('/bookings/:id/summary', protectAdmin, async (req, res, next) => {
     res.status(200).json({
       success: true,
       data: updatedSummary
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// @route   POST /api/admin/media
+// @desc    Upload mentoring worksheets, PDFs, or resource cover images to Cloudflare R2
+// @access  Private (Admin)
+router.post('/media', protectAdmin, async (req, res, next) => {
+  try {
+    if (!isR2Configured()) {
+      return res.status(503).json({
+        success: false,
+        error: 'Cloudflare R2 storage is not configured on this server.'
+      });
+    }
+    const { dataUri, folder = 'resources', prefix = 'material', visibility = 'PUBLIC' } = req.body || {};
+    if (!dataUri) {
+      return res.status(400).json({ success: false, error: 'dataUri is required.' });
+    }
+    const allowedFolders = ['resources', 'worksheets', 'testimonials', 'avatars'];
+    const safeFolder = allowedFolders.includes(folder) ? folder : 'resources';
+    const safeVisibility = visibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC';
+
+    const uploaded = await uploadBase64FileToR2(dataUri, {
+      folder: safeFolder,
+      prefix,
+      visibility: safeVisibility
+    });
+    res.status(201).json({ success: true, data: uploaded });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// @route   GET /api/admin/media
+// @desc    List uploaded MediaAsset records stored in Cloudflare R2
+// @access  Private (Admin)
+router.get('/media', protectAdmin, async (req, res, next) => {
+  try {
+    const assets = await prisma.mediaAsset.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 100
+    });
+    const publicBase = (process.env.R2_PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+    res.status(200).json({
+      success: true,
+      count: assets.length,
+      data: assets.map((a) => ({
+        ...a,
+        url: publicBase ? `${publicBase}/${a.objectKey}` : null
+      }))
     });
   } catch (error) {
     next(error);
