@@ -96,6 +96,12 @@ function OnboardingContent() {
   }, [loading, isAuthenticated, router, initialNext]);
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [stepIdx, phase]);
+
+  useEffect(() => {
     if (user) {
       setFormData((prev) => ({
         ...prev,
@@ -341,12 +347,6 @@ function OnboardingContent() {
               Saved once — you won&apos;t be asked this again when booking future conversations.
             </p>
           </div>
-
-          {error && (
-            <div role="alert" className="p-3.5 rounded-xl bg-signal-soft border border-signal/40 text-signal-deep text-xs font-medium">
-              {error}
-            </div>
-          )}
 
           {/* STEP 1: ROLE */}
           {currentStep.id === 'role' && (
@@ -709,6 +709,12 @@ function OnboardingContent() {
                   . I understand Unfoldinn offers structured personal mentoring, not medical or clinical therapy.
                 </span>
               </label>
+            </div>
+          )}
+
+          {error && (
+            <div role="alert" className="p-3.5 rounded-xl bg-signal-soft border border-signal/40 text-signal-deep text-xs font-medium">
+              {error}
             </div>
           )}
 

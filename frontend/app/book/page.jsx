@@ -109,6 +109,12 @@ export default function BookPage() {
 
   // Interactive step-by-step booking state (ONLY session-specific questions!)
   const [stepIdx, setStepIdx] = useState(0);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [stepIdx]);
   const [sessionForm, setSessionForm] = useState({
     topic: '',
     usefulGoal: '',
@@ -1079,6 +1085,12 @@ export default function BookPage() {
                   . <span className="text-[#D97724] font-bold">*</span>
                 </span>
               </label>
+            </div>
+          )}
+
+          {status.error && (
+            <div role="alert" className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-medium">
+              {status.error}
             </div>
           )}
 
