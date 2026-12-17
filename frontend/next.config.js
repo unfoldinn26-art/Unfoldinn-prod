@@ -23,6 +23,7 @@ const connectSrcOrigins = Array.from(
     'https://sandbox.cashfree.com',
     'https://payments.cashfree.com',
     'https://payments-test.cashfree.com',
+    'https://media.unfoldinn.com',
   ])
 ).join(' ');
 
@@ -30,7 +31,8 @@ const cspDirectives = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''} https://accounts.google.com https://www.google.com https://www.gstatic.com https://sdk.cashfree.com`,
   "style-src 'self' 'unsafe-inline' https://accounts.google.com",
-  "img-src 'self' data: blob: https://*.googleusercontent.com https://www.gstatic.com",
+  "img-src 'self' data: blob: https://*.googleusercontent.com https://www.gstatic.com https://media.unfoldinn.com",
+  "media-src 'self' https://media.unfoldinn.com",
   "font-src 'self' data:",
   `connect-src ${connectSrcOrigins}`,
   "frame-src 'self' https://accounts.google.com https://www.google.com https://recaptcha.google.com https://sdk.cashfree.com https://api.cashfree.com https://payments.cashfree.com https://payments-test.cashfree.com",

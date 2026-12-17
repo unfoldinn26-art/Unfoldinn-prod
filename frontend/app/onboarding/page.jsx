@@ -62,9 +62,8 @@ function OnboardingContent() {
 
   const { user, loading, isAuthenticated, completeOnboarding } = useUserAuth();
 
-  // Choice screen shown first for brand-new users: 'welcome' | 'quest'
-  const [phase, setPhase] = useState('welcome');
-  const [targetDestination, setTargetDestination] = useState(initialNext);
+  // Start directly on the 6-step setup; show 'done' choice screen after first-time completion
+  const [phase, setPhase] = useState('quest');
   const [stepIdx, setStepIdx] = useState(0);
 
   const [formData, setFormData] = useState({
@@ -184,8 +183,6 @@ function OnboardingContent() {
     setError('');
     if (safeStepIdx > 0) {
       setStepIdx(safeStepIdx - 1);
-    } else if (!user?.onboardingCompleted) {
-      setPhase('welcome');
     }
   };
 
@@ -222,13 +219,18 @@ function OnboardingContent() {
       return;
     }
 
+    const wasAlreadyOnboarded = Boolean(user?.onboardingCompleted);
     setSubmitting(true);
     try {
       await completeOnboarding({
         ...formData,
         age: formData.age ? Number(formData.age) : undefined
       });
-      router.push(targetDestination);
+      if (wasAlreadyOnboarded) {
+        router.push(initialNext);
+      } else {
+        setPhase('done');
+      }
     } catch (err) {
       setError(err.message || 'Could not save your profile. Please try again.');
     } finally {
@@ -247,32 +249,28 @@ function OnboardingContent() {
   }
 
   // =========================================================================
-  // WELCOME CHOICE SCREEN (First-Time Signup: Start Conversation vs Profile)
+  // POST-SETUP CHOICE SCREEN (After Question 6 of 6: Start Conversation vs Profile)
   // =========================================================================
-  if (phase === 'welcome') {
+  if (phase === 'done') {
     return (
       <div className="min-h-[82vh] flex items-center justify-center px-4 py-14 bg-gradient-to-b from-[#FAF8FF] via-white to-[#FFF8F2] dark:from-[#0f0e17] dark:via-[#141221] dark:to-[#0f0e17]">
         <div className="max-w-2xl w-full space-y-8 text-center">
           <div className="space-y-3">
             <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#EDE7FF] dark:bg-white/10 text-[#2E2A45] dark:text-[#D5C9F7] text-xs font-semibold tracking-wide">
-              <Sparkles size={13} className="text-[#D97724]" /> Welcome to Unfoldinn
+              <Sparkles size={13} className="text-[#D97724]" /> Profile Setup Complete
             </span>
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#1E1B2E] dark:text-white">
-              Hey {firstName}, what would you like to do first?
+              You&apos;re all set, {firstName}! What would you like to do next?
             </h1>
             <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 max-w-lg mx-auto">
-              You only set up your profile once — takes under 45 seconds, one quick question at a time.
+              Your profile is saved — you won&apos;t be asked these details again.
             </p>
           </div>
 
           <div className="grid sm:grid-cols-2 gap-4 text-left">
             <button
               type="button"
-              onClick={() => {
-                setTargetDestination('/book');
-                setPhase('quest');
-                setStepIdx(0);
-              }}
+              onClick={() => router.push('/book')}
               style={{ backgroundColor: '#2E2A45', color: '#ffffff' }}
               className="group relative p-6 rounded-3xl bg-[#2E2A45] text-white shadow-xl hover:shadow-2xl hover:-translate-y-1 transition-all duration-200 border border-white/15"
             >
@@ -284,17 +282,13 @@ function OnboardingContent() {
                 <ArrowRight size={18} className="text-amber-300 group-hover:translate-x-1 transition-transform" />
               </h2>
               <p className="text-xs sm:text-sm text-white/80 leading-relaxed">
-                Answer a few quick prompts &amp; jump straight into booking your 1-on-1 mentoring session.
+                Jump straight into picking a slot and booking your 1-on-1 mentoring session.
               </p>
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                setTargetDestination('/dashboard');
-                setPhase('quest');
-                setStepIdx(0);
-              }}
+              onClick={() => router.push('/dashboard')}
               className="group relative p-6 rounded-3xl bg-white dark:bg-[#1B182C] text-[#1E1B2E] dark:text-white shadow-md hover:shadow-xl hover:-translate-y-1 transition-all duration-200 border border-slate-200 dark:border-white/10"
             >
               <div className="w-12 h-12 rounded-2xl bg-[#EDE7FF] dark:bg-white/10 text-[#2E2A45] dark:text-amber-300 flex items-center justify-center mb-5 group-hover:scale-105 transition-transform">
@@ -305,7 +299,7 @@ function OnboardingContent() {
                 <ArrowRight size={18} className="text-[#D97724] group-hover:translate-x-1 transition-transform" />
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-300 leading-relaxed">
-                Complete your quick profile setup and head to your personal Mentee Dashboard.
+                Visit your personal Mentee Dashboard to view sessions, credits, and plans.
               </p>
             </button>
           </div>

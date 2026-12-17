@@ -493,7 +493,10 @@ function renderBrandEmailLayout({
     !config.frontendUrl.includes('127.0.0.1')
       ? config.frontendUrl
       : 'https://www.unfoldinn.com';
-  const logoUrl = `${publicAssetBaseUrl}/logo.jpg`;
+  const mediaBase = (process.env.R2_PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const logoUrl = mediaBase
+    ? `${mediaBase}/brand/unfoldinn-email-logo.png`
+    : `${publicAssetBaseUrl}/logo/unfoldinn-email-logo.png`;
 
   const rowsHtml =
     detailsRows.length > 0
