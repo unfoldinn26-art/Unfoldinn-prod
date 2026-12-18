@@ -75,11 +75,11 @@
   }
 
   .btn-editorial {
-    @apply inline-flex min-h-[44px] items-center justify-center gap-2.5 rounded-full bg-ink px-6 py-3 text-sm font-medium text-paper transition-all duration-300 ease-editorial hover:bg-ink-2 active:scale-[0.98];
+    @apply inline-flex min-h-[48px] items-center justify-center gap-3 rounded-full bg-ink px-7 py-3 font-wix-text text-[14px] font-semibold leading-[21px] text-paper transition-all duration-300 ease-editorial hover:bg-ink-2 active:scale-[0.98];
   }
 
   .btn-editorial-outline {
-    @apply inline-flex min-h-[44px] items-center justify-center gap-2.5 rounded-full border border-line bg-paper px-6 py-3 text-sm font-medium text-ink transition-all duration-300 ease-editorial hover:border-ink hover:bg-paper-2 active:scale-[0.98];
+    @apply inline-flex min-h-[48px] items-center justify-center gap-3 rounded-full border border-line bg-paper px-7 py-3 font-wix-text text-[14px] font-semibold leading-[21px] text-ink transition-all duration-300 ease-editorial hover:border-ink hover:bg-paper-2 active:scale-[0.98];
   }
 
   /* Editorial body copy. */
@@ -272,17 +272,17 @@ html.dark button.bg-\[\#29253a\]:hover {
 
 html.dark .card-editorial {
   background-color: #1d192b;
-  border-color: #342d49;
+  border-color: #4b4268;
 }
 
-/* Dividers & borders */
+/* Crisp visible strokes & borders in dark mode */
 html.dark .border-line,
 html.dark .border-\[\#e5dfef\] {
-  border-color: #342d49;
+  border-color: #4b4268;
 }
 
 html.dark .bg-line {
-  background-color: #342d49;
+  background-color: #4b4268;
 }
 
 /* Floating Navbar in Dark Mode */
@@ -302,12 +302,12 @@ html.dark .btn-editorial:hover {
 }
 
 html.dark .btn-editorial-outline {
-  background-color: rgba(246, 180, 125, 0.1);
+  background-color: rgba(250, 248, 255, 0.06);
   color: #faf8ff;
-  border-color: #342d49;
+  border-color: #5c527a;
 }
 html.dark .btn-editorial-outline:hover {
-  background-color: rgba(246, 180, 125, 0.18);
+  background-color: rgba(246, 180, 125, 0.16);
   border-color: #f6b47d;
 }
 
@@ -321,7 +321,7 @@ html.dark textarea,
 html.dark select {
   background-color: #1d192b;
   color: #faf8ff;
-  border-color: #342d49;
+  border-color: #4b4268;
 }
 
 html.dark .field:focus,

@@ -272,8 +272,8 @@ function ClarityPromptButton({ item, active, onActivate, reducedMotion }) {
         onMouseEnter={onActivate}
         className={`group relative flex min-h-[68px] sm:min-h-[84px] w-full items-center justify-between rounded-[15px] border px-4 py-3 sm:px-5 sm:py-4 transition-all duration-500 sm:h-[93px] sm:px-[29px] ${
           active
-            ? 'border-[#765c9c] bg-[#faf8ff] shadow-[0_12px_28px_-6px_rgba(41,37,58,0.1)] dark:border-[#f6b47d] dark:bg-[#241f35]'
-            : 'border-[#e5dfef] bg-white hover:border-[#765c9c]/70 hover:bg-[#faf8ff]/70 dark:border-[#342d49] dark:bg-[#1d192b]'
+            ? 'border-[#e39a5d] bg-[linear-gradient(120deg,#ffffff_0%,#fffaf0_55%,rgba(255,231,154,0.42)_100%)] shadow-[0_12px_28px_-6px_rgba(227,154,93,0.18)] dark:border-[#f6b47d] dark:bg-[#241f35]'
+            : 'border-[#e5dfef] bg-white hover:border-[#e39a5d]/80 hover:bg-[linear-gradient(120deg,#ffffff_0%,#fffaf0_55%,rgba(255,231,154,0.38)_100%)] dark:border-[#4b4268] dark:bg-[#1d192b]'
         }`}
       >
         <div className="pr-3">
@@ -313,6 +313,60 @@ export default function FigmaHomepage() {
   const [marqueePaused, setMarqueePaused] = useState(false);
   const [testimonials, setTestimonials] = useState(STUDENT_MARQUEE_CARDS);
   const [openFaq, setOpenFaq] = useState(0);
+  const [scrollVideoRef, setScrollVideoRef] = useState(null);
+  const [scrollVideoSectionRef, setScrollVideoSectionRef] = useState(null);
+
+  // HyperFrames 60fps lerp scroll-scrubbed video playback (paired with all-keyframe MP4)
+  useEffect(() => {
+    const video = scrollVideoRef;
+    const section = scrollVideoSectionRef;
+    if (!video || !section || rm) return;
+
+    let rafId = null;
+    let targetTime = 0;
+    let currentSmoothTime = 0;
+
+    const computeTarget = () => {
+      if (!video.duration || Number.isNaN(video.duration)) return;
+      const rect = section.getBoundingClientRect();
+      const vh = window.innerHeight || 800;
+      const totalTravel = vh + rect.height;
+      const rawProgress = (vh - rect.top) / Math.max(totalTravel, 1);
+      const progress = Math.max(0, Math.min(1, rawProgress));
+      targetTime = progress * video.duration;
+    };
+
+    const tick = () => {
+      if (video.duration && !Number.isNaN(video.duration)) {
+        const diff = targetTime - currentSmoothTime;
+        if (Math.abs(diff) > 0.004) {
+          currentSmoothTime += diff * 0.16;
+          video.currentTime = currentSmoothTime;
+          rafId = window.requestAnimationFrame(tick);
+          return;
+        }
+      }
+      rafId = null;
+    };
+
+    const onScroll = () => {
+      computeTarget();
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    video.pause();
+    computeTarget();
+    currentSmoothTime = targetTime;
+    window.addEventListener('scroll', onScroll, { passive: true });
+    video.addEventListener('loadedmetadata', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      video.removeEventListener('loadedmetadata', onScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [scrollVideoRef, scrollVideoSectionRef, rm]);
 
   // Load admin-managed testimonials (photo, quote, post link) with curated fallback
   useEffect(() => {
@@ -407,12 +461,12 @@ export default function FigmaHomepage() {
             />
 
             <div className="relative grid grid-cols-1 items-center gap-7 lg:grid-cols-12 lg:gap-12">
-              {/* Left Copy Column (w=577px in Figma) */}
+              {/* Left Copy Column (on mobile: second; on desktop: first) */}
               <motion.div
                 initial={rm ? false : { opacity: 0, y: 18 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={FIGMA_EASE_OUT_500}
-                className="lg:col-span-6"
+                className="order-2 lg:order-1 lg:col-span-6"
               >
                 <div className="inline-flex items-center gap-[8px]">
                   <span className="h-[7px] w-[7px] rounded-full bg-[#f6b47d]" />
@@ -473,8 +527,8 @@ export default function FigmaHomepage() {
                 </div>
               </motion.div>
 
-              {/* Right 4-Panel Asymmetric Geometric Photo Collage (Figma 1:56 -> ON_HOVER CHANGE_TO 1:79, GENTLE 1.28s) */}
-              <div className="lg:col-span-6">
+              {/* Right 4-Panel Asymmetric Geometric Photo Collage (on mobile: first; on desktop: second) */}
+              <div className="order-1 lg:order-2 lg:col-span-6">
                 <motion.div
                   onMouseEnter={() => setHeroCollageHovered(true)}
                   onMouseLeave={() => setHeroCollageHovered(false)}
@@ -569,9 +623,11 @@ export default function FigmaHomepage() {
                     </div>
                   </div>
 
-                  {/* Triple Sparkle Cluster Bottom-Left (Figma 1:73) */}
-                  <div
+                  {/* Triple Sparkle Cluster Bottom-Left (Figma 1:73 continuous gentle float) */}
+                  <motion.div
                     aria-hidden="true"
+                    animate={rm ? undefined : { y: [0, -5, 0], rotate: [0, 3, 0] }}
+                    transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
                     className="pointer-events-none absolute -bottom-4 -left-7 flex items-end"
                   >
                     <img src="/icons/sparkle-star.svg" alt="" width={40} height={40} />
@@ -589,7 +645,7 @@ export default function FigmaHomepage() {
                       height={12}
                       className="ml-6 mb-1 opacity-75"
                     />
-                  </div>
+                  </motion.div>
                 </motion.div>
               </div>
             </div>
@@ -760,7 +816,13 @@ export default function FigmaHomepage() {
             3. WHEN THE WAY FORWARD FEELS UNCERTAIN (Figma TopSection 1:3564)
                ON_HOVER -> CHANGE_TO 1:985 / 1:990 (GENTLE 0.64s)
            ===================================================================== */}
-        <section className="relative mx-auto max-w-[1280px] px-6 py-10 sm:px-10 sm:py-16 lg:px-[80px]">
+        <motion.section
+          initial={rm ? false : { opacity: 0, y: 24 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.12 }}
+          transition={FIGMA_EASE_OUT_500}
+          className="relative mx-auto max-w-[1280px] px-6 py-10 sm:px-10 sm:py-16 lg:px-[80px]"
+        >
           <div className="relative flex flex-wrap items-center justify-between gap-6">
             {/* Thin left decorative lime horizontal line (Figma 1:3569) */}
             <div
@@ -842,13 +904,19 @@ export default function FigmaHomepage() {
               />
             </motion.div>
           </div>
-        </section>
+        </motion.section>
 
         {/* =====================================================================
             4. WHAT WOULD YOU LIKE CLARITY ON? (Figma Html -> Body 1:3446)
                7 Prompt Cards (ON_HOVER GENTLE 1.28s) + 6-Card Floating Collage (MOUSE_ENTER GENTLE 1.28s)
            ===================================================================== */}
-        <section className="mx-auto max-w-[1280px] px-6 py-10 sm:px-10 sm:py-16 lg:px-[72px]">
+        <motion.section
+          initial={rm ? false : { opacity: 0, y: 24 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.12 }}
+          transition={FIGMA_EASE_OUT_500}
+          className="mx-auto max-w-[1280px] px-6 py-10 sm:px-10 sm:py-16 lg:px-[72px]"
+        >
           <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
             <div className="max-w-[754px]">
               <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#765c9c] dark:text-[#c7b1ea]">
@@ -1004,13 +1072,19 @@ export default function FigmaHomepage() {
               </motion.div>
             </motion.div>
           </div>
-        </section>
+        </motion.section>
 
         {/* =====================================================================
             5. WHY CONVERSATION MATTERS / PAUSE ORB (Figma 1:3472 -> 1:2599)
                AFTER_DELAY 0.3s -> CHANGE_TO 1:363 (GENTLE 2.56s) + Group 18 ON_HOVER (0.3s EASE_OUT)
            ===================================================================== */}
-        <section className="bg-[#f5f0ff] py-12 sm:py-20 dark:bg-[#1d192b]">
+        <motion.section
+          initial={rm ? false : { opacity: 0, y: 24 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.12 }}
+          transition={FIGMA_EASE_OUT_500}
+          className="bg-[#f5f0ff] py-12 sm:py-20 dark:bg-[#1d192b]"
+        >
           <div className="mx-auto grid max-w-[1280px] grid-cols-1 items-center gap-12 px-6 sm:px-10 lg:grid-cols-12 lg:px-[80px]">
             <div className="lg:col-span-6">
               <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#765c9c] dark:text-[#c7b1ea]">
@@ -1116,13 +1190,19 @@ export default function FigmaHomepage() {
               </motion.div>
             </div>
           </div>
-        </section>
+        </motion.section>
 
         {/* =====================================================================
             6. MEET DEEPAK SOGANI (Figma 1:3478 -> 1:2619)
                Arch Portrait MOUSE_ENTER / whileInView -> CHANGE_TO 1:400 (GENTLE 1.28s)
            ===================================================================== */}
-        <section className="mx-auto max-w-[1240px] px-6 py-12 sm:px-10 sm:py-20">
+        <motion.section
+          initial={rm ? false : { opacity: 0, y: 24 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.12 }}
+          transition={FIGMA_EASE_OUT_500}
+          className="mx-auto max-w-[1240px] px-6 py-12 sm:px-10 sm:py-20"
+        >
           <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
             <div className="lg:col-span-5">
               <motion.div
@@ -1193,7 +1273,7 @@ export default function FigmaHomepage() {
               </div>
             </div>
           </div>
-        </section>
+        </motion.section>
 
         {/* =====================================================================
             7. HOW A CONVERSATION MOVES FORWARD (Figma Process 1:3479)
@@ -1287,17 +1367,19 @@ export default function FigmaHomepage() {
         </section>
 
         {/* =====================================================================
-            7B. CONTINUOUS LOOP VIDEO (Figma Slide 16:9 - 1, id 1:3178 / 1:3676)
+            7B. HYPERFRAMES SCROLL-SCRUBBED VIDEO (Plays smoothly with page scroll)
            ===================================================================== */}
-        <section className="w-full overflow-hidden bg-white">
+        <section
+          ref={setScrollVideoSectionRef}
+          className="w-full overflow-hidden bg-white dark:bg-[#14111e]"
+        >
           <video
+            ref={setScrollVideoRef}
             src={
               process.env.NEXT_PUBLIC_MEDIA_BASE_URL
-                ? `${process.env.NEXT_PUBLIC_MEDIA_BASE_URL.replace(/\/+$/, '')}/videos/unfoldinn-loop.mp4`
-                : 'https://media.unfoldinn.com/videos/unfoldinn-loop.mp4'
+                ? `${process.env.NEXT_PUBLIC_MEDIA_BASE_URL.replace(/\/+$/, '')}/videos/unfoldinn-loop.mp4?v=scrub`
+                : 'https://media.unfoldinn.com/videos/unfoldinn-loop.mp4?v=scrub'
             }
-            autoPlay
-            loop
             muted
             playsInline
             preload="auto"
@@ -1310,7 +1392,13 @@ export default function FigmaHomepage() {
             8. WHAT CAN CHANGE THROUGH MENTORING? (Figma 1:2704 / 1:3493)
                5 Article Cards (227x231) -> ON_HOVER CHANGE_TO 1:708..1:791 (GENTLE 1.28s)
            ===================================================================== */}
-        <section className="mx-auto max-w-[1240px] px-6 py-12 sm:px-10 sm:py-20">
+        <motion.section
+          initial={rm ? false : { opacity: 0, y: 24 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.12 }}
+          transition={FIGMA_EASE_OUT_500}
+          className="mx-auto max-w-[1240px] px-6 py-12 sm:px-10 sm:py-20"
+        >
           <div className="max-w-[760px]">
             <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#765c9c] dark:text-[#c7b1ea]">
               Possibilities, not promises
@@ -1333,7 +1421,7 @@ export default function FigmaHomepage() {
                   key={o.num}
                   whileHover={rm ? undefined : { y: -6, scale: 1.015 }}
                   transition={FIGMA_GENTLE_1280}
-                  className="group flex min-h-[231px] flex-col justify-between rounded-[22px] border border-[#e5dfef] bg-white p-6 shadow-[0_2px_10px_rgba(41,37,58,0.03)] transition-colors duration-500 hover:border-[#765c9c]/60 hover:bg-[#faf8ff] dark:border-[#342d49] dark:bg-[#1d192b] dark:hover:bg-[#251f38]"
+                  className="group flex min-h-[231px] flex-col justify-between rounded-[22px] border border-[#e5dfef] bg-white p-6 shadow-[0_2px_10px_rgba(41,37,58,0.03)] transition-all duration-500 hover:border-[#e39a5d]/80 hover:bg-[radial-gradient(circle_at_72%_28%,rgba(255,231,154,0.48)_0%,rgba(255,250,240,0.85)_48%,#ffffff_100%)] hover:shadow-[0_14px_30px_-8px_rgba(227,154,93,0.22)] dark:border-[#4b4268] dark:bg-[#1d192b] dark:hover:border-[#f6b47d] dark:hover:bg-[#251f38]"
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-[11px] font-semibold text-[#765c9c] dark:text-[#c7b1ea]">
@@ -1355,13 +1443,19 @@ export default function FigmaHomepage() {
               );
             })}
           </div>
-        </section>
+        </motion.section>
 
         {/* =====================================================================
             9. FOR PARENTS & FOR INSTITUTIONS SPLIT CARDS (Figma 1:2753 / 1:3512)
                583x380 each -> ON_HOVER CHANGE_TO 1:814 / 1:841 (GENTLE 1.28s)
            ===================================================================== */}
-        <section className="mx-auto max-w-[1240px] px-6 py-8 sm:px-10">
+        <motion.section
+          initial={rm ? false : { opacity: 0, y: 24 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.12 }}
+          transition={FIGMA_EASE_OUT_500}
+          className="mx-auto max-w-[1240px] px-6 py-8 sm:px-10"
+        >
           <div className="grid grid-cols-1 gap-[24px] md:grid-cols-2">
             {/* For Parents */}
             <motion.div
@@ -1431,14 +1525,20 @@ export default function FigmaHomepage() {
               </Link>
             </motion.div>
           </div>
-        </section>
+        </motion.section>
 
         {/* =====================================================================
             10. STUDENT VOICES + FLOATING BADGE PORTRAIT + CONTINUOUS MARQUEE
                 (Figma 1:2974 / 1:3643: Group 38 ON_HOVER 0.5s EASE_OUT +
                  Component 1 AFTER_DELAY 0.5s -> LINEAR 10s marquee)
            ===================================================================== */}
-        <section className="relative overflow-hidden py-12 sm:py-20">
+        <motion.section
+          initial={rm ? false : { opacity: 0, y: 24 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.1 }}
+          transition={FIGMA_EASE_OUT_500}
+          className="relative overflow-hidden py-12 sm:py-20"
+        >
           {/* Figma background soft ellipses (Ellipse 4 & Ellipse 3) */}
           <div
             aria-hidden="true"
@@ -1607,21 +1707,16 @@ export default function FigmaHomepage() {
                           />
                         </div>
 
-                        {/* Bottom copy & subtle indicator dots (Figma Frame 1014) */}
+                        {/* Bottom copy & subtle indicator dots (Qualification removed so card text stays even) */}
                         <div className="absolute inset-x-4 bottom-4">
-                          <p className="line-clamp-2 font-wix-text text-[11px] leading-[1.45] text-[#e5dfef]">
+                          <p className="line-clamp-3 font-wix-text text-[11.5px] leading-[1.45] text-[#e5dfef]">
                             &ldquo;{s.quote}&rdquo;
                           </p>
-                          <div className="mt-2 flex items-end justify-between gap-2">
-                            <div>
-                              <div className="font-wix-display text-[14.5px] font-semibold leading-tight text-white">
-                                {s.name}
-                              </div>
-                              <div className="mt-0.5 font-wix-text text-[10px] text-[#f6b47d]">
-                                {s.meta}
-                              </div>
+                          <div className="mt-2.5 flex items-center justify-between gap-2">
+                            <div className="font-wix-display text-[14.5px] font-semibold leading-tight text-white">
+                              {s.name}
                             </div>
-                            <div aria-hidden="true" className="flex items-center gap-1 pb-1">
+                            <div aria-hidden="true" className="flex items-center gap-1 shrink-0">
                               <span className="h-1.5 w-3 rounded-full bg-[#ffe79a]" />
                               <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
                               <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
@@ -1654,13 +1749,19 @@ export default function FigmaHomepage() {
               </div>
             </div>
           </div>
-        </section>
+        </motion.section>
 
         {/* =====================================================================
             11. FREQUENTLY ASKED QUESTIONS (Figma Frame 1016 / 1:2920)
                 Outer textured canvas + Rounded inner container + Left Illustration + Right Accordion
            ===================================================================== */}
-        <section className="relative overflow-hidden bg-[#29253a] px-4 py-14 text-white sm:px-10 sm:py-16">
+        <motion.section
+          initial={rm ? false : { opacity: 0, y: 24 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.1 }}
+          transition={FIGMA_EASE_OUT_500}
+          className="relative overflow-hidden bg-[#29253a] px-4 py-14 text-white sm:px-10 sm:py-16"
+        >
           <img
             src="/images/faq/faq-backdrop.webp"
             alt=""
@@ -1725,12 +1826,16 @@ export default function FigmaHomepage() {
               </div>
             </div>
           </div>
-        </section>
+        </motion.section>
 
         {/* =====================================================================
             12. FINAL CTA (Figma 1:3167 / 1:3671 — 1280x343)
            ===================================================================== */}
-        <section
+        <motion.section
+          initial={rm ? false : { opacity: 0, y: 20 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.15 }}
+          transition={FIGMA_EASE_OUT_500}
           className="flex min-h-[240px] sm:min-h-[343px] items-center justify-center px-6 py-10 sm:py-16 text-center sm:px-10"
           style={{
             backgroundImage:
@@ -1751,7 +1856,7 @@ export default function FigmaHomepage() {
               <FigmaPrimaryLink href="/book" label="Start a conversation" reducedMotion={rm} />
             </div>
           </div>
-        </section>
+        </motion.section>
       </div>
     </>
   );
