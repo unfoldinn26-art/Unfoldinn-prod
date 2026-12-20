@@ -1,5 +1,5 @@
 export const metadata = {
-  title: 'Start a Conversation | Unfoldinn — Deepak Sogani',
+  title: 'Start a Conversation — Deepak Sogani',
   description:
     'Start a conversation with Deepak Sogani. No preparation needed. Tell us what is on your mind. Your first introductory conversation is complimentary.',
   keywords: [

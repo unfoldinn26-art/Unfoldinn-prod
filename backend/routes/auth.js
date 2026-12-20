@@ -15,7 +15,7 @@ const {
   getGoogleIntegrationStatus,
   ensureBookingCalendarAndMeet
 } = require('../services/googleMeetService');
-const { releaseSlotLock } = require('../services/slotLockService');
+const { acquireAtomicSlotLock, releaseSlotLock } = require('../services/slotLockService');
 const { normalizePhone10, sendPhoneOtpSms, isSmsGatewayConfigured } = require('../services/phoneOtp');
 const { protectUser, protectAdmin } = require('../middleware/auth');
 const { authLimiter, honeypotMiddleware, getClientIp, createTargetRateLimiter } = require('../middleware/security');
@@ -151,7 +151,7 @@ async function verifyGoogleCredential({ credential, accessToken }) {
     }
     const payload = await resp.json();
 
-    if (process.env.GOOGLE_CLIENT_ID && payload.aud !== process.env.GOOGLE_CLIENT_ID) {
+    if (!process.env.GOOGLE_CLIENT_ID || payload.aud !== process.env.GOOGLE_CLIENT_ID) {
       throw new Error('Google token client ID mismatch');
     }
     if (!payload.email || payload.email_verified === 'false') {
@@ -165,26 +165,7 @@ async function verifyGoogleCredential({ credential, accessToken }) {
     };
   }
 
-  if (accessToken) {
-    const resp = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-      headers: { Authorization: `Bearer ${accessToken}` }
-    });
-    if (!resp.ok) {
-      throw new Error('Invalid Google access token');
-    }
-    const payload = await resp.json();
-    if (!payload.email || !payload.email_verified) {
-      throw new Error('Google account email is not verified');
-    }
-    return {
-      googleId: payload.sub,
-      email: payload.email.toLowerCase(),
-      name: payload.name || payload.given_name || payload.email.split('@')[0],
-      avatar: payload.picture || ''
-    };
-  }
-
-  throw new Error('Google credential or access token is required');
+  throw new Error('A Google ID token credential is required');
 }
 
 // @route   POST /api/auth/google
@@ -253,46 +234,16 @@ router.post('/email/direct-login', authLimiter, async (req, res, next) => {
     const { email, name } = req.body;
     const normalizedEmail = String(email || '').trim().toLowerCase();
 
-    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    if (!normalizedEmail || normalizedEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       return res.status(400).json({
         success: false,
         error: 'Please enter a valid email address.'
       });
     }
 
-    let user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
-
-    if (!user) {
-      const cleanName = String(name || '').trim() || normalizedEmail.split('@')[0];
-      user = await prisma.user.create({
-        data: {
-          name: cleanName,
-          email: normalizedEmail,
-          authProvider: 'email',
-          onboardingCompleted: false,
-          lastLoginAt: new Date()
-        }
-      });
-    } else {
-      const updateData = { lastLoginAt: new Date() };
-      if (name && String(name).trim() && (!user.name || user.name === 'Participant')) {
-        updateData.name = String(name).trim();
-      }
-      user = await prisma.user.update({
-        where: { id: user.id },
-        data: updateData
-      });
-    }
-
-    await linkHistoricalBookings(user);
-    const subSummary = await getUserSubscriptionSummary(user.id);
-    const token = generateUserToken(user.id, user.tokenVersion || 0);
-
-    res.status(200).json({
-      success: true,
-      token,
-      user: sanitizeUser(user),
-      ...subSummary
+    return res.status(410).json({
+      success: false,
+      error: 'Email-only sign-in is no longer available. Verify your email code or use your password.'
     });
   } catch (error) {
     next(error);
@@ -307,10 +258,21 @@ router.post('/email/send-otp', authLimiter, honeypotMiddleware(), emailOtpHourly
     const { email, name } = req.body;
     const normalizedEmail = String(email || '').trim().toLowerCase();
 
-    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    if (!normalizedEmail || normalizedEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       return res.status(400).json({
         success: false,
         error: 'Please enter a valid email address.'
+      });
+    }
+
+    const existingUser = await prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { passwordHash: true }
+    });
+    if (existingUser?.passwordHash) {
+      return res.status(400).json({
+        success: false,
+        error: 'Enter your password first to request a sign-in code.'
       });
     }
 
@@ -333,6 +295,12 @@ router.post('/email/send-otp', authLimiter, honeypotMiddleware(), emailOtpHourly
       ? String(name).trim().slice(0, 120)
       : existingOtp?.name || '';
     const resolvedPurpose = existingOtp?.purpose || 'email_verify';
+    if (resolvedPurpose === 'login_2fa') {
+      return res.status(400).json({
+        success: false,
+        error: 'Please sign in with your password to request a new sign-in code.'
+      });
+    }
 
     await storeOtpInGoldfish({
       otpKey: RedisKeys.emailOtp(normalizedEmail),
@@ -376,7 +344,7 @@ router.post('/email/verify-otp', authLimiter, async (req, res, next) => {
     const normalizedEmail = String(email || '').trim().toLowerCase();
     const cleanOtp = String(otp || '').replace(/\s+/g, '');
 
-    if (!normalizedEmail || !/^\d{6}$/.test(cleanOtp)) {
+    if (!normalizedEmail || normalizedEmail.length > 254 || !/^\d{6}$/.test(cleanOtp)) {
       return res.status(400).json({
         success: false,
         error: 'Please enter the 6-digit verification code sent to your email.'
@@ -422,6 +390,13 @@ router.post('/email/verify-otp', authLimiter, async (req, res, next) => {
     const savedPasswordHash = otpResult.pendingPasswordHash || null;
 
     let user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+
+    if (user?.passwordHash && otpResult.purpose !== 'login_2fa') {
+      return res.status(401).json({
+        success: false,
+        error: 'Password verification is required before using a sign-in code.'
+      });
+    }
 
     if (!user) {
       let passwordHash = savedPasswordHash;
@@ -495,7 +470,7 @@ router.post('/register', authLimiter, honeypotMiddleware(), emailOtpHourlyLimite
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    if (normalizedEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       return res.status(400).json({
         success: false,
         error: 'Please enter a valid email address.'
@@ -962,8 +937,8 @@ router.put('/onboarding', protectUser, async (req, res, next) => {
     const updateData = {
       userType: resolvedUserType,
       phone: cleanPhone,
-      phoneVerified: true,
-      phoneVerifiedAt: req.user.phoneVerifiedAt || now,
+      phoneVerified: Boolean(req.user.phoneVerified),
+      phoneVerifiedAt: req.user.phoneVerifiedAt || null,
       whatsapp: whatsapp ? String(whatsapp).trim() : cleanPhone,
       ageGroup: computedAgeGroup,
       isUnder18,
@@ -1195,6 +1170,7 @@ router.get('/my-sessions', protectUser, async (req, res, next) => {
 // @desc    Allow student to update their 7-Day Next Step status, reflection, or session feedback
 // @access  Private (User)
 router.patch('/my-sessions/:id/reflection', protectUser, async (req, res, next) => {
+  let acquiredLock = null;
   try {
     const booking = await prisma.booking.findFirst({
       where: {
@@ -1223,20 +1199,31 @@ router.patch('/my-sessions/:id/reflection', protectUser, async (req, res, next) 
       updateData.feedback = String(feedback).slice(0, 1000);
     }
     // Allow updating preferred slot if session is not yet completed/cancelled
-    if (booking.status !== 'completed' && booking.status !== 'cancelled') {
-      if (preferredDate) {
-        const parsedDate = new Date(preferredDate);
-        if (!Number.isNaN(parsedDate.getTime())) {
-          updateData.preferredDate = parsedDate;
-        }
+    if ((preferredDate !== undefined || preferredTime !== undefined) && booking.status !== 'completed' && booking.status !== 'cancelled') {
+      if (!preferredDate || !preferredTime) {
+        return res.status(400).json({ success: false, error: 'Both a date and time are required to change the session slot.' });
       }
-      if (preferredTime) updateData.preferredTime = String(preferredTime).slice(0, 100);
+      const reservation = await acquireAtomicSlotLock({
+        preferredDate,
+        preferredTime,
+        duration: booking.duration || 45,
+        userId: req.user.id,
+        bookingId: booking.id,
+        excludeBookingId: booking.id,
+        status: booking.status === 'confirmed' ? 'confirmed' : 'pending_payment'
+      });
+      acquiredLock = reservation.lock;
+      updateData.preferredDate = new Date(preferredDate);
+      updateData.preferredTime = String(preferredTime).slice(0, 100);
+      updateData.scheduledStartAt = reservation.slotWindow.startDate;
+      updateData.scheduledEndAt = reservation.slotWindow.endDate;
     }
 
     const updatedBooking = await prisma.booking.update({
       where: { id: booking.id },
       data: updateData
     });
+    acquiredLock = null;
 
     const safeBooking = withId(updatedBooking);
     delete safeBooking.notes;
@@ -1247,6 +1234,7 @@ router.patch('/my-sessions/:id/reflection', protectUser, async (req, res, next) 
       data: safeBooking
     });
   } catch (error) {
+    if (acquiredLock) await releaseSlotLock({ lockId: acquiredLock.id || acquiredLock._id }).catch(() => null);
     next(error);
   }
 });
@@ -1468,8 +1456,12 @@ router.post('/dpdp/withdraw-consent', protectUser, async (req, res, next) => {
 
     if (cleanScope === 'ai_session_notes') {
       await prisma.booking.updateMany({
-        where: { studentId: req.user.id, status: { in: ['pending', 'confirmed'] } },
+        where: { studentId: req.user.id },
         data: { aiNotesConsent: false }
+      });
+      await prisma.sessionSummary.updateMany({
+        where: { studentId: req.user.id },
+        data: { consentRecorded: false, consentMode: 'withdrawn' }
       });
     }
 
@@ -1566,9 +1558,24 @@ router.delete('/dpdp/erase-account', protectUser, async (req, res, next) => {
         sharedNotes: '',
         studentReflection: '',
         feedback: '',
+        actionAgreed: '',
+        aiNotesConsent: false,
+        aiNotesConsentAt: null,
+        summaryStatus: 'none',
         status: 'cancelled'
       }
     });
+
+    await prisma.sessionSummary.deleteMany({ where: { studentId: userId } });
+    await prisma.review.updateMany({
+      where: { studentId: userId },
+      data: { comment: '', isPublic: false, isApproved: false }
+    });
+    const notificationJobFilters = [
+      { recipient: userEmail.trim().toLowerCase() },
+      ...userBookings.map((booking) => ({ idempotencyKey: { startsWith: `booking:${booking.id}:` } }))
+    ];
+    await prisma.notificationJob.deleteMany({ where: { OR: notificationJobFilters } });
 
     await prisma.userSubscription.updateMany({
       where: { userId },

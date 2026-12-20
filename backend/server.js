@@ -70,7 +70,7 @@ app.use((req, res, next) => {
           level: res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info',
           requestId: reqId,
           method: req.method,
-          path: req.originalUrl,
+          path: req.path,
           status: res.statusCode,
           durationMs: Math.round(durationMs * 10) / 10
         })

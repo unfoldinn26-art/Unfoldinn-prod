@@ -5,10 +5,22 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import InteractiveAuthCards from '../../components/InteractiveAuthCards';
 import { useUserAuth } from '../../context/UserAuthContext';
 
+function safeNextPath(value) {
+  const fallback = '/dashboard';
+  try {
+    const base = new URL('https://unfoldinn.invalid');
+    const target = new URL(value || fallback, base);
+    if (target.origin !== base.origin || !target.pathname.startsWith('/') || target.pathname.startsWith('//')) return fallback;
+    return `${target.pathname}${target.search}${target.hash}`;
+  } catch (_) {
+    return fallback;
+  }
+}
+
 function LoginPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = searchParams.get('next') || '/dashboard';
+  const nextPath = safeNextPath(searchParams.get('next'));
   const defaultMode = searchParams.get('mode') === 'register' ? 'register' : 'login';
 
   const { user, loading, isAuthenticated } = useUserAuth();

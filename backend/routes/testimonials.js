@@ -4,8 +4,15 @@ const { prisma } = require('../config/prisma');
 const { RedisKeys, getCachedJson, setCachedJson, invalidateCacheKeys } = require('../config/redis');
 const { withId, withIds } = require('../utils/prismaCompat');
 const { protectAdmin, optionalAdmin } = require('../middleware/auth');
-const { publicFormLimiter, honeypotMiddleware } = require('../middleware/security');
+const { publicFormLimiter, honeypotMiddleware, createRateLimiter } = require('../middleware/security');
 const { isR2Configured, uploadBase64ImageToR2 } = require('../services/r2Storage');
+
+const publicTestimonialsReadLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 60,
+  prefix: 'testimonials_read',
+  message: 'Too many requests. Please try again in a moment.'
+});
 
 const CACHE_KEY_FEATURED = RedisKeys.cachePublic('testimonials:featured');
 const CACHE_KEY_APPROVED = RedisKeys.cachePublic('testimonials:approved');
@@ -35,8 +42,16 @@ const sanitizeSafeUrl = (val, allowDataImage = false) => {
   return '';
 };
 
+const sanitizePublicTestimonial = (item) => ({
+  id: item.id,
+  name: item.name,
+  role: item.role,
+  quote: item.quote,
+  photoUrl: item.photoUrl || ''
+});
+
 // GET /api/testimonials/featured - Get featured testimonials (Public)
-router.get('/featured', async (req, res, next) => {
+router.get('/featured', publicTestimonialsReadLimiter, async (req, res, next) => {
   try {
     const cached = await getCachedJson(CACHE_KEY_FEATURED);
     if (cached) {
@@ -50,7 +65,7 @@ router.get('/featured', async (req, res, next) => {
       orderBy: [{ order: 'asc' }, { createdAt: 'desc' }],
       take: 30
     });
-    const payload = { success: true, count: testimonials.length, data: withIds(testimonials) };
+    const payload = { success: true, count: testimonials.length, data: testimonials.map(sanitizePublicTestimonial) };
     await setCachedJson(CACHE_KEY_FEATURED, payload, 300);
     res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=600');
     res.set('X-Cache', 'MISS');
@@ -61,7 +76,7 @@ router.get('/featured', async (req, res, next) => {
 });
 
 // GET /api/testimonials - Get approved testimonials (or all if Admin passes all=true)
-router.get('/', optionalAdmin, async (req, res, next) => {
+router.get('/', publicTestimonialsReadLimiter, optionalAdmin, async (req, res, next) => {
   try {
     const { all } = req.query;
     const isAdminRequest = Boolean(req.admin) && all === 'true';
@@ -84,7 +99,11 @@ router.get('/', optionalAdmin, async (req, res, next) => {
       orderBy: [{ order: 'asc' }, { createdAt: 'desc' }],
       take: limit
     });
-    const payload = { success: true, count: testimonials.length, data: withIds(testimonials) };
+    const payload = {
+      success: true,
+      count: testimonials.length,
+      data: isAdminRequest ? withIds(testimonials) : testimonials.map(sanitizePublicTestimonial)
+    };
     if (isDefaultPublicQuery) {
       await setCachedJson(CACHE_KEY_APPROVED, payload, 300);
     }

@@ -119,7 +119,7 @@ export default function MenteeDashboardPage() {
     setDpdpError('');
     try {
       await eraseMyDpdpAccount();
-      logout();
+      await logout({ revoke: false });
       router.replace('/?erased=true');
     } catch (err) {
       setDpdpError(err.message || 'Could not process account erasure.');
@@ -1043,9 +1043,8 @@ export default function MenteeDashboardPage() {
             <div className="flex flex-wrap items-center gap-3 shrink-0">
               <button
                 type="button"
-                onClick={() => {
-                  logout();
-                  router.push('/');
+                onClick={async () => {
+                  if (await logout()) router.push('/');
                 }}
                 className="btn-editorial-outline"
               >

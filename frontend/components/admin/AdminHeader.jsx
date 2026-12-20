@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { Menu, ExternalLink, ShieldCheck, Bell } from 'lucide-react';
-import { removeToken } from '../../lib/adminApi';
+import { logoutAdmin, removeToken } from '../../lib/adminApi';
 
 export default function AdminHeader({ admin, title, onMenuClick }) {
   const [currentDate, setCurrentDate] = useState('');
@@ -18,9 +18,14 @@ export default function AdminHeader({ admin, title, onMenuClick }) {
     }));
   }, []);
 
-  const handleLogout = () => {
-    removeToken();
-    window.location.href = '/admin/login';
+  const handleLogout = async () => {
+    try {
+      await logoutAdmin();
+      removeToken();
+      window.location.href = '/admin/login';
+    } catch (_) {
+      window.alert('The server could not revoke your admin session. Check your connection and try signing out again.');
+    }
   };
 
   return (

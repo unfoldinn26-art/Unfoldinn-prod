@@ -2,6 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const router = express.Router();
 const { prisma } = require('../config/prisma');
+const { RedisKeys, invalidateCacheKeys } = require('../config/redis');
 const { withId, getDefaultMentorProfileId } = require('../utils/prismaCompat');
 const { protectAdmin, optionalAuth } = require('../middleware/auth');
 const {
@@ -35,12 +36,14 @@ const {
 const {
   acquireAtomicSlotLock,
   bindAndConfirmSlotLock,
-  releaseSlotLock
+  releaseSlotLock,
+  parseSlotWindow
 } = require('../services/slotLockService');
 
 function deriveSlotUpdateToken(bookingId) {
+  if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET must be configured to issue booking capabilities.');
   return crypto
-    .createHmac('sha256', process.env.JWT_SECRET || 'unfoldinn_slot_secret')
+    .createHmac('sha256', process.env.JWT_SECRET)
     .update(`slot:${String(bookingId)}`)
     .digest('hex');
 }
@@ -140,6 +143,7 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
   let userSub = paymentOrder?.userSubscriptionId
     ? await prisma.userSubscription.findUnique({ where: { id: paymentOrder.userSubscriptionId } })
     : null;
+  let subscriptionInitialSlotLockId = null;
 
   const paidPayment = Array.isArray(payments)
     ? payments.find((p) => p.payment_status === 'SUCCESS')
@@ -151,27 +155,34 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
     const failedPayment = Array.isArray(payments)
       ? payments.find((p) => p.payment_status === 'FAILED' || p.payment_status === 'USER_DROPPED')
       : null;
+    let failedStateApplied = false;
+    let failedTransactionApplied = !txRecord && !['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(paymentOrder?.status);
 
     if (failedPayment && txRecord && txRecord.status !== 'SUCCESS') {
       const nextTxStatus = failedPayment.payment_status === 'USER_DROPPED' ? 'USER_DROPPED' : 'FAILED';
-      await prisma.paymentTransaction.update({
-        where: { id: txRecord.id },
+      const txUpdated = await prisma.paymentTransaction.updateMany({
+        where: { id: txRecord.id, status: { not: 'SUCCESS' } },
         data: { status: nextTxStatus, processedAt: new Date() }
       });
-      if (paymentOrder && paymentOrder.status !== 'PAID') {
-        await prisma.paymentOrder.update({
-          where: { id: paymentOrder.id },
+      failedTransactionApplied = txUpdated.count > 0;
+      failedStateApplied = txUpdated.count > 0;
+      if (paymentOrder && !['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(paymentOrder.status)) {
+        const orderUpdated = await prisma.paymentOrder.updateMany({
+          where: { id: paymentOrder.id, status: { notIn: ['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'] } },
           data: { status: 'FAILED' }
         });
+        failedStateApplied = failedStateApplied || orderUpdated.count > 0;
       }
     }
-    if (failedPayment && booking && booking.paymentStatus === 'pending') {
-      booking = await prisma.booking.update({
-        where: { id: booking.id },
+    if (failedPayment && failedTransactionApplied && booking && booking.paymentStatus === 'pending') {
+      const bookingUpdated = await prisma.booking.updateMany({
+        where: { id: booking.id, paymentStatus: 'pending' },
         data: { paymentStatus: 'failed' }
       });
+      failedStateApplied = failedStateApplied || bookingUpdated.count > 0;
+      booking = await prisma.booking.findUnique({ where: { id: booking.id } });
     }
-    if (failedPayment) {
+    if (failedPayment && failedStateApplied) {
       await releaseSlotLock({
         bookingId: booking?.id || null,
         userSubscriptionId: userSub?.id || null
@@ -230,7 +241,12 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
     : new Date();
 
   // 3. Double-Payment Detection
-  if (booking && booking.paymentStatus === 'paid' && paymentOrder && paymentOrder.status !== 'PAID') {
+  if (
+    booking &&
+    booking.paymentStatus === 'paid' &&
+    paymentOrder &&
+    !['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(paymentOrder.status)
+  ) {
     if (txRecord && txRecord.status !== 'DUPLICATE_PAID_NEEDS_REFUND') {
       await prisma.paymentTransaction.update({
         where: { id: txRecord.id },
@@ -297,6 +313,85 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
     }
   }
 
+  if (paymentOrder?.couponCode) {
+    try {
+      await recordCouponRedemption({
+        couponCode: paymentOrder.couponCode,
+        user: {
+          id: paymentOrder.userId || booking?.studentId || userSub?.userId || null,
+          email: paymentOrder.customerEmail || booking?.email || ''
+        },
+        orderId: paymentOrder.id,
+        bookingId: booking?.id || null
+      });
+    } catch (couponError) {
+      await prisma.paymentOrder.update({
+        where: { id: paymentOrder.id },
+        data: { status: 'AMOUNT_MISMATCH_HOLD' }
+      });
+      await prisma.paymentTransaction.update({
+        where: { id: txRecord.id },
+        data: { status: 'AMOUNT_MISMATCH_HOLD' }
+      });
+      await releaseSlotLock({ bookingId: booking?.id || null, userSubscriptionId: userSub?.id || null });
+      return {
+        isPaid: true,
+        duplicatePaymentDetected: false,
+        orderStatus: 'AMOUNT_MISMATCH_HOLD',
+        booking: formatBooking(booking),
+        subscription: formatSub(userSub),
+        transaction: formatTxForCompat(txRecord, paymentOrder),
+        paymentDetails: { holdReason: couponError.message }
+      };
+    }
+  }
+
+  if (userSub?.status === 'pending_payment' && userSub?.pendingInitialBookingData?.topic) {
+    const initData = userSub.pendingInitialBookingData;
+    try {
+      const window = parseSlotWindow({ preferredDate: initData.preferredDate, preferredTime: initData.preferredTime, duration: 45 });
+      if (!window) throw new Error('The initial subscription session has no valid reserved time.');
+      const mentorProfileId = await getDefaultMentorProfileId();
+      const activeLock = await prisma.slotLock.findFirst({
+        where: {
+          userSubscriptionId: userSub.id,
+          mentorProfileId,
+          startAt: window.startDate,
+          endAt: window.endDate,
+          OR: [{ status: 'confirmed' }, { status: 'pending_payment', expiresAt: { gt: new Date() } }]
+        },
+        select: { id: true }
+      });
+      if (activeLock) {
+        subscriptionInitialSlotLockId = activeLock.id;
+      } else {
+        const reservation = await acquireAtomicSlotLock({
+          preferredDate: initData.preferredDate,
+          preferredTime: initData.preferredTime,
+          duration: 45,
+          mentorProfileId,
+          userId: userSub.userId,
+          userSubscriptionId: userSub.id,
+          status: 'pending_payment'
+        });
+        subscriptionInitialSlotLockId = reservation.lock?.id || reservation.lock?._id || null;
+        if (!subscriptionInitialSlotLockId) throw new Error('The initial session slot could not be reserved.');
+      }
+    } catch (slotError) {
+      await prisma.paymentOrder.update({ where: { id: paymentOrder.id }, data: { status: 'AMOUNT_MISMATCH_HOLD' } });
+      await prisma.paymentTransaction.update({ where: { id: txRecord.id }, data: { status: 'AMOUNT_MISMATCH_HOLD' } });
+      return {
+        isPaid: true,
+        duplicatePaymentDetected: false,
+        orderStatus: 'AMOUNT_MISMATCH_HOLD',
+        booking: null,
+        subscription: formatSub(userSub),
+        transaction: formatTxForCompat(txRecord, paymentOrder),
+        paymentDetails: { holdReason: slotError.message }
+      };
+    }
+  }
+
   // 5. Activate UserSubscription if applicable
   let activatedSub = userSub;
   if (userSub) {
@@ -311,6 +406,9 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
     const hasInitialBooking = Boolean(initData && initData.topic);
     const initialCreditsUsed = hasInitialBooking ? 1 : 0;
     const initialRemaining = Math.max(0, userSub.totalCredits - initialCreditsUsed);
+        const initialSlotWindow = hasInitialBooking
+          ? parseSlotWindow({ preferredDate: initData.preferredDate, preferredTime: initData.preferredTime, duration: 45 })
+          : null;
 
     const subTransitioned = await prisma.userSubscription.updateMany({
       where: { id: userSub.id, status: 'pending_payment' },
@@ -374,6 +472,8 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
             usefulGoal: initData.usefulGoal || '',
             preferredDate: initData.preferredDate ? new Date(initData.preferredDate) : null,
             preferredTime: initData.preferredTime || null,
+            scheduledStartAt: initialSlotWindow?.startDate || null,
+            scheduledEndAt: initialSlotWindow?.endDate || null,
             status: 'confirmed',
             paymentRequired: true,
             paymentStatus: 'paid',
@@ -413,10 +513,10 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
   }
 
   // 6. Transition Single Booking to paid & confirmed
-  if (booking && booking.paymentStatus !== 'paid') {
+  if (booking && !['paid', 'refunded'].includes(booking.paymentStatus) && booking.status !== 'cancelled') {
     const slotTok = deriveSlotUpdateToken(booking.id);
     const updatedCount = await prisma.booking.updateMany({
-      where: { id: booking.id, paymentStatus: { not: 'paid' } },
+      where: { id: booking.id, paymentStatus: { notIn: ['paid', 'refunded'] }, status: { not: 'cancelled' } },
       data: {
         paymentStatus: 'paid',
         status: 'confirmed',
@@ -434,6 +534,7 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
   // 7. Confirm atomic slot lock + Create Google Calendar event & unique Google Meet link
   if (booking && booking.status === 'confirmed' && (wonAtomicTransition || !booking.meetingLink)) {
     await bindAndConfirmSlotLock({
+      lockId: subscriptionInitialSlotLockId,
       bookingId: booking.id,
       userSubscriptionId: activatedSub?.id || null,
       status: 'confirmed'
@@ -447,20 +548,6 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
   const formattedTx = formatTxForCompat(txRecord, paymentOrder);
 
   if (wonAtomicTransition) {
-    const redeemedCouponCode = paymentOrder?.couponCode || booking?.couponCode || activatedSub?.couponCode;
-    if (redeemedCouponCode) {
-      await recordCouponRedemption({
-        couponCode: redeemedCouponCode,
-        user: {
-          id: paymentOrder?.userId || booking?.studentId || activatedSub?.userId || null,
-          _id: paymentOrder?.userId || booking?.studentId || activatedSub?.userId || null,
-          email: paymentOrder?.customerEmail || booking?.email || ''
-        },
-        orderId: paymentOrder?.id || null,
-        bookingId: booking?.id || null
-      }).catch(() => null);
-    }
-
     await sendPaymentSuccessEmails({
       orderId: cleanOrderId,
       booking: formattedBooking,
@@ -646,6 +733,10 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
       return res.status(400).json({ success: false, error: 'Invalid payment amount.' });
     }
 
+    if (purpose === 'support_contribution' && rawCouponCode) {
+      return res.status(400).json({ success: false, error: 'Coupons cannot be applied to support contributions.' });
+    }
+
     let appliedCouponInfo = null;
     if (rawCouponCode && String(rawCouponCode).trim()) {
       try {
@@ -708,6 +799,8 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
       const now = new Date();
       let activatedSub = null;
       let confirmedBooking = null;
+
+      await recordCouponRedemption({ couponCode: appliedCouponInfo.code, user });
 
       if (purpose === 'subscription_purchase' && selectedPlan && user) {
         const durationDays = selectedPlan.durationDays || (selectedPlan.code === 'QUARTERLY_8' ? 90 : 30);
@@ -865,12 +958,6 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
         });
       }
 
-      await recordCouponRedemption({
-        couponCode: appliedCouponInfo.code,
-        user,
-        bookingId: confirmedBooking?.id || null
-      });
-
       if (acquiredLock && (confirmedBooking || activatedSub)) {
         await bindAndConfirmSlotLock({
           lockId: acquiredLock.id || acquiredLock._id,
@@ -908,6 +995,7 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
     // STEP 1: CHECK FOR EXISTING ORDER/TX (IDEMPOTENCY & LIVE PRE-CHECK)
     const existingOrder = await prisma.paymentOrder.findFirst({
       where: {
+        ...(user ? { userId: user.id } : {}),
         OR: [
           { idempotencyKey: effectiveIdempKey },
           {
@@ -1019,6 +1107,9 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
       if (bookingId) {
         booking = await prisma.booking.findUnique({ where: { id: bookingId } });
         if (!booking) {
+          return res.status(404).json({ success: false, error: 'Booking not found' });
+        }
+        if (!req.admin && (!user || booking.studentId !== user.id)) {
           return res.status(404).json({ success: false, error: 'Booking not found' });
         }
         if (booking.paymentStatus === 'paid') {
@@ -1199,11 +1290,21 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
 router.post('/verify', optionalAuth, async (req, res) => {
   try {
     const { orderId, bookingId } = req.body;
+    const user = req.user || null;
+    const isAdmin = Boolean(req.admin);
+    if (!user && !isAdmin) {
+      return res.status(401).json({ success: false, error: 'Sign in to verify this payment.' });
+    }
 
     let targetOrderId = orderId;
     if (!targetOrderId && bookingId) {
       const tx = await prisma.paymentTransaction.findFirst({
-        where: { paymentOrder: { bookingId: String(bookingId) } },
+        where: {
+          paymentOrder: {
+            bookingId: String(bookingId),
+            ...(user ? { userId: user.id } : {})
+          }
+        },
         orderBy: { createdAt: 'desc' }
       });
       targetOrderId = tx?.cashfreeOrderId;
@@ -1213,9 +1314,16 @@ router.post('/verify', optionalAuth, async (req, res) => {
       return res.status(400).json({ success: false, error: 'orderId is required to verify payment' });
     }
 
+    const tx = await prisma.paymentTransaction.findUnique({
+      where: { cashfreeOrderId: String(targetOrderId).trim() },
+      include: { paymentOrder: { select: { id: true, userId: true, purpose: true } } }
+    });
+    if (!tx?.paymentOrder || (!isAdmin && tx.paymentOrder.userId !== user.id)) {
+      return res.status(404).json({ success: false, error: 'Payment order not found.' });
+    }
+
     const result = await reconcileOrderPayment(targetOrderId, 'verify_endpoint');
     const safeBooking = result.booking ? { ...result.booking } : null;
-    const slotUpdateToken = safeBooking ? deriveSlotUpdateToken(safeBooking.id) : null;
     if (safeBooking) {
       delete safeBooking.notes;
       delete safeBooking.slotUpdateTokenHash;
@@ -1228,7 +1336,6 @@ router.post('/verify', optionalAuth, async (req, res) => {
       orderStatus: result.orderStatus,
       data: safeBooking,
       subscription: result.subscription || null,
-      slotUpdateToken,
       paymentDetails: result.paymentDetails || null
     });
   } catch (error) {
@@ -1593,7 +1700,8 @@ router.put('/admin/settings', protectAdmin, async (req, res, next) => {
       });
     }
 
-    const updated = await getPaymentSettings();
+    await invalidateCacheKeys(RedisKeys.settingsCache());
+    const updated = await getPaymentSettings({ bypassCache: true });
     res.status(200).json({
       success: true,
       message: 'Payment settings updated successfully',

@@ -51,8 +51,7 @@ export default function AdminLogin() {
         setResendCooldown(data.retryAfterSeconds || 45);
         setCaptchaToken('');
         captchaRef.current?.reset();
-      } else if (data.token) {
-        setToken(data.token);
+      } else if (data.authenticated || data.token || data.admin) {
         router.push('/admin');
       } else {
         setError('Login failed, no token received');
@@ -78,8 +77,7 @@ export default function AdminLogin() {
     setError('');
     try {
       const data = await verifyAdminOtp(email, otpCode.trim());
-      if (data.token) {
-        setToken(data.token);
+      if (data.authenticated || data.token || data.admin) {
         router.push('/admin');
       } else {
         setError('Verification failed, no token received');

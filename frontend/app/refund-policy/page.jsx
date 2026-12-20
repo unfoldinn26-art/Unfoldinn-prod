@@ -3,7 +3,7 @@ import Button from '../../components/ui/Button';
 import Breadcrumbs from '../../components/ui/Breadcrumbs';
 
 export const metadata = {
-  title: 'Refund & Engagement Policy | Unfoldinn',
+  title: 'Refund & Engagement Policy',
   description:
     'Engagement and refund policy for Unfoldinn. Introductory conversations are currently complimentary with full fee transparency.',
   keywords: [

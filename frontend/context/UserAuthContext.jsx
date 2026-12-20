@@ -2,12 +2,10 @@
 
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import {
-  getUserToken,
-  setUserToken,
-  removeUserToken,
   getCurrentUserProfile,
   googleAuthLogin,
   directEmailLogin,
+  logoutUserAccount,
   sendEmailVerificationOtp,
   verifyEmailVerificationOtp,
   loginUserAccount,
@@ -27,9 +25,6 @@ export function UserAuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   const applyAuthPayload = useCallback((res) => {
-    if (res.token) {
-      setUserToken(res.token);
-    }
     if (res.user) {
       setUser(res.user);
     }
@@ -41,24 +36,11 @@ export function UserAuthProvider({ children }) {
   }, []);
 
   const refreshUser = useCallback(async () => {
-    const token = getUserToken();
-    if (!token) {
-      setUser(null);
-      setActiveSubscription(null);
-      setActiveSubscriptions([]);
-      setRemainingCredits(0);
-      setTotalCredits(0);
-      setSessionCount(0);
-      setLoading(false);
-      return null;
-    }
-
     try {
       const res = await getCurrentUserProfile();
       applyAuthPayload(res);
       return res.user;
     } catch (err) {
-      removeUserToken();
       setUser(null);
       setActiveSubscription(null);
       setActiveSubscriptions([]);
@@ -99,7 +81,7 @@ export function UserAuthProvider({ children }) {
 
   const loginWithEmail = async (credentials) => {
     const res = await loginUserAccount(credentials);
-    if (res.token && res.user) {
+    if ((res.authenticated || res.token) && res.user) {
       applyAuthPayload(res);
     }
     return res;
@@ -107,7 +89,7 @@ export function UserAuthProvider({ children }) {
 
   const registerWithEmail = async (userData) => {
     const res = await registerUserAccount(userData);
-    if (res.token && res.user) {
+    if ((res.authenticated || res.token) && res.user) {
       applyAuthPayload(res);
     }
     return res;
@@ -119,14 +101,24 @@ export function UserAuthProvider({ children }) {
     return res;
   };
 
-  const logout = () => {
-    removeUserToken();
+  const logout = async ({ revoke = true } = {}) => {
+    if (revoke && user) {
+      try {
+        await logoutUserAccount();
+      } catch (_) {
+        if (typeof window !== 'undefined') {
+          window.alert('The server could not revoke your other sessions. Check your connection and try signing out again.');
+        }
+        return false;
+      }
+    }
     setUser(null);
     setActiveSubscription(null);
     setActiveSubscriptions([]);
     setRemainingCredits(0);
     setTotalCredits(0);
     setSessionCount(0);
+    return true;
   };
 
   return (

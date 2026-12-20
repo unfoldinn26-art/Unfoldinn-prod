@@ -237,6 +237,20 @@ async function recordCouponRedemption({ couponCode, user, orderId = null, bookin
         }
       }
 
+      if (coupon.maxUsesPerUser > 0) {
+        const redemptionCount = await tx.couponRedemption.count({
+          where: {
+            couponId: coupon.id,
+            ...(userId ? { userId: String(userId) } : normalizedEmail ? { email: normalizedEmail } : {})
+          }
+        });
+        if ((!userId && !normalizedEmail) || redemptionCount >= coupon.maxUsesPerUser) {
+          const err = new Error('This coupon has reached its per-user redemption limit.');
+          err.statusCode = 409;
+          throw err;
+        }
+      }
+
       // Enforce maxUses atomically
       if (coupon.maxUses && coupon.maxUses > 0) {
         const incResult = await tx.coupon.updateMany({
@@ -247,7 +261,9 @@ async function recordCouponRedemption({ couponCode, user, orderId = null, bookin
           data: { usedCount: { increment: 1 } }
         });
         if (incResult.count === 0) {
-          return tx.coupon.findUnique({ where: { id: coupon.id } });
+          const err = new Error('This coupon has reached its global redemption limit.');
+          err.statusCode = 409;
+          throw err;
         }
       } else {
         await tx.coupon.update({
@@ -268,7 +284,7 @@ async function recordCouponRedemption({ couponCode, user, orderId = null, bookin
       });
 
       return tx.coupon.findUnique({ where: { id: coupon.id } });
-    });
+    }, { isolationLevel: 'Serializable' });
 
     return updatedCoupon
       ? { ...withId(updatedCoupon), discountValue: Number(updatedCoupon.discountValue || 0) }

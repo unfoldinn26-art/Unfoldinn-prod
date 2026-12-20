@@ -1,3 +1,4 @@
+import { headers } from 'next/headers';
 import { Instrument_Serif, Hanken_Grotesk, JetBrains_Mono, Wix_Madefor_Display, Wix_Madefor_Text, Shantell_Sans } from 'next/font/google';
 import './globals.css';
 import LayoutShell from '../components/LayoutShell';
@@ -199,7 +200,7 @@ export const metadata = {
     type: 'website',
     images: [
       {
-        url: 'https://www.unfoldinn.com/assets/hero-composition.png',
+        url: 'https://www.unfoldinn.com/opengraph-image',
         width: 1200,
         height: 630,
         alt: 'Deepak Sogani mentoring young students at Unfoldinn',
@@ -218,7 +219,7 @@ export const metadata = {
     description:
       'Sometimes, you don’t need another answer. You need the right conversation. A space for young people aged 16–25.',
     creator: '@Unfoldinn',
-    images: ['https://www.unfoldinn.com/assets/hero-composition.png'],
+    images: ['https://www.unfoldinn.com/opengraph-image'],
   },
   robots: {
     index: true,
@@ -262,7 +263,7 @@ const jsonLd = {
       url: 'https://www.unfoldinn.com',
       logo: 'https://www.unfoldinn.com/logo/unfoldinn-mark-light.svg',
       image: [
-        'https://www.unfoldinn.com/assets/hero-composition.png',
+        'https://www.unfoldinn.com/opengraph-image',
         'https://www.unfoldinn.com/deepaksogani.jpeg',
         'https://www.unfoldinn.com/logo/unfoldinn-mark-light.svg',
       ],
@@ -361,10 +362,12 @@ const jsonLd = {
 };
 
 export default function RootLayout({ children }) {
+  const nonce = headers().get('x-nonce') || undefined;
   return (
     <html lang="en" suppressHydrationWarning className={`${serif.variable} ${sans.variable} ${mono.variable} ${wixDisplay.variable} ${wixText.variable} ${shantell.variable}`}>
       <head>
         <script
+          nonce={nonce}
           dangerouslySetInnerHTML={{
             __html: `
               (function() {

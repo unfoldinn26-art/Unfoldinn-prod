@@ -13,16 +13,12 @@ const isDev = process.env.NODE_ENV !== 'production';
 const connectSrcOrigins = Array.from(
   new Set([
     "'self'",
-    ...(apiOrigin.startsWith('https://') || isDev ? [apiOrigin] : []),
-    'https://unfoldinn-prod-5689clickcore.vercel.app',
-    ...(isDev ? ['http://localhost:5000'] : []),
+    ...(isDev ? [apiOrigin, 'http://localhost:5000', 'https://sandbox.cashfree.com', 'https://payments-test.cashfree.com'] : []),
     'https://accounts.google.com',
     'https://www.google.com',
     'https://sdk.cashfree.com',
     'https://api.cashfree.com',
-    'https://sandbox.cashfree.com',
     'https://payments.cashfree.com',
-    'https://payments-test.cashfree.com',
     'https://media.unfoldinn.com',
   ])
 ).join(' ');
@@ -35,8 +31,8 @@ const cspDirectives = [
   "media-src 'self' https://media.unfoldinn.com",
   "font-src 'self' data:",
   `connect-src ${connectSrcOrigins}`,
-  "frame-src 'self' https://accounts.google.com https://www.google.com https://recaptcha.google.com https://sdk.cashfree.com https://api.cashfree.com https://payments.cashfree.com https://payments-test.cashfree.com",
-  "form-action 'self' https://api.cashfree.com https://payments.cashfree.com https://payments-test.cashfree.com",
+  `frame-src 'self' https://accounts.google.com https://www.google.com https://recaptcha.google.com https://sdk.cashfree.com https://api.cashfree.com https://payments.cashfree.com${isDev ? ' https://payments-test.cashfree.com' : ''}`,
+  `form-action 'self' https://api.cashfree.com https://payments.cashfree.com${isDev ? ' https://payments-test.cashfree.com' : ''}`,
   "frame-ancestors 'self'",
   "base-uri 'self'",
   "object-src 'none'",
@@ -81,16 +77,21 @@ const nextConfig = {
             key: 'Permissions-Policy',
             value: 'camera=(), microphone=(), geolocation=(), browsing-topics=()',
           },
-          {
-            key: 'Content-Security-Policy',
-            value: cspDirectives,
-          },
         ],
       },
       ...(!isDev
         ? [
             {
               source: '/_next/static/:path*',
+              headers: [
+                {
+                  key: 'Cache-Control',
+                  value: 'public, max-age=31536000, immutable',
+                },
+              ],
+            },
+            {
+              source: '/images/:path*',
               headers: [
                 {
                   key: 'Cache-Control',

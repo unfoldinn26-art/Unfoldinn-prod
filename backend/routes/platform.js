@@ -116,21 +116,10 @@ router.post('/reviews', protectUser, async (req, res, next) => {
       });
     }
     if (!pgBooking) {
-      // Create a verified review-anchor booking record if user's session predates PG migration
-      pgBooking = await prisma.booking.create({
-        data: {
-          studentId: pgUser.id,
-          mentorProfileId: mentor.id,
-          name: pgUser.name,
-          email: pgUser.email,
-          phone: pgUser.phone || '0000000000',
-          preferredDate: new Date(),
-          preferredTime: '10:00 AM – 10:45 AM (Morning)',
-          topic: 'Mentoring Session Feedback',
-          status: 'completed',
-          paymentStatus: 'not_required'
-        }
-      });
+      return res.status(403).json({ success: false, error: 'A completed mentoring session is required before submitting a review.' });
+    }
+    if (pgBooking.status !== 'completed') {
+      return res.status(403).json({ success: false, error: 'A completed mentoring session is required before submitting a review.' });
     }
 
     const cleanComment = comment ? String(comment).trim().slice(0, 1500) : '';

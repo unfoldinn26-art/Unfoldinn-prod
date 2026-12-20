@@ -10,6 +10,7 @@ const { sendOtpEmail } = require('../services/emailOtp');
 const {
   RedisKeys,
   checkOtpCooldown,
+  getCachedJson,
   storeOtpInGoldfish,
   verifyOtpInGoldfish
 } = require('../config/redis');
@@ -215,6 +216,9 @@ router.post('/login/verify-otp', authLimiter, async (req, res, next) => {
     if (!admin || !admin.isActive) {
       return res.status(401).json({ success: false, error: 'Invalid admin verification attempt.' });
     }
+    if (admin.lockUntil && new Date(admin.lockUntil).getTime() > Date.now()) {
+      return res.status(423).json({ success: false, error: 'Admin account is temporarily locked.' });
+    }
 
     const otpKey = RedisKeys.emailOtp(`admin:${normalizedEmail}`);
     const otpHash = hashAdminOtp(normalizedEmail, cleanOtp);
@@ -285,6 +289,14 @@ router.post('/login/resend-otp', authLimiter, async (req, res, next) => {
     const admin = await prisma.admin.findUnique({ where: { email: normalizedEmail } });
     if (!admin || !admin.isActive) {
       return res.status(401).json({ success: false, error: 'Admin account not found or inactive.' });
+    }
+
+    const pendingChallenge = await getCachedJson(RedisKeys.emailOtp(`admin:${normalizedEmail}`));
+    if (pendingChallenge?.purpose !== 'login_2fa') {
+      return res.status(401).json({
+        success: false,
+        error: 'Verify your password before requesting a sign-in code.'
+      });
     }
 
     const cooldown = await checkOtpCooldown(`admin:${normalizedEmail}`);
@@ -751,7 +763,7 @@ router.get('/google/callback', async (req, res) => {
       )}`
     );
   } catch (error) {
-    console.error('[Google OAuth Callback Error]:', error.message);
+    console.error('[Google OAuth Callback Error] Connection failed.');
     if (wantsJson) {
       return res.status(400).json({
         success: false,

@@ -11,7 +11,8 @@ function sleep(ms) {
 }
 
 function getEncryptionKey() {
-  const secret = process.env.JWT_SECRET || 'second_innings_fallback_key_do_not_use_in_prod';
+  const secret = process.env.GOOGLE_TOKEN_ENCRYPTION_KEY || process.env.JWT_SECRET;
+  if (!secret) throw new Error('Set GOOGLE_TOKEN_ENCRYPTION_KEY or JWT_SECRET before storing Google credentials.');
   return crypto.scryptSync(secret, 'si_google_oauth_aes256_salt_v1', 32);
 }
 
@@ -101,6 +102,12 @@ async function createAdminGoogleAuthUrl({ adminId, req, redirectUri: customRedir
   }
 
   const redirectUri = resolveRedirectUri(req, customRedirectUri);
+  const admin = await prisma.admin.findUnique({ where: { id: String(adminId) } });
+  if (!admin || !admin.isActive || (admin.lockUntil && new Date(admin.lockUntil).getTime() > Date.now())) {
+    const err = new Error('An active, unlocked administrator session is required.');
+    err.statusCode = 401;
+    throw err;
+  }
   const nonce = crypto.randomBytes(24).toString('hex');
   const nonceHash = crypto.createHash('sha256').update(nonce).digest('hex');
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
@@ -124,6 +131,7 @@ async function createAdminGoogleAuthUrl({ adminId, req, redirectUri: customRedir
     {
       purpose: 'google_calendar_oauth',
       adminId: String(adminId || ''),
+      tokenVersion: admin.tokenVersion || 0,
       nonce,
       redirectUri
     },
@@ -170,6 +178,16 @@ async function handleAdminGoogleCallback({ code, state }) {
 
   if (!decoded || decoded.purpose !== 'google_calendar_oauth' || !decoded.nonce) {
     throw new Error('Invalid OAuth state payload.');
+  }
+
+  const initiatingAdmin = await prisma.admin.findUnique({ where: { id: String(decoded.adminId || '') } });
+  if (
+    !initiatingAdmin ||
+    !initiatingAdmin.isActive ||
+    (initiatingAdmin.lockUntil && new Date(initiatingAdmin.lockUntil).getTime() > Date.now()) ||
+    (decoded.tokenVersion ?? 0) !== (initiatingAdmin.tokenVersion ?? 0)
+  ) {
+    throw new Error('The administrator session that started this connection is no longer valid.');
   }
 
   const integration = await prisma.googleIntegration.findUnique({
@@ -234,20 +252,22 @@ async function handleAdminGoogleCallback({ code, state }) {
   }
 
   // Fetch connected user email/profile
-  let connectedEmail = integration.connectedEmail || '';
-  let connectedName = integration.connectedName || '';
+  let connectedEmail = '';
+  let connectedName = '';
   try {
     const userResp = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
       headers: { Authorization: `Bearer ${tokenData.access_token}` }
     });
     if (userResp.ok) {
       const profile = await userResp.json();
-      connectedEmail = (profile.email || connectedEmail || '').toLowerCase();
-      connectedName = profile.name || connectedName || '';
+      connectedEmail = String(profile.email || '').toLowerCase();
+      connectedName = profile.name || '';
+      if (profile.email_verified !== true) connectedEmail = '';
     }
   } catch (_) {
-    // Non-fatal if userinfo scope wasn't returned
+    // Connection identity must be verified before replacing the existing account.
   }
+  if (!connectedEmail) throw new Error('Google did not return a verified account email. Reconnect with email permission enabled.');
 
   let refreshTokenEncrypted = integration.refreshTokenEncrypted || null;
   if (tokenData.refresh_token) {
@@ -370,6 +390,10 @@ async function getValidAccessToken() {
     where: { key: INTEGRATION_KEY }
   });
 
+  if (integration?.status === 'disconnected') {
+    return { accessToken: null, calendarId: 'primary', error: 'google_calendar_disconnected' };
+  }
+
   // Return cached access token if still valid for > 2 minutes
   if (
     integration &&
@@ -474,6 +498,9 @@ async function getValidAccessToken() {
  * Parse booking's preferredDate and preferredTime into exact start/end Date objects in Asia/Kolkata (+05:30)
  */
 function computeSessionWindow(booking) {
+  if (booking.scheduledStartAt && booking.scheduledEndAt) {
+    return { start: new Date(booking.scheduledStartAt), end: new Date(booking.scheduledEndAt) };
+  }
   const durationMinutes = Number(booking.duration) > 0 ? Number(booking.duration) : 45;
   const timezone = booking.timezone || 'Asia/Kolkata';
 

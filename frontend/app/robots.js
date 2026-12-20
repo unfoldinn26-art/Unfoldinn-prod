@@ -1,12 +1,6 @@
 export default function robots() {
   const commonDisallows = [
-    '/admin',
-    '/admin/',
-    '/api',
     '/api/',
-    '/book/status',
-    '/dashboard',
-    '/onboarding',
   ];
 
   return {

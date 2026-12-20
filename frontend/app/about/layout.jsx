@@ -25,9 +25,9 @@ export const metadata = {
     type: 'profile',
     images: [
       {
-        url: 'https://www.unfoldinn.com/deepaksogani.jpeg',
-        width: 800,
-        height: 1000,
+        url: 'https://www.unfoldinn.com/opengraph-image',
+        width: 1200,
+        height: 630,
         alt: 'Deepak Sogani — Founder of Unfoldinn',
       },
     ],
@@ -37,7 +37,7 @@ export const metadata = {
     title: 'About Deepak Sogani | Unfoldinn',
     description:
       '35+ years across corporate life, entrepreneurship and higher education. Dedicated to bringing perspective to the next generation.',
-    images: ['https://www.unfoldinn.com/deepaksogani.jpeg'],
+    images: ['https://www.unfoldinn.com/opengraph-image'],
   },
 };
 

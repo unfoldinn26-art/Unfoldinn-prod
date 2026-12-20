@@ -246,7 +246,7 @@ function FigmaPrimaryLink({ href, label, widthClass = 'w-full sm:w-auto sm:min-w
       >
         <span>{label}</span>
         <span className="inline-flex h-[20px] w-[20px] items-center justify-center transition-transform duration-500 ease-out group-hover:translate-x-1">
-          <img
+          <img loading="lazy" decoding="async"
             src="/icons/arrow-right-circle-white.svg"
             alt=""
             width={20}
@@ -285,7 +285,7 @@ function ClarityPromptButton({ item, active, onActivate, reducedMotion }) {
           </div>
         </div>
         <span className="inline-flex h-[24px] w-[24px] shrink-0 rotate-180 -scale-y-100 items-center justify-center transition-transform duration-500 group-hover:translate-x-1">
-          <img
+          <img loading="lazy" decoding="async"
             src="/icons/arrow-left-circle.svg"
             alt=""
             width={24}
@@ -442,7 +442,7 @@ export default function FigmaHomepage() {
               aria-hidden="true"
               className="pointer-events-none absolute top-[8px] left-[48%] h-[60px] w-[60px] rounded-full bg-white/60 blur-[1px]"
             />
-            <img
+            <img loading="lazy" decoding="async"
               src="/images/hero/hero-dot-grid.webp"
               alt=""
               width={150}
@@ -451,7 +451,7 @@ export default function FigmaHomepage() {
               className="pointer-events-none absolute top-0 left-0 h-[150px] w-[150px] object-cover opacity-20"
             />
             {/* Right-side Figma dashed orbital path vector (1:52) */}
-            <img
+            <img loading="lazy" decoding="async"
               src="/icons/hero-orbital-path.svg"
               alt=""
               width={543}
@@ -504,7 +504,7 @@ export default function FigmaHomepage() {
                     >
                       <span>Explore Unfoldinn</span>
                       <span className="inline-flex h-[20px] w-[20px] items-center justify-center transition-transform duration-500 group-hover:translate-x-1">
-                        <img
+                        <img loading="lazy" decoding="async"
                           src="/icons/arrow-right-circle-dark.svg"
                           alt=""
                           width={20}
@@ -569,7 +569,7 @@ export default function FigmaHomepage() {
                         transition={FIGMA_GENTLE_1280}
                         className="col-span-7 aspect-square overflow-hidden rounded-tl-[67px] rounded-tr-[10px] rounded-br-[10px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm"
                       >
-                        <img
+                        <img loading="lazy" decoding="async"
                           src="/images/hero/hero-collage-1.webp"
                           alt="Mentoring conversation with young people"
                           className="h-full w-full object-cover object-top transition-transform duration-1000 hover:scale-105"
@@ -580,7 +580,7 @@ export default function FigmaHomepage() {
                         transition={FIGMA_GENTLE_1280}
                         className="col-span-5 overflow-hidden rounded-tl-[10px] rounded-tr-[67px] rounded-br-[10px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm"
                       >
-                        <img
+                        <img loading="lazy" decoding="async"
                           src="/images/hero/hero-collage-2.webp"
                           alt="Reflective student thinking outdoors"
                           className="h-full w-full object-cover object-top transition-transform duration-1000 hover:scale-105"
@@ -595,12 +595,12 @@ export default function FigmaHomepage() {
                         transition={FIGMA_GENTLE_1280}
                         className="relative col-span-5 aspect-square overflow-hidden rounded-tl-[10px] rounded-tr-[10px] rounded-br-[10px] rounded-bl-[34px] bg-[#f1f5f9] shadow-sm"
                       >
-                        <img
+                        <img loading="lazy" decoding="async"
                           src="/images/hero/hero-collage-3.webp"
                           alt="Students discussing ideas around table"
                           className="h-full w-full object-cover object-top transition-transform duration-1000 hover:scale-105"
                         />
-                        <img
+                        <img loading="lazy" decoding="async"
                           src="/icons/sparkle-star.svg"
                           alt=""
                           width={36}
@@ -614,7 +614,7 @@ export default function FigmaHomepage() {
                         transition={FIGMA_GENTLE_1280}
                         className="col-span-7 overflow-hidden rounded-tl-[10px] rounded-tr-[10px] rounded-br-[60.5px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm"
                       >
-                        <img
+                        <img loading="lazy" decoding="async"
                           src="/images/hero/hero-collage-4.webp"
                           alt="Two students listening attentively"
                           className="h-full min-h-[168px] w-full object-cover transition-transform duration-1000 hover:scale-105"
@@ -630,15 +630,15 @@ export default function FigmaHomepage() {
                     transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
                     className="pointer-events-none absolute -bottom-4 -left-7 flex items-end"
                   >
-                    <img src="/icons/sparkle-star.svg" alt="" width={40} height={40} />
-                    <img
+                    <img loading="lazy" decoding="async" src="/icons/sparkle-star.svg" alt="" width={40} height={40} />
+                    <img loading="lazy" decoding="async"
                       src="/icons/sparkle-star.svg"
                       alt=""
                       width={17}
                       height={17}
                       className="-mt-6 -ml-10 opacity-85"
                     />
-                    <img
+                    <img loading="lazy" decoding="async"
                       src="/icons/sparkle-star.svg"
                       alt=""
                       width={12}
@@ -668,7 +668,7 @@ export default function FigmaHomepage() {
             {KEY_FEATURES.map((feat) => (
               <div key={feat.title} className="flex items-start gap-3.5">
                 <div className="relative mt-0.5 flex h-[30px] w-[30px] shrink-0 items-center justify-center">
-                  <img
+                  <img loading="lazy" decoding="async"
                     src={feat.iconOuter}
                     alt=""
                     width={feat.iconOuterW}
@@ -676,7 +676,7 @@ export default function FigmaHomepage() {
                     aria-hidden="true"
                     className="absolute"
                   />
-                  <img
+                  <img loading="lazy" decoding="async"
                     src={feat.iconInner}
                     alt=""
                     width={feat.iconInnerW}
@@ -717,7 +717,7 @@ export default function FigmaHomepage() {
                 className="group inline-flex h-[33px] w-[145px] items-center justify-center gap-2 rounded-full border border-[#e5dfef] bg-[#f1e6ff] font-wix-text text-[10px] font-semibold text-[#29253a] transition-transform duration-300 hover:scale-[1.03]"
               >
                 <span>Explore Approach</span>
-                <img
+                <img loading="lazy" decoding="async"
                   src="/icons/arrow-right-circle-bento.svg"
                   alt=""
                   width={14}
@@ -741,14 +741,14 @@ export default function FigmaHomepage() {
                 className="flex flex-col justify-between gap-[16px]"
               >
                 <div className="flex-1 overflow-hidden rounded-[18px] bg-[#f1f5f9] shadow-sm">
-                  <img
+                  <img loading="lazy" decoding="async"
                     src="/images/approach/approach-1.webp"
                     alt="Students sharing perspectives"
                     className="h-full w-full object-cover"
                   />
                 </div>
                 <div className="flex-1 overflow-hidden rounded-[18px] bg-[#f1f5f9] shadow-sm">
-                  <img
+                  <img loading="lazy" decoding="async"
                     src="/images/approach/approach-2.webp"
                     alt="Group mentoring table"
                     className="h-full w-full object-cover"
@@ -769,7 +769,7 @@ export default function FigmaHomepage() {
                 transition={FIGMA_SLOW_1250}
                 className="overflow-hidden bg-[#f1f5f9] shadow-sm"
               >
-                <img
+                <img loading="lazy" decoding="async"
                   src="/images/approach/approach-3.webp"
                   alt="One-to-one student reflection"
                   className="h-full w-full object-cover"
@@ -802,7 +802,7 @@ export default function FigmaHomepage() {
                 transition={FIGMA_SLOW_1250}
                 className="overflow-hidden border border-[#e2e8f0] bg-[#f8fafc] shadow-sm"
               >
-                <img
+                <img loading="lazy" decoding="async"
                   src="/images/approach/approach-4.webp"
                   alt="Warm group conversation"
                   className="h-full w-full object-cover"
@@ -852,7 +852,7 @@ export default function FigmaHomepage() {
               transition={FIGMA_GENTLE_640}
               className="group h-[210px] sm:h-[320px] overflow-hidden rounded-[16px] border border-[#f5f5f5] bg-[#f5f5f5] shadow-[0_1px_2px_rgba(0,0,0,0.05)] sm:h-[352px]"
             >
-              <img
+              <img loading="lazy" decoding="async"
                 src="/images/uncertain/uncertain-left.webp"
                 alt="Young person looking out over the city"
                 className="h-full w-full object-cover object-bottom grayscale transition-all duration-700 group-hover:scale-105 group-hover:grayscale-0"
@@ -878,7 +878,7 @@ export default function FigmaHomepage() {
                     aria-label="Start a conversation"
                     className="inline-flex h-[48px] w-[48px] items-center justify-center rounded-full bg-[#29253a] shadow-sm transition-colors hover:bg-[#3b3553] dark:bg-[#f6b47d]"
                   >
-                    <img
+                    <img loading="lazy" decoding="async"
                       src="/icons/arrow-up-right-white.svg"
                       alt=""
                       width={20}
@@ -897,7 +897,7 @@ export default function FigmaHomepage() {
               transition={FIGMA_GENTLE_640}
               className="group mx-auto hidden lg:block h-[197px] w-full max-w-[256px] overflow-hidden rounded-[16px] border border-[#f5f5f5] bg-[#f5f5f5] shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
             >
-              <img
+              <img loading="lazy" decoding="async"
                 src="/images/uncertain/uncertain-right.webp"
                 alt="Students reviewing choices together"
                 className="h-full w-full object-cover grayscale transition-all duration-700 group-hover:scale-105 group-hover:grayscale-0"
@@ -985,7 +985,7 @@ export default function FigmaHomepage() {
                 transition={FIGMA_GENTLE_1280}
                 className="absolute top-0 left-0 h-[142px] w-[142px] overflow-hidden rounded-[19.5px] border-[4px] border-white bg-white shadow-[0_8px_16px_-2px_rgba(0,0,0,0.12)] sm:left-[4%] sm:h-[195px] sm:w-[195px] sm:border-[5px]"
               >
-                <img
+                <img loading="lazy" decoding="async"
                   src="/images/clarity/clarity-1.webp"
                   alt="Family and mentor discussion illustration"
                   className="h-full w-full object-cover"
@@ -998,7 +998,7 @@ export default function FigmaHomepage() {
                 transition={FIGMA_GENTLE_1280}
                 className="absolute top-[16px] right-0 h-[116px] w-[116px] overflow-hidden rounded-[19.5px] border-[4px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:top-[22px] sm:right-[2%] sm:h-[150px] sm:w-[150px] sm:border-[5px]"
               >
-                <img
+                <img loading="lazy" decoding="async"
                   src="/images/clarity/clarity-2.webp"
                   alt="Finding perspective spotlight illustration"
                   className="h-full w-full object-cover"
@@ -1011,7 +1011,7 @@ export default function FigmaHomepage() {
                 transition={FIGMA_GENTLE_1280}
                 className="absolute top-[152px] left-[48%] h-[82px] w-[84px] overflow-hidden rounded-[16px] border-[4px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:top-[186px] sm:left-[54%] sm:h-[99px] sm:w-[101px] sm:rounded-[19.5px] sm:border-[5px]"
               >
-                <img
+                <img loading="lazy" decoding="async"
                   src="/images/clarity/clarity-3.webp"
                   alt="Opening new horizons illustration"
                   className="h-full w-full object-cover"
@@ -1024,7 +1024,7 @@ export default function FigmaHomepage() {
                 transition={FIGMA_GENTLE_1280}
                 className="absolute top-[162px] right-0 h-[86px] w-[88px] overflow-hidden rounded-[16px] border-[4px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:top-[198px] sm:-right-6 sm:h-[108px] sm:w-[110px] sm:rounded-[19.5px] sm:border-[5px]"
               >
-                <img
+                <img loading="lazy" decoding="async"
                   src="/images/clarity/clarity-4.webp"
                   alt="Self-understanding mirror illustration"
                   className="h-full w-full object-cover"
@@ -1037,7 +1037,7 @@ export default function FigmaHomepage() {
                 transition={FIGMA_GENTLE_1280}
                 className="absolute bottom-[68px] left-0 h-[140px] w-[140px] overflow-hidden rounded-[19.5px] border-[4px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:bottom-[82px] sm:left-[2%] sm:h-[189px] sm:w-[189px] sm:border-[5px]"
               >
-                <img
+                <img loading="lazy" decoding="async"
                   src="/images/clarity/clarity-5.webp"
                   alt="Student standing at crossroads illustration"
                   className="h-full w-full object-cover"
@@ -1050,7 +1050,7 @@ export default function FigmaHomepage() {
                 transition={FIGMA_GENTLE_1280}
                 className="absolute right-0 -bottom-2 h-[144px] w-[144px] overflow-hidden rounded-[19.5px] border-[4px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:-bottom-3 sm:h-[191px] sm:w-[190px] sm:border-[5px]"
               >
-                <img
+                <img loading="lazy" decoding="async"
                   src="/images/clarity/clarity-6.webp"
                   alt="Speaking with confidence in classroom"
                   className="h-full w-full object-cover"
@@ -1215,7 +1215,7 @@ export default function FigmaHomepage() {
                 className="relative mx-auto w-full max-w-[397px]"
               >
                 <div className="overflow-hidden rounded-t-[198px] rounded-b-[26px] bg-[#eee6ff]">
-                  <img
+                  <img loading="lazy" decoding="async"
                     src="/images/founder/deepak-sogani.webp"
                     alt="Deepak Sogani smiling"
                     className="h-[340px] w-full object-cover sm:h-[544px]"
@@ -1326,7 +1326,7 @@ export default function FigmaHomepage() {
                             className="pointer-events-none absolute -inset-[5px] max-w-none"
                           />
                         )}
-                        <img
+                        <img loading="lazy" decoding="async"
                           src={
                             isActive
                               ? '/icons/process-ring-active.svg'
@@ -1382,7 +1382,7 @@ export default function FigmaHomepage() {
             }
             muted
             playsInline
-            preload="auto"
+            preload="metadata"
             aria-label="Untangling perspectives into clarity"
             className="block h-auto w-full object-cover"
           />
@@ -1480,7 +1480,7 @@ export default function FigmaHomepage() {
                 className="group mt-8 inline-flex h-[48px] w-fit min-w-[256px] items-center justify-center gap-3 rounded-[100px] border border-[#e5dfef] bg-white/85 px-7 font-wix-text text-[14px] font-semibold text-[#29253a] transition-all duration-500 hover:bg-white"
               >
                 <span>Understand the approach</span>
-                <img
+                <img loading="lazy" decoding="async"
                   src="/icons/arrow-right-circle-parents.svg"
                   alt=""
                   width={20}
@@ -1514,7 +1514,7 @@ export default function FigmaHomepage() {
                 className="group mt-8 inline-flex h-[48px] w-fit min-w-[256px] items-center justify-center gap-3 rounded-[100px] bg-[#29253a] px-7 font-wix-text text-[14px] font-semibold text-white transition-all duration-500 hover:bg-[#3a3451]"
               >
                 <span>Explore a collaboration</span>
-                <img
+                <img loading="lazy" decoding="async"
                   src="/icons/arrow-right-circle-institutions.svg"
                   alt=""
                   width={20}
@@ -1600,7 +1600,7 @@ export default function FigmaHomepage() {
 
                 {/* Portrait Image Card (334x417) */}
                 <div className="relative h-[280px] w-[224px] overflow-hidden rounded-[22px] sm:rounded-[26px] bg-[#eee6ff] shadow-md sm:h-[417px] sm:w-[334px]">
-                  <img
+                  <img loading="lazy" decoding="async"
                     src="/images/founder/group-featured.webp"
                     alt="Deepak Sogani with Unfoldinn students and alumni"
                     className="h-full w-full object-cover"
@@ -1698,7 +1698,7 @@ export default function FigmaHomepage() {
 
                         {/* Top-right 24px circular arrow indicator (opens postUrl if provided) */}
                         <div className="absolute top-4 right-4 flex h-[24px] w-[24px] items-center justify-center rounded-full bg-white/20 backdrop-blur-sm transition-transform duration-300 group-hover:scale-110 group-hover:bg-white/35">
-                          <img
+                          <img loading="lazy" decoding="async"
                             src="/icons/arrow-up-right-white.svg"
                             alt=""
                             width={12}
@@ -1762,7 +1762,7 @@ export default function FigmaHomepage() {
           transition={FIGMA_EASE_OUT_500}
           className="relative overflow-hidden bg-[#29253a] px-4 py-14 text-white sm:px-10 sm:py-16"
         >
-          <img
+          <img loading="lazy" decoding="async"
             src="/images/faq/faq-backdrop.webp"
             alt=""
             aria-hidden="true"

@@ -153,7 +153,7 @@ export default function AdminPlatformPage() {
 
   const handleModerateReview = async (review, isApproved) => {
     try {
-      await moderateAdminReview(review.id, { isApproved, isPublic: isApproved });
+      await moderateAdminReview(review.id, { isApproved });
       await loadAll();
     } catch (err) {
       setNotice({ type: 'error', text: err.message });

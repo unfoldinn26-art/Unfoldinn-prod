@@ -183,22 +183,27 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
     const topicText = String(req.body.topic || req.body.concern || '').trim();
     const headerIdempotencyKey = req.headers['x-idempotency-key'];
     const dedupKey = (headerIdempotencyKey || req.body.idempotencyKey)
-      ? String(headerIdempotencyKey || req.body.idempotencyKey).trim()
+      ? String(headerIdempotencyKey || req.body.idempotencyKey).trim().slice(0, 120)
       : computeDedupFingerprint([user?.id || resolvedPhone, topicText, req.body.preferredDate, req.body.preferredTime]);
 
     if (!isAdminManual) {
       const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
       const duplicateBooking = await prisma.booking.findFirst({
         where: {
+          studentId: user.id,
           idempotencyKey: dedupKey,
           createdAt: { gte: twoMinutesAgo }
         }
       });
       if (duplicateBooking) {
+        const safeBooking = formatBooking(duplicateBooking);
+        delete safeBooking.notes;
+        delete safeBooking.slotUpdateTokenHash;
+        delete safeBooking.calendarLastError;
         return res.status(200).json({
           success: true,
           duplicatePrevented: true,
-          data: formatBooking(duplicateBooking)
+          data: safeBooking
         });
       }
     }
@@ -232,6 +237,10 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
       });
       acquiredLock = slotReservation.lock;
       slotWindow = slotReservation.slotWindow;
+    }
+
+    if (appliedCouponInfo) {
+      await recordCouponRedemption({ couponCode: appliedCouponInfo.code, user });
     }
 
     const [studentId, mentorProfileId] = await Promise.all([
@@ -325,13 +334,6 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
 
     if (user && !user.hasUsedFreeSession && bookingPayload.bookingMode === 'free_intro') {
       await prisma.user.update({ where: { id: user.id }, data: { hasUsedFreeSession: true } });
-    }
-    if (appliedCouponInfo) {
-      await recordCouponRedemption({
-        couponCode: appliedCouponInfo.code,
-        user,
-        bookingId: booking.id
-      });
     }
 
     if (booking.status === 'confirmed') {
@@ -561,20 +563,24 @@ router.patch('/:id', protectAdmin, async (req, res, next) => {
       existing.userSubscriptionId
     ) {
       await prisma.$transaction(async (tx) => {
+        const priorRefund = await tx.subscriptionCreditLedger.findFirst({
+          where: { bookingId: existing.id, action: 'REFUNDED' },
+          select: { id: true }
+        });
+        if (priorRefund) return;
         const sub = await tx.userSubscription.findUnique({ where: { id: existing.userSubscriptionId } });
-        if (!sub) return;
+        if (!sub || sub.usedCredits < 1) return;
         const nextRemaining = sub.remainingCredits + 1;
-        const nextUsed = Math.max(0, sub.usedCredits - 1);
         const nextStatus =
           sub.status === 'exhausted' && (!sub.expiresAt || new Date(sub.expiresAt) > new Date())
             ? 'active'
             : sub.status;
 
-        await tx.userSubscription.update({
+        const updatedSub = await tx.userSubscription.update({
           where: { id: sub.id },
           data: {
-            remainingCredits: nextRemaining,
-            usedCredits: nextUsed,
+            remainingCredits: { increment: 1 },
+            usedCredits: { decrement: 1 },
             status: nextStatus
           }
         });
@@ -584,11 +590,11 @@ router.patch('/:id', protectAdmin, async (req, res, next) => {
             action: 'REFUNDED',
             bookingId: existing.id,
             creditsDelta: 1,
-            balanceAfter: nextRemaining,
+            balanceAfter: updatedSub.remainingCredits,
             note: `Credit restored after Session #${existing.sessionNumber} was cancelled`
           }
         });
-      });
+      }, { isolationLevel: 'Serializable' });
     }
 
     const statusOrSlotChanged =

@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { Resend } = require('resend');
 const nodemailer = require('nodemailer');
+const jwt = require('jsonwebtoken');
 const { prisma } = require('../config/prisma');
 
 // Configuration getters so runtime environment changes or test overrides are respected
@@ -55,6 +56,7 @@ const RESERVED_DUMMY_DOMAINS = new Set(['example.com', 'example.org', 'example.n
 function isValidEmailAddress(email) {
   if (!email || typeof email !== 'string') return false;
   const trimmed = email.trim().toLowerCase();
+  if (trimmed.length > 254) return false;
   if (!EMAIL_REGEX.test(trimmed)) return false;
   const domain = trimmed.split('@')[1];
   if (!domain || RESERVED_DUMMY_DOMAINS.has(domain)) return false;
@@ -123,6 +125,7 @@ async function trySmtpFallback({ to, replyTo, subject, html, text }) {
     host,
     port,
     secure,
+    requireTLS: !secure,
     auth: { user, pass }
   });
 
@@ -1143,14 +1146,23 @@ async function sendNewsletterWelcomeEmail(subscriber) {
   if (!subscriber || !subscriber.email) return { sent: false };
   const config = getEmailConfig();
   const subId = String(subscriber._id || subscriber.email);
+  const action = subscriber.manageAction || 'unsubscribe';
+  const version = new Date(subscriber.updatedAt || subscriber.createdAt).getTime();
+  const manageToken = jwt.sign(
+    { purpose: 'newsletter_manage', action, email: String(subscriber.email).toLowerCase(), version },
+    process.env.JWT_SECRET,
+    { expiresIn: '2d' }
+  );
+  const manageUrl = `${config.frontendUrl}/newsletter/manage?token=${encodeURIComponent(manageToken)}`;
 
-  const subject = 'Welcome to notes & reflections from Unfoldinn';
+  const isResubscribe = action === 'resubscribe';
+  const subject = isResubscribe ? 'Confirm your Unfoldinn newsletter subscription' : 'Welcome to notes & reflections from Unfoldinn';
   const html = renderBrandEmailLayout({
     eyebrow: 'UNFOLDINN DISPATCH',
     title: 'Thank You for Subscribing',
     greeting: 'Hello,',
     introHtml: `<p style="margin: 0 0 12px 0;">You are now subscribed to occasional essays and thoughtful perspectives from Deepak and Unfoldinn on clarity, academic transitions, career choices, and parenting young adults.</p>`,
-    closingHtml: `<p style="margin: 0;">We respect your inbox and write only when we have something genuinely worthwhile to share.</p>`,
+    closingHtml: `<p style="margin: 0;">We respect your inbox and write only when we have something worthwhile to share.</p><p style="margin: 16px 0 0;"><a href="${escapeHtml(manageUrl)}">${isResubscribe ? 'Confirm subscription' : 'Unsubscribe'}</a></p>`,
     ctaLabel: 'Read Our Latest Perspectives',
     ctaUrl: config.frontendUrl
   });
@@ -1158,7 +1170,8 @@ async function sendNewsletterWelcomeEmail(subscriber) {
   const text = [
     'Hello,',
     '',
-    'Thank you for subscribing to updates and reflections from Unfoldinn.',
+    isResubscribe ? 'Confirm your subscription to updates and reflections from Unfoldinn:' : 'Thank you for subscribing to updates and reflections from Unfoldinn.',
+    manageUrl,
     `Explore our website: ${config.frontendUrl}`,
     '',
     'Warm regards,',
@@ -1171,7 +1184,7 @@ async function sendNewsletterWelcomeEmail(subscriber) {
     subject,
     html,
     text,
-    idempotencyKey: `newsletter_welcome:${subId}`,
+    idempotencyKey: `newsletter_welcome:${subId}:${action}:${version}`,
     metadata: { email: subscriber.email }
   });
 }
@@ -1930,7 +1943,7 @@ async function sendSecurityAlertEmail({ eventType, email, ip, userAgent, details
         </tr>
         <tr>
           <td style="padding: 8px 12px; background: #F1ECE1; font-weight: 600; border: 1px solid #E3D9C8;">IP Address:</td>
-          <td style="padding: 8px 12px; background: #FAF6EE; border: 1px solid #E3D9C8;">${ip || 'Unknown'}</td>
+          <td style="padding: 8px 12px; background: #FAF6EE; border: 1px solid #E3D9C8;">${escapeHtml(ip || 'Unknown')}</td>
         </tr>
         <tr>
           <td style="padding: 8px 12px; background: #F1ECE1; font-weight: 600; border: 1px solid #E3D9C8;">Timestamp:</td>

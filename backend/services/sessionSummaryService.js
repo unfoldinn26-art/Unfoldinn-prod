@@ -7,23 +7,31 @@ const UNAVAILABLE_TEXT = 'Unavailable — not explicitly recorded in session not
 function computeParticipantKey(booking) {
   const uid = booking.studentId || booking.userId;
   if (uid) return `uid:${uid}`;
-  if (booking.email) return `email:${String(booking.email).trim().toLowerCase()}`;
-  const digits = String(booking.phone || '').replace(/[^0-9]/g, '').slice(-10);
-  return `phone:${digits || 'unknown'}`;
+  return `booking:${booking.id || crypto.randomUUID()}`;
 }
 
 function extractTaggedSection(text, labels) {
-  if (!text) return '';
-  for (const label of labels) {
-    const regex = new RegExp(
-      `(?:^|\\n)\\s*(?:#+\\s*|\\*\\*)?${label}(?:\\*\\*)?\\s*[:\\-]\\s*([\\s\\S]*?)(?=\\n\\s*(?:#+\\s*|\\*\\*)?[A-Za-z ]{3,35}(?:\\*\\*)?\\s*[:\\-]|$)`,
-      'i'
-    );
-    const match = text.match(regex);
-    if (match && match[1] && match[1].trim()) {
-      return match[1].trim();
+  if (typeof text !== 'string' || !text) return '';
+  const lines = text.slice(0, 50000).split(/\r?\n/);
+  const normalizedLabels = new Set(labels.map((label) => String(label).trim().toLowerCase()));
+  let capture = false;
+  const result = [];
+  for (const line of lines) {
+    const trimmed = line.trim().replace(/^#{1,6}\s*/, '').replace(/^\*\*|\*\*$/g, '');
+    const separator = trimmed.search(/\s*[:\-]\s*/);
+    const heading = separator > 0 ? trimmed.slice(0, separator).trim().toLowerCase() : '';
+    if (heading && /^[a-z][a-z ]{2,35}$/.test(heading)) {
+      if (normalizedLabels.has(heading)) {
+        capture = true;
+        const content = trimmed.slice(separator).replace(/^\s*[:\-]\s*/, '').trim();
+        if (content) result.push(content);
+        continue;
+      }
+      if (capture) break;
     }
+    if (capture) result.push(line);
   }
+  if (result.length) return result.join('\n').trim();
   return '';
 }
 
@@ -320,22 +328,12 @@ async function generateSessionSummaryForBooking(
 
   // Find immediate previous session for this student to report progress on previous actions
   const participantKey = computeParticipantKey(booking);
-  const orFilters = [];
-  if (booking.studentId) orFilters.push({ studentId: booking.studentId });
-  if (booking.email) {
-    orFilters.push({ email: { equals: booking.email.toLowerCase(), mode: 'insensitive' } });
-  }
-  if (booking.phone) {
-    const digits = String(booking.phone).replace(/[^0-9]/g, '').slice(-10);
-    if (digits.length === 10) orFilters.push({ phone: { endsWith: digits } });
-  }
-
   const previousBooking =
-    orFilters.length > 0
+    booking.studentId
       ? await prisma.booking.findFirst({
           where: {
             id: { not: booking.id },
-            OR: orFilters,
+            studentId: booking.studentId,
             status: { not: 'cancelled' },
             createdAt: { lt: booking.createdAt || new Date() }
           },
@@ -354,7 +352,7 @@ async function generateSessionSummaryForBooking(
   try {
     let structured = await tryGeminiStructuredSummary({
       booking,
-      previousBooking,
+      previousBooking: previousBooking?.aiNotesConsent ? previousBooking : null,
       rawNotesText: combinedRawInput
     });
     let generationMethod = 'gemini_assisted';
@@ -377,7 +375,7 @@ async function generateSessionSummaryForBooking(
       studentEmail: booking.email || '',
       sessionNumber: booking.sessionNumber || 1,
       sessionDate: booking.scheduledStartAt || booking.preferredDate || booking.createdAt || new Date(),
-      status: existingSummary?.status === 'reviewed' ? 'reviewed' : 'ready',
+      status: 'ready',
       sourceType,
       consentRecorded: Boolean(booking.aiNotesConsent),
       consentMode: booking.aiNotesConsent ? 'ai_notes_consented' : 'mentor_notes_fallback',
@@ -403,7 +401,10 @@ async function generateSessionSummaryForBooking(
       privateMentorPrepBrief:
         structured.privateMentorPrepBrief || UNAVAILABLE_TEXT,
       generationMethod,
-      lastError: null
+      lastError: null,
+      isApproved: false,
+      reviewedByAdminId: null,
+      reviewedAt: null
     };
 
     const summaryDoc = await prisma.sessionSummary.upsert({
@@ -537,6 +538,13 @@ async function updateAndApproveSessionSummary(bookingId, updates = {}, adminId =
     updateData.importantObservations = currentObs;
   }
 
+  if (Object.keys(updateData).some((key) => key !== 'generationMethod') && updates.approve !== true && updates.status !== 'reviewed') {
+    updateData.status = 'ready';
+    updateData.isApproved = false;
+    updateData.reviewedByAdminId = null;
+    updateData.reviewedAt = null;
+  }
+
   if (updates.approve === true || updates.status === 'reviewed') {
     updateData.status = 'reviewed';
     updateData.isApproved = true;
@@ -573,20 +581,10 @@ async function getStudentContinuityBrief(bookingId) {
     throw err;
   }
 
-  const orFilters = [];
-  if (targetBooking.studentId) orFilters.push({ studentId: targetBooking.studentId });
-  if (targetBooking.email) {
-    orFilters.push({ email: { equals: targetBooking.email.toLowerCase(), mode: 'insensitive' } });
-  }
-  if (targetBooking.phone) {
-    const digits = String(targetBooking.phone).replace(/[^0-9]/g, '').slice(-10);
-    if (digits.length === 10) orFilters.push({ phone: { endsWith: digits } });
-  }
-
   const allBookings =
-    orFilters.length > 0
+    targetBooking.studentId
       ? await prisma.booking.findMany({
-          where: { OR: orFilters },
+          where: { studentId: targetBooking.studentId },
           orderBy: { createdAt: 'asc' }
         })
       : [targetBooking];

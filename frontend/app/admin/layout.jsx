@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { isAuthenticated, getMe } from '../../lib/adminApi';
+import { getMe } from '../../lib/adminApi';
 import AdminSidebar from '../../components/admin/AdminSidebar';
 import AdminHeader from '../../components/admin/AdminHeader';
 
@@ -19,11 +19,6 @@ export default function AdminLayout({ children }) {
     const checkAuth = async () => {
       if (isLoginPage) {
         setIsLoading(false);
-        return;
-      }
-
-      if (!isAuthenticated()) {
-        router.push('/admin/login');
         return;
       }
 

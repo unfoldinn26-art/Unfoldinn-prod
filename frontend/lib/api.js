@@ -4,19 +4,15 @@ const API_URL =
     : (process.env.BACKEND_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api');
 
 export function getUserToken() {
-  return typeof window !== 'undefined' ? localStorage.getItem('si_user_token') : null;
+  return null;
 }
 
-export function setUserToken(token) {
-  if (typeof window !== 'undefined' && token) {
-    localStorage.setItem('si_user_token', token);
-  }
+export function setUserToken() {
+  // Handled via HttpOnly cookie in /api/proxy
 }
 
 export function removeUserToken() {
-  if (typeof window !== 'undefined') {
-    localStorage.removeItem('si_user_token');
-  }
+  // Handled via HttpOnly cookie in /api/proxy
 }
 
 /**
@@ -30,13 +26,11 @@ export function generateIdempotencyKey(prefix = 'si') {
 }
 
 export async function fetchAPI(endpoint, options = {}, _retryCount = 0) {
-  const userToken = getUserToken();
   const headers = {
     'Content-Type': 'application/json',
     ...(typeof window === 'undefined' && process.env.INTERNAL_API_SECRET
       ? { 'x-unfoldinn-internal-key': process.env.INTERNAL_API_SECRET.trim() }
       : {}),
-    ...(userToken ? { Authorization: `Bearer ${userToken}` } : {}),
     ...options.headers
   };
 
@@ -48,6 +42,7 @@ export async function fetchAPI(endpoint, options = {}, _retryCount = 0) {
   try {
     res = await fetch(`${API_URL}${endpoint}`, {
       ...options,
+      credentials: 'same-origin',
       headers
     });
   } catch (networkErr) {
@@ -96,6 +91,10 @@ export async function directEmailLogin({ email, name }) {
     method: 'POST',
     body: JSON.stringify({ email, name })
   });
+}
+
+export async function logoutUserAccount() {
+  return fetchAPI('/auth/logout', { method: 'POST' });
 }
 
 export async function sendEmailVerificationOtp({ email, name }) {
@@ -290,6 +289,13 @@ export async function subscribeNewsletter(data) {
   return fetchAPI('/newsletter', {
     method: 'POST',
     body: JSON.stringify(data)
+  });
+}
+
+export async function manageNewsletterSubscription(token) {
+  return fetchAPI('/newsletter/manage', {
+    method: 'POST',
+    body: JSON.stringify({ token })
   });
 }
 

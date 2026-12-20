@@ -19,7 +19,7 @@ import {
   ExternalLink,
   X
 } from 'lucide-react';
-import { removeToken } from '../../lib/adminApi';
+import { logoutAdmin, removeToken } from '../../lib/adminApi';
 
 const NAV_GROUPS = [
   {
@@ -59,9 +59,14 @@ const NAV_GROUPS = [
 export default function AdminSidebar({ admin, isOpen, setIsOpen }) {
   const pathname = usePathname();
 
-  const handleLogout = () => {
-    removeToken();
-    window.location.href = '/admin/login';
+  const handleLogout = async () => {
+    try {
+      await logoutAdmin();
+      removeToken();
+      window.location.href = '/admin/login';
+    } catch (_) {
+      window.alert('The server could not revoke your admin session. Check your connection and try signing out again.');
+    }
   };
 
   return (

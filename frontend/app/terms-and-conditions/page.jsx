@@ -3,7 +3,7 @@ import Button from '../../components/ui/Button';
 import Breadcrumbs from '../../components/ui/Breadcrumbs';
 
 export const metadata = {
-  title: 'Terms & Conditions | Unfoldinn',
+  title: 'Terms & Conditions',
   description:
     'Terms of service and mentoring agreements for Unfoldinn youth mentoring platform. Transparent principles governing private conversations.',
   alternates: {

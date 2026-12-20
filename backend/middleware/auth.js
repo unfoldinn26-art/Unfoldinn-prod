@@ -59,7 +59,12 @@ const optionalAdmin = async (req, res, next) => {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     if (decoded.tokenType !== 'user') {
       const admin = await prisma.admin.findUnique({ where: { id: String(decoded.id) } });
-      if (admin && admin.isActive && (decoded.tokenVersion ?? 0) === (admin.tokenVersion ?? 0)) {
+      if (
+        admin &&
+        admin.isActive &&
+        !(admin.lockUntil && new Date(admin.lockUntil).getTime() > Date.now()) &&
+        (decoded.tokenVersion ?? 0) === (admin.tokenVersion ?? 0)
+      ) {
         req.admin = sanitizeAdmin(admin);
       }
     }
@@ -112,12 +117,22 @@ const optionalAuth = async (req, res, next) => {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     if (decoded.tokenType === 'user') {
       const user = await prisma.user.findUnique({ where: { id: String(decoded.id) } });
-      if (user && user.isActive && (decoded.tokenVersion ?? 0) === (user.tokenVersion ?? 0)) {
+      if (
+        user &&
+        user.isActive &&
+        !(user.lockUntil && new Date(user.lockUntil).getTime() > Date.now()) &&
+        (decoded.tokenVersion ?? 0) === (user.tokenVersion ?? 0)
+      ) {
         req.user = sanitizeUser(user);
       }
     } else {
       const admin = await prisma.admin.findUnique({ where: { id: String(decoded.id) } });
-      if (admin && admin.isActive && (decoded.tokenVersion ?? 0) === (admin.tokenVersion ?? 0)) {
+      if (
+        admin &&
+        admin.isActive &&
+        !(admin.lockUntil && new Date(admin.lockUntil).getTime() > Date.now()) &&
+        (decoded.tokenVersion ?? 0) === (admin.tokenVersion ?? 0)
+      ) {
         req.admin = sanitizeAdmin(admin);
       }
     }

@@ -1,4 +1,4 @@
-# SECOND INNINGS
+# Unfoldinn (Second Innings)
 
 > **"Mentoring Young Minds. Preparing Them for Life Beyond the Classroom."**
 
@@ -8,10 +8,10 @@ A human-led mentoring and perspective platform founded by **Mr. Deepak Sogani** 
 
 ## 🏗️ Architecture
 
-Second Innings is built as a modular architecture ready for two-part Vercel deployment:
+Unfoldinn is built as a modular full-stack application ready for two-part Vercel deployment:
 
 - **Frontend:** Next.js 14 (App Router), Tailwind CSS, Framer Motion, Lucide Icons.
-- **Backend:** Express.js API, MongoDB Atlas (Mongoose ODM), Cashfree PG SDK, JWT Authentication, Helmet, Morgan.
+- **Backend:** Express.js API, PostgreSQL (Prisma ORM), Redis (OTP/rate-limiting/caching), Cashfree PG SDK, Google Calendar & Meet API, JWT Authentication, Helmet, Morgan.
 
 ---
 
@@ -30,7 +30,8 @@ Second Innings is built as a modular architecture ready for two-part Vercel depl
 1. On Vercel, click **Add New Project** → Import repository.
 2. In **Project Settings**, set **Root Directory** to `backend`.
 3. Configure the following **Environment Variables** in the Vercel Dashboard (never commit secret values to Git):
-   - `MONGODB_URI`: `<your-mongodb-atlas-connection-string>`
+   - `DATABASE_URL`: `<your-postgresql-connection-string>`
+   - `REDIS_URL`: `<your-redis-connection-string>`
    - `NODE_ENV`: `production`
    - `JWT_SECRET`: `<generate-a-secure-random-secret>`
    - `FRONTEND_URL`: `https://<your-frontend-domain>.vercel.app`
@@ -55,13 +56,14 @@ Platform management portal for Second Innings:
 - Access is restricted to authorized platform administrators.
 
 ### Core Features:
-- **Payment & Fee Switch:** Turn mentoring consultation fees ON/OFF dynamically with 1-click.
-- **Bookings Management:** Track mentee session requests and 7-day follow-up actions.
+- **Payment & Fee Switch:** Turn mentoring consultation fees ON/OFF dynamically with 1-click, plus subscription plans and coupon management.
+- **Bookings & Slot Locking:** Atomic slot locking, mentor availability/time-off enforcement, Google Calendar/Meet integration, and 7-day follow-up actions.
+- **Session Summaries & DPDP:** AI-assisted session summaries with consent tracking, plus DPDP consent withdrawal and account erasure.
 - **Curated Opportunities Bank:** Add, edit, feature, and categorize internships, scholarships, and fellowships.
 - **Resources & Frameworks:** Publish guidance articles for students and parents.
-- **Student & Parent Testimonials:** Review and feature mentee testimonials on the live site.
+- **Student & Parent Testimonials:** Review and feature mentee testimonials on the live site (requires a completed mentoring session).
 - **Inquiries & Contacts:** Unified hub for student, parent, and institutional inquiries.
-- **Newsletter Subscribers:** View and export subscriber lists.
+- **Newsletter Subscribers:** Tokenized unsubscribe/resubscribe (`/newsletter/manage`) and subscriber list management.
 
 ---
 

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import PageHero from '../../components/ui/PageHero';
 
 export const metadata = {
-  title: 'Privacy, Safety & Professional Boundaries | Unfoldinn',
+  title: 'Privacy, Safety & Professional Boundaries',
   description:
     'Our commitment to privacy, discretion, and safeguarding. Understand how private conversations work and our ethical boundaries for participants under and over 18.',
   alternates: {
@@ -172,7 +172,7 @@ export default function PrivacyBoundariesPage() {
                 <Link href="/privacy-policy" className="text-[#29253a] hover:text-[#b56727] transition-colors">
                   Privacy Policy →
                 </Link>
-                <Link href="/terms" className="text-[#29253a] hover:text-[#b56727] transition-colors">
+                <Link href="/terms-and-conditions" className="text-[#29253a] hover:text-[#b56727] transition-colors">
                   Terms &amp; Conditions →
                 </Link>
                 <Link href="/" className="text-[#686579] hover:text-[#29253a] transition-colors">

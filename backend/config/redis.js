@@ -128,6 +128,11 @@ local raw = redis.call("get", KEYS[1])
 if not raw then
   return cjson.encode({ status = "EXPIRED_OR_NOT_FOUND" })
 end
+local ttl = redis.call("pttl", KEYS[1])
+if ttl <= 0 then
+  redis.call("del", KEYS[1])
+  return cjson.encode({ status = "EXPIRED_OR_NOT_FOUND" })
+end
 local data = cjson.decode(raw)
 local attempts = tonumber(data.attempts or 0) + 1
 if attempts > 5 then
@@ -149,11 +154,22 @@ if attempts >= 5 then
   return cjson.encode({ status = "LOCKED_OUT_ON_5TH", attempts = attempts })
 end
 data.attempts = attempts
-local ttl = redis.call("ttl", KEYS[1])
-if ttl < 1 then ttl = 60 end
-redis.call("setex", KEYS[1], ttl, cjson.encode(data))
+redis.call("psetex", KEYS[1], ttl, cjson.encode(data))
 return cjson.encode({ status = "INVALID_CODE", attempts = attempts, remaining = 5 - attempts })
 `;
+
+const LUA_STORE_OTP = `
+local reserved = redis.call("set", KEYS[2], "1", "EX", ARGV[3], "NX")
+if not reserved then return 0 end
+redis.call("set", KEYS[1], ARGV[1], "EX", ARGV[2])
+return 1
+`;
+
+function otpServiceUnavailable() {
+  const error = new Error('Email or phone verification is temporarily unavailable. Please try again shortly.');
+  error.statusCode = 503;
+  return error;
+}
 
 async function checkOtpCooldown(target) {
   const key = RedisKeys.otpCooldown(target);
@@ -196,14 +212,26 @@ async function storeOtpInGoldfish({
 
   if (isRedisConnected()) {
     try {
-      const pipeline = redisClient.pipeline();
-      pipeline.setex(resolvedKey, ttlSeconds, payload);
-      pipeline.setex(cdKey, cooldownSeconds, '1');
-      await pipeline.exec();
+      const stored = await redisClient.eval(LUA_STORE_OTP, 2, resolvedKey, cdKey, payload, ttlSeconds, cooldownSeconds);
+      if (!Number(stored)) {
+        const error = new Error('Please wait before requesting another verification code.');
+        error.statusCode = 429;
+        throw error;
+      }
       return true;
     } catch (err) {
+      if (err.statusCode) throw err;
       console.warn('[Redis OTP Store Fallback]:', err.message);
     }
+  }
+
+  if (process.env.REDIS_URL) throw otpServiceUnavailable();
+
+  const cooldown = fallbackMemory.get(cdKey);
+  if (cooldown && cooldown.expiresAt > Date.now()) {
+    const error = new Error('Please wait before requesting another verification code.');
+    error.statusCode = 429;
+    throw error;
   }
 
   fallbackMemory.set(resolvedKey, {
@@ -231,6 +259,8 @@ async function verifyOtpInGoldfish(keyOrObj, candidateHashArg) {
       console.warn('[Redis OTP Verify Fallback]:', err.message);
     }
   }
+
+  if (process.env.REDIS_URL) throw otpServiceUnavailable();
 
   // Fallback in-memory atomic simulation
   const entry = fallbackMemory.get(key);

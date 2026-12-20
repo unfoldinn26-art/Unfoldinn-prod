@@ -71,10 +71,7 @@ router.get('/reconcile', async (req, res, next) => {
         status: 'pending_payment',
         expiresAt: { lt: now }
       },
-      data: {
-        status: 'released',
-        releasedAt: now
-      }
+      data: { status: 'released' }
     });
 
     // 2. Sweep stale unpaid PaymentOrders

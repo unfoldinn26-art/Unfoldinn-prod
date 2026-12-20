@@ -279,6 +279,60 @@ async function acquireAtomicSlotLock({
     resolvedMentorId = mentorProfile?.id || (await getDefaultMentorProfileId());
   }
 
+  if (!isAdmin) {
+    const mentor = await prisma.mentorProfile.findUnique({
+      where: { id: resolvedMentorId },
+      include: { availabilities: true, timeOffs: true }
+    });
+    const dayStart = new Date(`${slotWindow.datePart}T00:00:00+05:30`);
+    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+    const weekday = new Date(`${slotWindow.datePart}T00:00:00Z`).getUTCDay();
+    const dayAvailabilities = (mentor?.availabilities || []).filter((a) => a.isActive && a.dayOfWeek === weekday);
+    const scheduleExists = Boolean(mentor?.availabilities?.length);
+    const requestedStart = slotWindow.hours * 60 + slotWindow.minutes;
+    const requestedEndDate = new Date(slotWindow.endDate.getTime() + 5.5 * 60 * 60 * 1000);
+    const requestedEnd = requestedEndDate.getUTCHours() * 60 + requestedEndDate.getUTCMinutes();
+    const insideAvailability = dayAvailabilities.some((availability) => {
+      const [startHour, startMinute] = availability.startTime.split(':').map(Number);
+      const [endHour, endMinute] = availability.endTime.split(':').map(Number);
+      const start = startHour * 60 + startMinute;
+      const end = endHour * 60 + endMinute;
+      const labelsMatch = !availability.slotLabels.length || availability.slotLabels.includes(String(preferredTime).trim());
+      return labelsMatch && requestedStart >= start && requestedEnd <= end;
+    });
+    const timeOff = (mentor?.timeOffs || []).some((leave) => {
+      if (leave.isFullDay) return leave.startAt < dayEnd && leave.endAt > dayStart;
+      return leave.startAt < slotWindow.endDate && leave.endAt > slotWindow.startDate;
+    });
+    if (!mentor?.isAcceptingBookings || (scheduleExists && !insideAvailability) || timeOff) {
+      const err = new Error('The mentor is unavailable for this date or time. Please choose another slot.');
+      err.statusCode = 409;
+      err.code = 'MENTOR_UNAVAILABLE';
+      throw err;
+    }
+  }
+
+  await prisma.slotLock.deleteMany({
+    where: {
+      mentorProfileId: resolvedMentorId,
+      status: 'pending_payment',
+      expiresAt: { lte: now },
+      startAt: { lt: slotWindow.endDate },
+      endAt: { gt: slotWindow.startDate }
+    }
+  });
+  await prisma.booking.updateMany({
+    where: {
+      mentorProfileId: resolvedMentorId,
+      status: 'pending',
+      paymentStatus: 'pending',
+      createdAt: { lt: new Date(now.getTime() - PENDING_HOLD_MINUTES * 60 * 1000) },
+      scheduledStartAt: { lt: slotWindow.endDate },
+      scheduledEndAt: { gt: slotWindow.startDate }
+    },
+    data: { status: 'cancelled', paymentStatus: 'failed' }
+  });
+
   // 1. Check for any overlapping booking or active lock
   const conflictResult = await findConflictingBooking({
     startDate: slotWindow.startDate,

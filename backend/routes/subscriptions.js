@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { prisma } = require('../config/prisma');
+const { RedisKeys, invalidateCacheKeys } = require('../config/redis');
 const { withId, getDefaultMentorProfileId } = require('../utils/prismaCompat');
 const { sendBookingConfirmationEmails } = require('../services/emailService');
 const { ensureBookingCalendarAndMeet } = require('../services/googleMeetService');
@@ -187,7 +188,13 @@ router.post('/book-with-credit', protectUser, async (req, res, next) => {
         success: true,
         duplicatePrevented: true,
         message: 'Session already confirmed!',
-        data: { ...existingRecentBooking, _id: existingRecentBooking.id, userId: existingRecentBooking.studentId }
+        data: (() => {
+          const safeBooking = { ...existingRecentBooking, _id: existingRecentBooking.id, userId: existingRecentBooking.studentId };
+          delete safeBooking.notes;
+          delete safeBooking.slotUpdateTokenHash;
+          delete safeBooking.calendarLastError;
+          return safeBooking;
+        })()
       });
     }
 
@@ -391,6 +398,7 @@ router.put('/plans/:id', protectAdmin, async (req, res, next) => {
         update: { value: Number(updates.price) },
         create: { key: 'sessionFee', value: Number(updates.price) }
       });
+      await invalidateCacheKeys(RedisKeys.settingsCache());
     }
 
     res.status(200).json({

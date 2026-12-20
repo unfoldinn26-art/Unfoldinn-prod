@@ -184,9 +184,11 @@ async function runDisasterRecoveryBackup({ syncMongoMirror = false } = {}) {
 
     // 3. Compress + Encrypt with AES-256-GCM using Secret Manager Key
     const compressed = zlib.gzipSync(rawSnapshotBuffer, { level: 9 });
-    const rawKeyHex =
-      process.env.BACKUP_AES256_KEY_V1 ||
-      crypto.createHash('sha256').update(process.env.JWT_SECRET || 'unfoldinn-backup-key').digest('hex');
+    const configuredKey = process.env.BACKUP_AES256_KEY_V1;
+    if (!configuredKey && !process.env.JWT_SECRET) {
+      throw new Error('Set BACKUP_AES256_KEY_V1 or JWT_SECRET before encrypting backups.');
+    }
+    const rawKeyHex = configuredKey || crypto.createHash('sha256').update(process.env.JWT_SECRET).digest('hex');
     const aesKey = Buffer.from(rawKeyHex.slice(0, 64), 'hex');
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', aesKey, iv);

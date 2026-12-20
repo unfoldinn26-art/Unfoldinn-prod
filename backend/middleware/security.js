@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const net = require('net');
 const {
   recordGraduatedIpStrike,
   isIpTemporarilyBlocked,
@@ -10,11 +11,8 @@ const {
  * Uses Vercel's x-real-ip or Express req.ip (with trust proxy = 1).
  */
 function getClientIp(req) {
-  const vercelRealIp = req.headers['x-real-ip'];
-  if (vercelRealIp && typeof vercelRealIp === 'string') {
-    return vercelRealIp.trim();
-  }
-  return req.ip || req.socket?.remoteAddress || 'unknown';
+  const forwardedIp = req.ip || req.socket?.remoteAddress || '';
+  return net.isIP(forwardedIp) ? forwardedIp : 'unknown';
 }
 
 /**
@@ -240,19 +238,22 @@ function honeypotMiddleware(fieldName = '_hp_website', tarpitDelayMs = 0) {
   return async (req, res, next) => {
     if (!req.body || typeof req.body !== 'object') return next();
 
-    const trapValue =
+    const rawTrapValue =
       req.body[fieldName] ||
       req.body._hp_website ||
       req.body.website_url ||
       req.body._honeypot;
+    const trapValue = typeof rawTrapValue === 'string' || typeof rawTrapValue === 'number' || typeof rawTrapValue === 'boolean'
+      ? String(rawTrapValue).trim()
+      : '';
 
-    if (trapValue && String(trapValue).trim().length > 0) {
+    if (trapValue.length > 0) {
       const clientIp = getClientIp(req);
 
-      console.warn(`[Security Honeypot] Bot trapped from IP ${clientIp}: trapField=${fieldName}, value=${trapValue}`);
+      console.warn(`[Security Honeypot] Bot trapped from IP ${clientIp}: trapField=${String(fieldName).replace(/[\r\n]/g, '')}`);
 
       // 1. Jail IP for 24 hours
-      jailIp(clientIp, 24 * 60 * 60 * 1000, `Honeypot trap triggered (trap=${trapValue})`);
+      jailIp(clientIp, 24 * 60 * 60 * 1000, 'Honeypot trap triggered');
 
       // 2. Optional delay in non-serverless dev only
       if (effectiveDelayMs > 0) {
@@ -283,6 +284,9 @@ function createTargetRateLimiter({
 }) {
   return async (req, res, next) => {
     const rawTarget = extractTarget(req);
+    if (rawTarget !== undefined && rawTarget !== null && typeof rawTarget !== 'string' && typeof rawTarget !== 'number') {
+      return res.status(400).json({ success: false, error: 'Invalid target value.' });
+    }
     const normalizedTarget = String(rawTarget || '').trim().toLowerCase();
     if (!normalizedTarget) return next();
 

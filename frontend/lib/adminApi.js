@@ -3,24 +3,24 @@ export const API_URL =
     ? '/api/proxy'
     : (process.env.BACKEND_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api');
 
-// Token management
-export function getToken() { return typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null; }
-export function setToken(token) { localStorage.setItem('admin_token', token); }
-export function removeToken() { localStorage.removeItem('admin_token'); }
-export function isAuthenticated() { return !!getToken(); }
+// Token management (HttpOnly cookie managed by /api/proxy)
+export function getToken() { return null; }
+export function setToken() {}
+export function removeToken() {}
+export function isAuthenticated() { return false; }
 
 // Authenticated fetch with resilient JSON parsing & cold-start retry on GET
 export async function adminFetch(endpoint, options = {}, _retryCount = 0) {
-  const token = getToken();
   const method = (options.method || 'GET').toUpperCase();
 
   let res;
   try {
     res = await fetch(`${API_URL}${endpoint}`, {
       ...options,
+      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        'x-unfoldinn-portal': 'admin',
         ...options.headers,
       },
     });
@@ -50,6 +50,7 @@ export async function adminFetch(endpoint, options = {}, _retryCount = 0) {
 export const loginAdmin = (email, password, extra = {}) => adminFetch('/admin/login', { method: 'POST', body: JSON.stringify({ email, password, ...extra }) });
 export const verifyAdminOtp = (email, otp) => adminFetch('/admin/login/verify-otp', { method: 'POST', body: JSON.stringify({ email, otp }) });
 export const resendAdminOtp = (email) => adminFetch('/admin/login/resend-otp', { method: 'POST', body: JSON.stringify({ email }) });
+export const logoutAdmin = () => adminFetch('/admin/logout', { method: 'POST' });
 export const getMe = () => adminFetch('/admin/me');
 export const getDashboard = () => adminFetch('/admin/dashboard');
 export const changePassword = (data) => adminFetch('/admin/change-password', { method: 'PUT', body: JSON.stringify(data) });

@@ -101,7 +101,13 @@ async function mightExistEmail(email) {
     }
     for (const [err, bit] of results) {
       if (err) return true; // Fail-open on Redis read error
-      if (Number(bit) !== 1) return false;
+      if (Number(bit) !== 1) {
+        const [user, admin] = await Promise.all([
+          prisma.user.findUnique({ where: { email: String(email).trim().toLowerCase() }, select: { id: true } }),
+          prisma.admin.findUnique({ where: { email: String(email).trim().toLowerCase() }, select: { id: true } })
+        ]);
+        return Boolean(user || admin);
+      }
     }
     return true;
   } catch (err) {

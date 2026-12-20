@@ -3,7 +3,7 @@ import Button from '../../components/ui/Button';
 import Breadcrumbs from '../../components/ui/Breadcrumbs';
 
 export const metadata = {
-  title: 'Privacy Policy | Unfoldinn',
+  title: 'Privacy Policy',
   description:
     'Privacy Policy for Unfoldinn outlining how personal data is collected, used, protected, and respected under DPDP Act.',
   alternates: {
