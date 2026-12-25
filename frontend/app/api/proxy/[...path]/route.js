@@ -126,6 +126,13 @@ async function proxyRequest(request, { params }) {
   }
 
   const method = request.method.toUpperCase();
+  if (method === 'GET' && targetPath === 'auth/me' && !headers.has('authorization')) {
+    return NextResponse.json(
+      { success: true, authenticated: false, user: null },
+      { status: 200, headers: { 'cache-control': 'no-store' } }
+    );
+  }
+
   const init = {
     method,
     headers,

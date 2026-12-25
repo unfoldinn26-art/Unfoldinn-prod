@@ -38,6 +38,15 @@ export function UserAuthProvider({ children }) {
   const refreshUser = useCallback(async () => {
     try {
       const res = await getCurrentUserProfile();
+      if (!res?.user) {
+        setUser(null);
+        setActiveSubscription(null);
+        setActiveSubscriptions([]);
+        setRemainingCredits(0);
+        setTotalCredits(0);
+        setSessionCount(0);
+        return null;
+      }
       applyAuthPayload(res);
       return res.user;
     } catch (err) {
