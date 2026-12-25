@@ -557,7 +557,7 @@ export default function FigmaHomepage() {
               </motion.div>
 
               {/* Right 4-Panel Asymmetric Geometric Photo Collage (Figma 1:3445 -> 1:79 Variant2 boomerang) */}
-              <div className="order-1 lg:order-2 lg:col-span-6">
+              <div className="order-1 px-2 sm:px-0 lg:order-2 lg:col-span-6">
                 <motion.div
                   onMouseEnter={() => setHeroCollageHovered(true)}
                   onMouseLeave={() => setHeroCollageHovered(false)}
@@ -748,9 +748,9 @@ export default function FigmaHomepage() {
           </div>
 
           {/* BentoShowcaseGrid: 5 columns (279 | 179.3 | 179.3 | 179.3 | 279, gap 20px, h=226px) */}
-          <div className="mt-10 grid grid-cols-1 items-center gap-[20px] sm:grid-cols-2 lg:grid-cols-[279px_179.33px_179.33px_179.33px_279px]">
+          <div className="mt-10 grid grid-cols-2 items-center gap-3.5 sm:gap-[20px] lg:grid-cols-[279px_179.33px_179.33px_179.33px_279px]">
             {/* Bento Card 1: Dark Slate Card (279x226) */}
-            <div className="flex h-[226px] flex-col justify-between rounded-[26px] bg-[#29253a] p-[27px] text-white shadow-[0_10px_15px_-3px_rgba(0,0,0,0.1),0_4px_6px_-4px_rgba(0,0,0,0.1)]">
+            <div className="col-span-2 flex min-h-[210px] flex-col justify-between rounded-[26px] bg-[#29253a] p-6 text-white shadow-[0_10px_15px_-3px_rgba(0,0,0,0.1),0_4px_6px_-4px_rgba(0,0,0,0.1)] sm:h-[226px] sm:p-[27px] lg:col-span-1">
               <div>
                 <p className="font-wix-display text-[11px] font-semibold uppercase leading-[16.5px] tracking-[0.55px] text-[#94a3b8]">
                   THE GUIDANCE APPROACH
@@ -779,16 +779,16 @@ export default function FigmaHomepage() {
             </div>
 
             {/* Bento Card 2: Two Stacked Mini Photos (starts compact 71px -> expands to 226px via SLOW 1.25s) */}
-            <div className="flex h-[210px] sm:h-[226px] w-[195px] sm:w-auto shrink-0 snap-start items-center justify-center">
+            <div className="flex h-[196px] w-full items-center justify-center sm:h-[226px]">
               <motion.div
                 initial={false}
                 animate={
                   bentoExpanded
-                    ? { height: 226, width: '100%' }
+                    ? { height: '100%', width: '100%' }
                     : { height: 72, width: '48%' }
                 }
                 transition={FIGMA_SLOW_1250}
-                className="flex flex-col justify-between gap-[16px]"
+                className="flex flex-col justify-between gap-3 sm:gap-[16px]"
               >
                 <div className="flex-1 overflow-hidden rounded-[18px] bg-[#f1f5f9] shadow-sm">
                   <img loading="lazy" decoding="async"
@@ -808,12 +808,12 @@ export default function FigmaHomepage() {
             </div>
 
             {/* Bento Card 3: Solo Portrait Card (starts compact 71px -> expands to 226px via SLOW 1.25s) */}
-            <div className="flex h-[210px] sm:h-[226px] w-[195px] sm:w-auto shrink-0 snap-start items-center justify-center">
+            <div className="flex h-[196px] w-full items-center justify-center sm:h-[226px]">
               <motion.div
                 initial={false}
                 animate={
                   bentoExpanded
-                    ? { height: 226, width: '100%', borderRadius: 24 }
+                    ? { height: '100%', width: '100%', borderRadius: 24 }
                     : { height: 72, width: '48%', borderRadius: 10 }
                 }
                 transition={FIGMA_SLOW_1250}
@@ -828,25 +828,25 @@ export default function FigmaHomepage() {
             </div>
 
             {/* Bento Card 4: One-to-one Personal Typography Card (179x226) */}
-            <div className="flex h-[210px] sm:h-[226px] w-[250px] sm:w-auto shrink-0 snap-start flex-col justify-between rounded-[26px] border border-[#f1f5f9] bg-[#f4f6f8] p-[24px] shadow-[0_1px_2px_rgba(0,0,0,0.05)] dark:border-[#342d49] dark:bg-[#1d192b]">
-              <p className="pt-2 font-wix-display text-[14px] font-semibold leading-[20px] text-[#1e293b] dark:text-[#ddd6eb]">
+            <div className="flex h-[196px] w-full flex-col justify-between rounded-[22px] border border-[#f1f5f9] bg-[#f4f6f8] p-4 shadow-[0_1px_2px_rgba(0,0,0,0.05)] sm:h-[226px] sm:rounded-[26px] sm:p-[24px] dark:border-[#342d49] dark:bg-[#1d192b]">
+              <p className="pt-1 font-wix-display text-[13px] font-semibold leading-[18px] text-[#1e293b] sm:pt-2 sm:text-[14px] sm:leading-[20px] dark:text-[#ddd6eb]">
                 One-to-one
               </p>
-              <p className="font-wix-display text-[32px] font-extrabold leading-[42px] tracking-[-1.2px] text-[#0f172a] dark:text-white">
+              <p className="font-wix-display text-[26px] font-extrabold leading-[32px] tracking-[-0.8px] text-[#0f172a] sm:text-[32px] sm:leading-[42px] sm:tracking-[-1.2px] dark:text-white">
                 Personal
               </p>
-              <p className="font-wix-display text-[11px] leading-[1.5] text-[#5a635b] dark:text-[#b4acc6]">
+              <p className="font-wix-display text-[11px] leading-[1.45] text-[#5a635b] sm:leading-[1.5] dark:text-[#b4acc6]">
                 Guidance shaped around your questions and circumstances.
               </p>
             </div>
 
             {/* Bento Card 5: Wide Mentoring Group Photo (starts compact 85px -> expands to 226px via SLOW 1.25s) */}
-            <div className="flex h-[210px] sm:h-[226px] w-[185px] sm:w-auto shrink-0 snap-start items-center justify-center sm:col-span-2 lg:col-span-1">
+            <div className="flex h-[196px] w-full items-center justify-center sm:col-span-2 sm:h-[226px] lg:col-span-1">
               <motion.div
                 initial={false}
                 animate={
                   bentoExpanded
-                    ? { height: 226, width: '100%', borderRadius: 26 }
+                    ? { height: '100%', width: '100%', borderRadius: 24 }
                     : { height: 85, width: '45%', borderRadius: 12 }
                 }
                 transition={FIGMA_SLOW_1250}
@@ -1317,7 +1317,7 @@ export default function FigmaHomepage() {
                 <FigmaPrimaryLink
                   href="/about"
                   label="Read Founder’s story"
-                  widthClass="min-w-[256px]"
+                  widthClass="w-full sm:w-auto sm:min-w-[256px]"
                   reducedMotion={rm}
                 />
               </div>
@@ -1463,29 +1463,31 @@ export default function FigmaHomepage() {
             </h2>
           </div>
 
-          <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-            {OUTCOMES.map((o) => {
+          <div className="mt-8 grid grid-cols-2 gap-3 sm:mt-12 sm:gap-4 lg:grid-cols-5">
+            {OUTCOMES.map((o, idx) => {
               const Icon = o.icon;
               return (
                 <motion.article
                   key={o.num}
                   whileHover={rm ? undefined : { y: -6, scale: 1.015 }}
                   transition={FIGMA_GENTLE_1280}
-                  className="group flex min-h-[231px] flex-col justify-between rounded-[22px] border border-[#e5dfef] bg-white p-6 shadow-[0_2px_10px_rgba(41,37,58,0.03)] transition-all duration-500 hover:border-[#e39a5d]/80 hover:bg-[radial-gradient(circle_at_72%_28%,rgba(255,231,154,0.48)_0%,rgba(255,250,240,0.85)_48%,#ffffff_100%)] hover:shadow-[0_14px_30px_-8px_rgba(227,154,93,0.22)] dark:border-[#4b4268] dark:bg-[#1d192b] dark:hover:border-[#f6b47d] dark:hover:bg-[#251f38]"
+                  className={`group flex min-h-[148px] flex-col justify-between rounded-[20px] border border-[#e5dfef] bg-white p-4 shadow-[0_2px_10px_rgba(41,37,58,0.03)] transition-all duration-500 hover:border-[#e39a5d]/80 hover:bg-[radial-gradient(circle_at_72%_28%,rgba(255,231,154,0.48)_0%,rgba(255,250,240,0.85)_48%,#ffffff_100%)] hover:shadow-[0_14px_30px_-8px_rgba(227,154,93,0.22)] sm:min-h-[231px] sm:rounded-[22px] sm:p-6 dark:border-[#4b4268] dark:bg-[#1d192b] dark:hover:border-[#f6b47d] dark:hover:bg-[#251f38] ${
+                    idx === OUTCOMES.length - 1 ? 'col-span-2 lg:col-span-1' : ''
+                  }`}
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-[11px] font-semibold text-[#765c9c] dark:text-[#c7b1ea]">
                       {o.num}
                     </span>
-                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#f5f0ff] text-[#e39a5d] transition-colors duration-500 group-hover:bg-[#29253a] group-hover:text-[#ffe79a] dark:bg-[#262138]">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#f5f0ff] text-[#e39a5d] transition-colors duration-500 group-hover:bg-[#29253a] group-hover:text-[#ffe79a] sm:h-9 sm:w-9 dark:bg-[#262138]">
                       <Icon className="h-4 w-4" />
                     </span>
                   </div>
-                  <div className="mt-8">
-                    <h3 className="font-wix-display text-[22px] font-medium text-[#29253a] dark:text-white">
+                  <div className="mt-4 sm:mt-8">
+                    <h3 className="font-wix-display text-[18px] font-medium text-[#29253a] sm:text-[22px] dark:text-white">
                       {o.title}
                     </h3>
-                    <p className="mt-2 font-wix-text text-[13px] leading-[1.6] text-[#686579] dark:text-[#c9c3d5]">
+                    <p className="mt-1.5 font-wix-text text-[12px] leading-[1.55] text-[#686579] sm:mt-2 sm:text-[13px] sm:leading-[1.6] dark:text-[#c9c3d5]">
                       {o.desc}
                     </p>
                   </div>
@@ -1511,23 +1513,23 @@ export default function FigmaHomepage() {
             <motion.div
               whileHover={rm ? undefined : { y: -5 }}
               transition={FIGMA_GENTLE_1280}
-              className="flex min-h-[380px] flex-col justify-between rounded-[28px] bg-[#eee6ff] p-8 sm:p-[55px]"
+              className="flex min-h-[280px] flex-col justify-between rounded-[28px] bg-[#eee6ff] p-6 sm:min-h-[380px] sm:p-[55px]"
             >
               <div>
                 <p className="font-wix-text text-[12px] font-extrabold uppercase tracking-[1.32px] text-[#524588]">
                   For parents
                 </p>
-                <h3 className="mt-4 font-wix-display text-[28px] font-medium leading-[1.18] tracking-[-0.02em] text-[#29253a] sm:text-[34px]">
+                <h3 className="mt-4 font-wix-display text-[26px] font-medium leading-[1.18] tracking-[-0.02em] text-[#29253a] sm:text-[34px]">
                   Support their thinking, not just their decision.
                 </h3>
-                <p className="mt-4 max-w-[473px] font-wix-text text-[16px] leading-[1.65] text-[#686579]">
+                <p className="mt-4 max-w-[473px] font-wix-text text-[15px] leading-[1.65] text-[#686579] sm:text-[16px]">
                   Unfoldinn complements a parent&rsquo;s role by making space for reflection,
                   exploration and growing independence.
                 </p>
               </div>
               <Link
                 href="/for-parents"
-                className="group mt-8 inline-flex h-[48px] w-fit min-w-[256px] items-center justify-center gap-3 rounded-[100px] border border-[#e5dfef] bg-white/85 px-7 font-wix-text text-[14px] font-semibold text-[#29253a] transition-all duration-500 hover:bg-white"
+                className="group mt-7 inline-flex h-[48px] w-full items-center justify-center gap-3 rounded-[100px] border border-[#e5dfef] bg-white/85 px-6 font-wix-text text-[14px] font-semibold text-[#29253a] transition-all duration-500 hover:bg-white sm:mt-8 sm:w-fit sm:min-w-[256px] sm:px-7"
               >
                 <span>Understand the approach</span>
                 <img loading="lazy" decoding="async"
@@ -1545,23 +1547,23 @@ export default function FigmaHomepage() {
             <motion.div
               whileHover={rm ? undefined : { y: -5 }}
               transition={FIGMA_GENTLE_1280}
-              className="flex min-h-[380px] flex-col justify-between rounded-[28px] bg-[#f6b47d] p-8 sm:p-[55px]"
+              className="flex min-h-[280px] flex-col justify-between rounded-[28px] bg-[#f6b47d] p-6 sm:min-h-[380px] sm:p-[55px]"
             >
               <div>
                 <p className="font-wix-text text-[12px] font-extrabold uppercase tracking-[1.32px] text-[#524588]">
                   For institutions
                 </p>
-                <h3 className="mt-4 font-wix-display text-[28px] font-medium leading-[1.18] tracking-[-0.02em] text-[#29253a] sm:text-[34px]">
+                <h3 className="mt-4 font-wix-display text-[26px] font-medium leading-[1.18] tracking-[-0.02em] text-[#29253a] sm:text-[34px]">
                   Life readiness belongs alongside academics.
                 </h3>
-                <p className="mt-4 max-w-[473px] font-wix-text text-[16px] leading-[1.65] text-[#4c4050]">
+                <p className="mt-4 max-w-[473px] font-wix-text text-[15px] leading-[1.65] text-[#4c4050] sm:text-[16px]">
                   Explore thoughtful mentoring conversations and programmes for students navigating
                   choices and transitions.
                 </p>
               </div>
               <Link
                 href="/for-institutions"
-                className="group mt-8 inline-flex h-[48px] w-fit min-w-[256px] items-center justify-center gap-3 rounded-[100px] bg-[#29253a] px-7 font-wix-text text-[14px] font-semibold text-white transition-all duration-500 hover:bg-[#3a3451]"
+                className="group mt-7 inline-flex h-[48px] w-full items-center justify-center gap-3 rounded-[100px] bg-[#29253a] px-6 font-wix-text text-[14px] font-semibold text-white transition-all duration-500 hover:bg-[#3a3451] sm:mt-8 sm:w-fit sm:min-w-[256px] sm:px-7"
               >
                 <span>Explore a collaboration</span>
                 <img loading="lazy" decoding="async"
