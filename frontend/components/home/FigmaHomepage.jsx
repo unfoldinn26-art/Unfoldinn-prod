@@ -11,6 +11,7 @@ const FIGMA_EASE_OUT_500 = { duration: 0.5, ease: [0.16, 1, 0.3, 1] };
 const FIGMA_EASE_OUT_300 = { duration: 0.3, ease: [0.16, 1, 0.3, 1] };
 const FIGMA_GENTLE_640 = { duration: 0.6388, ease: [0.22, 1, 0.36, 1] };
 const FIGMA_GENTLE_1280 = { duration: 1.2776, ease: [0.22, 1, 0.36, 1] };
+const FIGMA_GENTLE_SPRING = { type: 'spring', stiffness: 100, damping: 15, mass: 1 };
 const FIGMA_SLOW_1250 = { duration: 1.2501, ease: [0.25, 0.9, 0.3, 1] };
 const FIGMA_GENTLE_2555 = { duration: 2.5552, delay: 0.3, ease: [0.22, 1, 0.36, 1] };
 
@@ -304,6 +305,7 @@ export default function FigmaHomepage() {
   const rm = Boolean(prefersReducedMotion);
 
   const [heroCollageHovered, setHeroCollageHovered] = useState(false);
+  const [heroCollageExpanded, setHeroCollageExpanded] = useState(false);
   const [bentoExpanded, setBentoExpanded] = useState(false);
   const [selectedClarity, setSelectedClarity] = useState('left-1');
   const [clarityCollageHovered, setClarityCollageHovered] = useState(false);
@@ -396,6 +398,33 @@ export default function FigmaHomepage() {
       cancelled = true;
     };
   }, []);
+
+  // Figma Hero Collage Smart Animate loop:
+  // ON_HOVER -> Variant2 (1:79, GENTLE 1.278s) -> AFTER_DELAY 1ms -> Default (1:18, GENTLE 1.278s)
+  useEffect(() => {
+    if (rm || !heroCollageHovered) {
+      setHeroCollageExpanded(false);
+      return;
+    }
+
+    let cancelled = false;
+    let timerId = null;
+
+    const runCycle = (expand) => {
+      if (cancelled) return;
+      setHeroCollageExpanded(expand);
+      timerId = setTimeout(() => {
+        runCycle(!expand);
+      }, 1280);
+    };
+
+    runCycle(true);
+
+    return () => {
+      cancelled = true;
+      if (timerId) clearTimeout(timerId);
+    };
+  }, [heroCollageHovered, rm]);
 
   // Figma AFTER_DELAY 0.3s -> CHANGE_TO 1:363 (2.555s GENTLE) for Perspective thought pills
   useEffect(() => {
@@ -527,7 +556,7 @@ export default function FigmaHomepage() {
                 </div>
               </motion.div>
 
-              {/* Right 4-Panel Asymmetric Geometric Photo Collage (on mobile: first; on desktop: second) */}
+              {/* Right 4-Panel Asymmetric Geometric Photo Collage (Figma 1:3445 -> 1:79 Variant2 boomerang) */}
               <div className="order-1 lg:order-2 lg:col-span-6">
                 <motion.div
                   onMouseEnter={() => setHeroCollageHovered(true)}
@@ -537,70 +566,77 @@ export default function FigmaHomepage() {
                   transition={FIGMA_GENTLE_1280}
                   className="relative mx-auto w-full max-w-[460px]"
                 >
-                  {/* Top-Left Muted Lavender Ribbon Accent (148x148 rounded-tl-[74px]) */}
-                  <motion.div
-                    aria-hidden="true"
-                    animate={
-                      !rm && heroCollageHovered
-                        ? { x: -6, y: -6, scale: 1.03 }
-                        : { x: 0, y: 0, scale: 1 }
-                    }
-                    transition={FIGMA_GENTLE_1280}
-                    className="absolute -top-3 -left-3 h-[148px] w-[148px] rounded-tl-[74px] bg-[#9692af]"
-                  />
-                  {/* Bottom-Right Deep Plum Ribbon Accent (161x161 rounded-br-[74px]) */}
-                  <motion.div
-                    aria-hidden="true"
-                    animate={
-                      !rm && heroCollageHovered
-                        ? { x: 6, y: 6, scale: 1.03 }
-                        : { x: 0, y: 0, scale: 1 }
-                    }
-                    transition={FIGMA_GENTLE_1280}
-                    className="absolute -right-3.5 -bottom-3 h-[161px] w-[161px] rounded-br-[74px] bg-[#29253a]"
-                  />
-
-                  {/* Asymmetric 2-Row Collage matching exact Figma proportions & corner radii */}
+                  {/* Asymmetric 2-Row Collage matching exact Figma proportions, grouped ribbons & corner radii */}
                   <div className="relative space-y-4">
-                    {/* Top Row: 261px + 182px */}
+                    {/* Top Row: Group 13 (Panel 1 + Lavender Ribbon) & Panel 2 */}
                     <div className="grid grid-cols-12 gap-4">
+                      {/* Group 13: Top-Left Panel + Muted Lavender Ribbon Accent */}
                       <motion.div
-                        animate={!rm && heroCollageHovered ? { y: -4 } : { y: 0 }}
-                        transition={FIGMA_GENTLE_1280}
-                        className="col-span-7 aspect-square overflow-hidden rounded-tl-[67px] rounded-tr-[10px] rounded-br-[10px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm"
+                        animate={
+                          !rm && heroCollageExpanded
+                            ? { x: -16, y: -14, scale: 0.95 }
+                            : { x: 0, y: 0, scale: 1 }
+                        }
+                        transition={FIGMA_GENTLE_SPRING}
+                        className="relative col-span-7 aspect-square"
                       >
-                        <img loading="lazy" decoding="async"
-                          src="/images/hero/hero-collage-1.webp"
-                          alt="Mentoring conversation with young people"
-                          className="h-full w-full object-cover object-top transition-transform duration-1000 hover:scale-105"
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -top-3 -left-3 h-[148px] w-[148px] rounded-tl-[74px] bg-[#9692af]"
                         />
+                        <div className="relative h-full w-full overflow-hidden rounded-tl-[67px] rounded-tr-[10px] rounded-br-[10px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm">
+                          <img
+                            loading="eager"
+                            decoding="async"
+                            src="/images/hero/hero-collage-1.webp"
+                            alt="Mentoring conversation with young people"
+                            className="h-full w-full object-cover object-top"
+                          />
+                        </div>
                       </motion.div>
+
+                      {/* Panel 2: Top-Right Image */}
                       <motion.div
-                        animate={!rm && heroCollageHovered ? { x: 4, y: -4 } : { x: 0, y: 0 }}
-                        transition={FIGMA_GENTLE_1280}
+                        animate={
+                          !rm && heroCollageExpanded
+                            ? { x: 16, y: -12, scale: 0.93 }
+                            : { x: 0, y: 0, scale: 1 }
+                        }
+                        transition={FIGMA_GENTLE_SPRING}
                         className="col-span-5 overflow-hidden rounded-tl-[10px] rounded-tr-[67px] rounded-br-[10px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm"
                       >
-                        <img loading="lazy" decoding="async"
+                        <img
+                          loading="eager"
+                          decoding="async"
                           src="/images/hero/hero-collage-2.webp"
                           alt="Reflective student thinking outdoors"
-                          className="h-full w-full object-cover object-top transition-transform duration-1000 hover:scale-105"
+                          className="h-full w-full object-cover object-top"
                         />
                       </motion.div>
                     </div>
 
-                    {/* Bottom Row: 168px + 264px */}
+                    {/* Bottom Row: Group 14 (Panel 3) & Group 15 (Panel 4 + Deep Plum Ribbon) */}
                     <div className="grid grid-cols-12 gap-4">
+                      {/* Group 14: Bottom-Left Image */}
                       <motion.div
-                        animate={!rm && heroCollageHovered ? { x: -4, y: 4 } : { x: 0, y: 0 }}
-                        transition={FIGMA_GENTLE_1280}
+                        animate={
+                          !rm && heroCollageExpanded
+                            ? { x: -16, y: 14, scale: 0.93 }
+                            : { x: 0, y: 0, scale: 1 }
+                        }
+                        transition={FIGMA_GENTLE_SPRING}
                         className="relative col-span-5 aspect-square overflow-hidden rounded-tl-[10px] rounded-tr-[10px] rounded-br-[10px] rounded-bl-[34px] bg-[#f1f5f9] shadow-sm"
                       >
-                        <img loading="lazy" decoding="async"
+                        <img
+                          loading="eager"
+                          decoding="async"
                           src="/images/hero/hero-collage-3.webp"
                           alt="Students discussing ideas around table"
-                          className="h-full w-full object-cover object-top transition-transform duration-1000 hover:scale-105"
+                          className="h-full w-full object-cover object-top"
                         />
-                        <img loading="lazy" decoding="async"
+                        <img
+                          loading="eager"
+                          decoding="async"
                           src="/icons/sparkle-star.svg"
                           alt=""
                           width={36}
@@ -609,16 +645,30 @@ export default function FigmaHomepage() {
                           className="pointer-events-none absolute bottom-1 left-0"
                         />
                       </motion.div>
+
+                      {/* Group 15: Bottom-Right Panel + Deep Plum Ribbon Accent */}
                       <motion.div
-                        animate={!rm && heroCollageHovered ? { x: 4, y: 4 } : { x: 0, y: 0 }}
-                        transition={FIGMA_GENTLE_1280}
-                        className="col-span-7 overflow-hidden rounded-tl-[10px] rounded-tr-[10px] rounded-br-[60.5px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm"
+                        animate={
+                          !rm && heroCollageExpanded
+                            ? { x: 16, y: 14, scale: 0.95 }
+                            : { x: 0, y: 0, scale: 1 }
+                        }
+                        transition={FIGMA_GENTLE_SPRING}
+                        className="relative col-span-7"
                       >
-                        <img loading="lazy" decoding="async"
-                          src="/images/hero/hero-collage-4.webp"
-                          alt="Two students listening attentively"
-                          className="h-full min-h-[168px] w-full object-cover transition-transform duration-1000 hover:scale-105"
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -right-3.5 -bottom-3 h-[161px] w-[161px] rounded-br-[74px] bg-[#29253a]"
                         />
+                        <div className="relative h-full w-full overflow-hidden rounded-tl-[10px] rounded-tr-[10px] rounded-br-[60.5px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm">
+                          <img
+                            loading="eager"
+                            decoding="async"
+                            src="/images/hero/hero-collage-4.webp"
+                            alt="Two students listening attentively"
+                            className="h-full min-h-[168px] w-full object-cover"
+                          />
+                        </div>
                       </motion.div>
                     </div>
                   </div>
