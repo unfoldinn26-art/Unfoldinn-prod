@@ -160,11 +160,16 @@ async function proxyRequest(request, { params }) {
     if (location) resHeaders.set('location', location);
     resHeaders.set('x-request-id', backendRes.headers.get('x-request-id') || requestId);
 
+    const isNativeMobileClient =
+      !request.headers.get('sec-fetch-mode') &&
+      !request.headers.get('origin') &&
+      request.headers.get('x-unfoldinn-client') === 'flutter-mobile';
+
     let setCookieName = null;
     let setCookieValue = null;
     let clearCookieName = null;
 
-    if (backendRes.ok && contentType.includes('application/json')) {
+    if (!isNativeMobileClient && backendRes.ok && contentType.includes('application/json')) {
       try {
         const parsed = JSON.parse(responseText);
         if (parsed && typeof parsed.token === 'string' && parsed.token) {

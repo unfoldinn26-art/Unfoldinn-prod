@@ -582,15 +582,15 @@ export default function FigmaHomepage() {
                       >
                         <div
                           aria-hidden="true"
-                          className="pointer-events-none absolute -top-3 -left-3 h-[148px] w-[148px] rounded-tl-[74px] bg-[#9692af]"
+                          className="pointer-events-none absolute -top-2.5 -left-2.5 h-[96px] w-[96px] rounded-tl-[52px] bg-[#9692af] sm:-top-3 sm:-left-3 sm:h-[148px] sm:w-[148px] sm:rounded-tl-[74px]"
                         />
-                        <div className="relative h-full w-full overflow-hidden rounded-tl-[67px] rounded-tr-[10px] rounded-br-[10px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm">
+                        <div className="relative h-full w-full overflow-hidden rounded-tl-[48px] rounded-tr-[10px] rounded-br-[10px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm sm:rounded-tl-[67px]">
                           <img
                             loading="eager"
                             decoding="async"
                             src="/images/hero/hero-collage-1.webp"
                             alt="Mentoring conversation with young people"
-                            className="h-full w-full object-cover object-top"
+                            className="h-full w-full object-cover object-[72%_18%]"
                           />
                         </div>
                       </motion.div>
@@ -603,7 +603,7 @@ export default function FigmaHomepage() {
                             : { x: 0, y: 0, scale: 1 }
                         }
                         transition={FIGMA_GENTLE_SPRING}
-                        className="col-span-5 overflow-hidden rounded-tl-[10px] rounded-tr-[67px] rounded-br-[10px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm"
+                        className="col-span-5 overflow-hidden rounded-tl-[10px] rounded-tr-[48px] rounded-br-[10px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm sm:rounded-tr-[67px]"
                       >
                         <img
                           loading="eager"
@@ -658,15 +658,15 @@ export default function FigmaHomepage() {
                       >
                         <div
                           aria-hidden="true"
-                          className="pointer-events-none absolute -right-3.5 -bottom-3 h-[161px] w-[161px] rounded-br-[74px] bg-[#29253a]"
+                          className="pointer-events-none absolute -right-2.5 -bottom-2.5 h-[104px] w-[104px] rounded-br-[52px] bg-[#29253a] sm:-right-3.5 sm:-bottom-3 sm:h-[161px] sm:w-[161px] sm:rounded-br-[74px]"
                         />
-                        <div className="relative h-full w-full overflow-hidden rounded-tl-[10px] rounded-tr-[10px] rounded-br-[60.5px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm">
+                        <div className="relative h-full w-full overflow-hidden rounded-tl-[10px] rounded-tr-[10px] rounded-br-[44px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm sm:rounded-br-[60.5px]">
                           <img
                             loading="eager"
                             decoding="async"
                             src="/images/hero/hero-collage-4.webp"
                             alt="Two students listening attentively"
-                            className="h-full min-h-[168px] w-full object-cover"
+                            className="h-full w-full object-cover sm:min-h-[168px]"
                           />
                         </div>
                       </motion.div>

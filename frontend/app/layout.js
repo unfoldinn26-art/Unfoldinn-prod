@@ -368,6 +368,7 @@ export default function RootLayout({ children }) {
       <head>
         <script
           nonce={nonce}
+          suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html: `
               (function() {
