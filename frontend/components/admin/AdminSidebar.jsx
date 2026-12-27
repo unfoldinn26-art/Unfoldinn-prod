@@ -89,9 +89,9 @@ export default function AdminSidebar({ admin: adminProp, isOpen, setIsOpen }) {
 
       <aside className={`
         fixed md:static inset-y-0 left-0 z-50
-        w-64 bg-[#111720] text-gray-300
+        w-64 bg-[#111720] dark:bg-[#080C12] text-gray-300
         transform transition-transform duration-200 ease-in-out
-        flex flex-col h-screen border-r border-white/10
+        flex flex-col h-screen border-r border-white/10 dark:border-slate-800/80
         ${isOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
       `}>
         <div className="p-5 border-b border-white/10 flex items-center justify-between">

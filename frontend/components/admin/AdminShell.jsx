@@ -92,15 +92,19 @@ export default function AdminShell({ children }) {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#111720] flex flex-col items-center justify-center">
+      <div className="admin-portal min-h-screen bg-[#0B0F17] flex flex-col items-center justify-center">
         <div className="w-10 h-10 border-4 border-white/10 border-t-amber rounded-full animate-spin mb-3" />
-        <p className="text-xs font-mono uppercase tracking-widest text-gray-400">Loading Founder Portal...</p>
+        <p className="text-xs font-mono uppercase tracking-widest text-slate-400">Loading Founder Portal...</p>
       </div>
     );
   }
 
   if (isLoginPage) {
-    return <AdminContext.Provider value={contextValue}>{children}</AdminContext.Provider>;
+    return (
+      <AdminContext.Provider value={contextValue}>
+        <div className="admin-portal min-h-screen">{children}</div>
+      </AdminContext.Provider>
+    );
   }
 
   const getPageTitle = () => {
@@ -117,7 +121,7 @@ export default function AdminShell({ children }) {
 
   return (
     <AdminContext.Provider value={contextValue}>
-      <div className="flex h-screen overflow-hidden bg-[#F7F9FB]">
+      <div className="admin-portal flex h-screen overflow-hidden bg-[#F7F9FB] dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100">
         <AdminSidebar admin={admin} isOpen={isSidebarOpen} setIsOpen={setIsSidebarOpen} />
 
         <div className="flex-1 flex flex-col overflow-hidden">
@@ -127,7 +131,7 @@ export default function AdminShell({ children }) {
             onMenuClick={() => setIsSidebarOpen(true)}
           />
 
-          <main className="flex-1 overflow-x-hidden overflow-y-auto bg-gray-50 p-4 sm:p-6 lg:p-8">
+          <main className="flex-1 overflow-x-hidden overflow-y-auto bg-[#F7F9FB] dark:bg-[#0B0F17] p-4 sm:p-6 lg:p-8">
             {children}
           </main>
         </div>

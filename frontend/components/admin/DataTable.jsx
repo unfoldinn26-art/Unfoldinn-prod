@@ -68,22 +68,22 @@ export default function DataTable({
   };
 
   return (
-    <div className="bg-white rounded-2xl shadow-sm border border-slate-200/90 overflow-hidden">
+    <div className="bg-white dark:bg-[#111724] rounded-2xl shadow-sm border border-slate-200/90 dark:border-slate-800/90 overflow-hidden">
       {searchable && (
-        <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3">
+        <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-[#151D2E]/60 flex flex-wrap items-center justify-between gap-3">
           <div className="relative w-full sm:w-80">
             <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
-              <Search size={16} className="text-slate-400" />
+              <Search size={16} className="text-slate-400 dark:text-slate-500" />
             </div>
             <input
               type="text"
               placeholder={searchPlaceholder}
               value={searchTerm}
               onChange={handleSearch}
-              className="block w-full pl-9 pr-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#D97724]/20 focus:border-[#D97724] transition-all"
+              className="block w-full pl-9 pr-3.5 py-2 bg-white dark:bg-[#0E1420] border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#D97724]/25 focus:border-[#D97724] transition-all"
             />
           </div>
-          <div className="text-xs font-medium text-slate-500">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             {totalCount} record{totalCount === 1 ? '' : 's'} found
           </div>
         </div>
@@ -92,7 +92,7 @@ export default function DataTable({
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="bg-slate-50 border-b border-slate-200/80 text-slate-500 text-xs font-semibold uppercase tracking-wider">
+            <tr className="bg-slate-50 dark:bg-[#151D2E] border-b border-slate-200/80 dark:border-slate-800/90 text-slate-500 dark:text-slate-400 text-xs font-semibold uppercase tracking-wider">
               {columns.map((col, i) => (
                 <th key={col.key || i} className="px-6 py-3.5 whitespace-nowrap">
                   {col.label}
@@ -100,13 +100,13 @@ export default function DataTable({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 text-sm">
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-sm">
             {isLoading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={i}>
                   {columns.map((_, j) => (
                     <td key={j} className="px-6 py-4">
-                      <div className="h-4 bg-slate-100 rounded-md animate-pulse w-3/4" />
+                      <div className="h-4 bg-slate-100 dark:bg-slate-800 rounded-md animate-pulse w-3/4" />
                     </td>
                   ))}
                 </tr>
@@ -116,10 +116,10 @@ export default function DataTable({
                 <tr
                   key={row._id || row.id || i}
                   onClick={() => onRowClick && onRowClick(row)}
-                  className={`hover:bg-[#FAF7F0]/60 transition-colors ${onRowClick ? 'cursor-pointer' : ''}`}
+                  className={`hover:bg-[#FAF7F0]/60 dark:hover:bg-slate-800/45 transition-colors ${onRowClick ? 'cursor-pointer' : ''}`}
                 >
                   {columns.map((col, j) => (
-                    <td key={col.key || j} className="px-6 py-4 text-slate-800">
+                    <td key={col.key || j} className="px-6 py-4 text-slate-800 dark:text-slate-200">
                       {col.render ? col.render(row[col.key], row) : row[col.key]}
                     </td>
                   ))}
@@ -127,7 +127,7 @@ export default function DataTable({
               ))
             ) : (
               <tr>
-                <td colSpan={columns.length} className="px-6 py-12 text-center text-slate-400 text-sm">
+                <td colSpan={columns.length} className="px-6 py-12 text-center text-slate-400 dark:text-slate-500 text-sm">
                   {emptyMessage}
                 </td>
               </tr>
@@ -137,14 +137,14 @@ export default function DataTable({
       </div>
 
       {totalPages > 1 && (
-        <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-between bg-slate-50/50">
-          <p className="text-xs font-medium text-slate-500">
-            Showing <span className="font-semibold text-slate-700">{totalCount === 0 ? 0 : startIndex + 1}</span> to{' '}
-            <span className="font-semibold text-slate-700">{Math.min(startIndex + effectiveLimit, totalCount)}</span> of{' '}
-            <span className="font-semibold text-slate-700">{totalCount}</span>
+        <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between bg-slate-50/50 dark:bg-[#151D2E]/60">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Showing <span className="font-semibold text-slate-700 dark:text-slate-200">{totalCount === 0 ? 0 : startIndex + 1}</span> to{' '}
+            <span className="font-semibold text-slate-700 dark:text-slate-200">{Math.min(startIndex + effectiveLimit, totalCount)}</span> of{' '}
+            <span className="font-semibold text-slate-700 dark:text-slate-200">{totalCount}</span>
           </p>
           <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-500 mr-1">
+            <span className="text-xs text-slate-500 dark:text-slate-400 mr-1">
               Page {clampedPage} / {totalPages}
             </span>
             <button
@@ -152,7 +152,7 @@ export default function DataTable({
               onClick={() => handlePageChange(clampedPage - 1)}
               disabled={clampedPage <= 1}
               aria-label="Previous page"
-              className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40 hover:bg-slate-50 transition-colors shadow-sm"
+              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1420] text-slate-600 dark:text-slate-300 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-sm"
             >
               <ChevronLeft size={16} />
             </button>
@@ -161,7 +161,7 @@ export default function DataTable({
               onClick={() => handlePageChange(clampedPage + 1)}
               disabled={clampedPage >= totalPages}
               aria-label="Next page"
-              className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40 hover:bg-slate-50 transition-colors shadow-sm"
+              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1420] text-slate-600 dark:text-slate-300 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-sm"
             >
               <ChevronRight size={16} />
             </button>

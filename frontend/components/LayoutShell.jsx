@@ -12,7 +12,13 @@ export default function LayoutShell({ children }) {
   const isAdmin = pathname?.startsWith('/admin');
 
   if (isAdmin) {
-    return <div className="min-h-screen bg-gray-50">{children}</div>;
+    return (
+      <ThemeProvider>
+        <div className="min-h-screen bg-[#F7F9FB] dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100">
+          {children}
+        </div>
+      </ThemeProvider>
+    );
   }
 
   return (

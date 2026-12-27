@@ -415,3 +415,163 @@ div[id*="g_id"] iframe {
   animation-play-state: paused;
 }
 
+/* ========================================================================= */
+/* ADMIN PORTAL DARK MODE — EXECUTIVE OBSIDIAN & AMBER PROPAGATION           */
+/* ========================================================================= */
+
+html.dark .admin-portal {
+  background-color: #0B0F17;
+  color: #F1F5F9;
+}
+
+html.dark .admin-portal h1,
+html.dark .admin-portal h2,
+html.dark .admin-portal h3,
+html.dark .admin-portal h4 {
+  color: #F8FAFC;
+}
+
+html.dark .admin-portal .bg-white,
+html.dark .admin-portal .bg-white\/80 {
+  background-color: #111724;
+}
+
+html.dark .admin-portal .bg-slate-50,
+html.dark .admin-portal .bg-slate-50\/50,
+html.dark .admin-portal .bg-slate-50\/60,
+html.dark .admin-portal .bg-slate-50\/70,
+html.dark .admin-portal .bg-slate-50\/80,
+html.dark .admin-portal .bg-slate-50\/90,
+html.dark .admin-portal .bg-gray-50,
+html.dark .admin-portal .bg-gray-50\/40,
+html.dark .admin-portal .bg-gray-50\/50,
+html.dark .admin-portal .bg-gray-50\/70,
+html.dark .admin-portal .bg-gray-50\/80,
+html.dark .admin-portal .bg-\[\#F7F9FB\],
+html.dark .admin-portal .bg-\[\#FAF7F0\]\/60 {
+  background-color: #151D2E;
+}
+
+html.dark .admin-portal .bg-slate-100,
+html.dark .admin-portal .bg-gray-100,
+html.dark .admin-portal .bg-slate-200\/70,
+html.dark .admin-portal .bg-slate-200\/80,
+html.dark .admin-portal .bg-gray-200 {
+  background-color: #1E293B;
+}
+
+html.dark .admin-portal .border-slate-100,
+html.dark .admin-portal .border-slate-200,
+html.dark .admin-portal .border-slate-200\/80,
+html.dark .admin-portal .border-slate-200\/90,
+html.dark .admin-portal .border-gray-100,
+html.dark .admin-portal .border-gray-200 {
+  border-color: #243146;
+}
+
+html.dark .admin-portal .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+html.dark .admin-portal .divide-gray-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #1F2A3C;
+}
+
+html.dark .admin-portal .text-slate-900,
+html.dark .admin-portal .text-gray-900,
+html.dark .admin-portal .text-slate-800,
+html.dark .admin-portal .text-gray-800 {
+  color: #F1F5F9;
+}
+
+html.dark .admin-portal .text-slate-700,
+html.dark .admin-portal .text-gray-700 {
+  color: #CBD5E1;
+}
+
+html.dark .admin-portal .text-slate-600,
+html.dark .admin-portal .text-gray-600,
+html.dark .admin-portal .text-slate-500,
+html.dark .admin-portal .text-gray-500 {
+  color: #94A3B8;
+}
+
+html.dark .admin-portal .text-slate-400,
+html.dark .admin-portal .text-gray-400 {
+  color: #64748B;
+}
+
+/* Tinted status & alert surfaces inside Admin */
+html.dark .admin-portal .bg-amber-50,
+html.dark .admin-portal .bg-amber-50\/30,
+html.dark .admin-portal .bg-amber-50\/40,
+html.dark .admin-portal .bg-amber-50\/50,
+html.dark .admin-portal .bg-amber-50\/80,
+html.dark .admin-portal .bg-amber-100,
+html.dark .admin-portal .bg-amber-100\/80,
+html.dark .admin-portal .bg-\[\#FFF6E9\] {
+  background-color: rgba(245, 158, 11, 0.12);
+}
+
+html.dark .admin-portal .text-amber-900,
+html.dark .admin-portal .text-amber-800,
+html.dark .admin-portal .text-amber-700 {
+  color: #FCD34D;
+}
+
+html.dark .admin-portal .bg-emerald-50,
+html.dark .admin-portal .bg-emerald-50\/60,
+html.dark .admin-portal .bg-emerald-50\/70,
+html.dark .admin-portal .bg-emerald-100 {
+  background-color: rgba(16, 185, 129, 0.12);
+}
+
+html.dark .admin-portal .text-emerald-900,
+html.dark .admin-portal .text-emerald-800,
+html.dark .admin-portal .text-emerald-700 {
+  color: #6EE7B7;
+}
+
+html.dark .admin-portal .bg-blue-50,
+html.dark .admin-portal .bg-blue-50\/70,
+html.dark .admin-portal .bg-blue-100,
+html.dark .admin-portal .bg-indigo-50,
+html.dark .admin-portal .bg-indigo-50\/30,
+html.dark .admin-portal .bg-indigo-50\/50,
+html.dark .admin-portal .bg-indigo-100 {
+  background-color: rgba(59, 130, 246, 0.12);
+}
+
+html.dark .admin-portal .text-blue-900,
+html.dark .admin-portal .text-blue-800,
+html.dark .admin-portal .text-blue-700,
+html.dark .admin-portal .text-indigo-800,
+html.dark .admin-portal .text-indigo-700 {
+  color: #93C5FD;
+}
+
+html.dark .admin-portal .bg-rose-50,
+html.dark .admin-portal .bg-rose-100,
+html.dark .admin-portal .bg-red-50,
+html.dark .admin-portal .bg-red-100 {
+  background-color: rgba(244, 63, 94, 0.12);
+}
+
+html.dark .admin-portal .text-rose-800,
+html.dark .admin-portal .text-rose-700,
+html.dark .admin-portal .text-red-700,
+html.dark .admin-portal .text-red-600 {
+  color: #FDA4AF;
+}
+
+html.dark .admin-portal input,
+html.dark .admin-portal textarea,
+html.dark .admin-portal select {
+  background-color: #0E1420;
+  color: #F1F5F9;
+  border-color: #2A3852;
+}
+
+html.dark .admin-portal input:focus,
+html.dark .admin-portal textarea:focus,
+html.dark .admin-portal select:focus {
+  border-color: #D97724;
+}
+
