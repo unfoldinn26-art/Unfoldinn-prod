@@ -49,20 +49,27 @@ export default function AppleSlotPicker({
   onTimeChange,
   slotStatusMap = {},
   slots = STANDARD_TIME_SLOTS,
-  loading = false
+  loading = false,
+  error = null,
+  onRetry = null
 }) {
-  const todayIso = useMemo(() => getIstTodayIso(), []);
-  const tomorrowIso = useMemo(() => addDaysToIsoDate(todayIso, 1), [todayIso]);
-  const upcomingDays = useMemo(() => getUpcomingIstDays(14), []);
+  const todayIso = getIstTodayIso();
+  const tomorrowIso = addDaysToIsoDate(todayIso, 1);
+  const upcomingDays = useMemo(() => getUpcomingIstDays(14), [todayIso]);
   const [showCustomDate, setShowCustomDate] = useState(false);
   const autoAdvancedRef = useRef(false);
+  const onDateChangeRef = useRef(onDateChange);
+
+  useEffect(() => {
+    onDateChangeRef.current = onDateChange;
+  }, [onDateChange]);
 
   // Ensure initial date is always valid IST today (never empty or yesterday)
   useEffect(() => {
     if (!selectedDate || selectedDate < todayIso) {
-      onDateChange(todayIso);
+      onDateChangeRef.current?.(todayIso);
     }
-  }, [selectedDate, todayIso, onDateChange]);
+  }, [selectedDate, todayIso]);
 
   const effectiveDate = selectedDate && selectedDate >= todayIso ? selectedDate : todayIso;
   const isInStrip = upcomingDays.some((d) => d.iso === effectiveDate);
@@ -73,25 +80,27 @@ export default function AppleSlotPicker({
   }, [slotStatusMap, slots]);
 
   const availableCount = useMemo(() => {
+    if (error) return 0;
     return slotList.filter((slot) => {
       const info = slotStatusMap[slot];
       return !info || info.available !== false;
     }).length;
-  }, [slotList, slotStatusMap]);
+  }, [slotList, slotStatusMap, error]);
 
   // If today has zero remaining slots after live check, seamlessly jump to tomorrow once
   useEffect(() => {
     if (
       !loading &&
+      !error &&
       !autoAdvancedRef.current &&
       effectiveDate === todayIso &&
       Object.keys(slotStatusMap || {}).length > 0 &&
       availableCount === 0
     ) {
       autoAdvancedRef.current = true;
-      onDateChange(tomorrowIso);
+      onDateChangeRef.current?.(tomorrowIso);
     }
-  }, [loading, effectiveDate, todayIso, tomorrowIso, slotStatusMap, availableCount, onDateChange]);
+  }, [loading, error, effectiveDate, todayIso, tomorrowIso, slotStatusMap, availableCount]);
 
   const groupedSlots = useMemo(() => {
     const groups = { Morning: [], Afternoon: [], Evening: [] };
@@ -227,6 +236,21 @@ export default function AppleSlotPicker({
                 className="h-[52px] rounded-2xl bg-slate-100 dark:bg-white/[0.06] animate-pulse"
               />
             ))}
+          </div>
+        ) : error ? (
+          <div role="alert" className="p-5 rounded-2xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-500/30 text-center space-y-3">
+            <p className="text-sm font-medium text-red-700 dark:text-red-300">
+              {error}
+            </p>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1E1B2E] dark:bg-white text-white dark:text-[#1E1B2E] text-xs font-semibold hover:opacity-90 transition-opacity"
+              >
+                Retry Live Availability
+              </button>
+            )}
           </div>
         ) : availableCount === 0 ? (
           <div className="p-5 rounded-2xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 text-center space-y-3">

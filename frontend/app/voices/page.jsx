@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, useRef, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -17,6 +17,8 @@ import {
   Send
 } from 'lucide-react';
 import HoneypotField from '../../components/HoneypotField';
+import Captcha from '../../components/Captcha';
+import { submitTestimonial } from '../../lib/api';
 
 function slugify(name) {
   return String(name || '')
@@ -42,6 +44,8 @@ function VoicesPageContent() {
   // Share Your Story modal state
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [shareForm, setShareForm] = useState({ name: '', role: '', quote: '', _hp_website: '' });
+  const [captchaToken, setCaptchaToken] = useState('');
+  const shareCaptchaRef = useRef(null);
   const [shareSubmitting, setShareSubmitting] = useState(false);
   const [shareStatus, setShareStatus] = useState({ type: '', text: '' });
 
@@ -117,6 +121,24 @@ function VoicesPageContent() {
     router.replace('/voices', { scroll: false });
   };
 
+  const closeShareModal = () => {
+    setIsShareOpen(false);
+    setCaptchaToken('');
+    shareCaptchaRef.current?.reset();
+  };
+
+  useEffect(() => {
+    if (!activeVoice && !isShareOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (isShareOpen) closeShareModal();
+        else if (activeVoice) closeStory();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeVoice, isShareOpen]);
+
   const handleCopyLink = async (voice) => {
     const url = `${window.location.origin}/voices?story=${encodeURIComponent(slugify(voice.name))}`;
     try {
@@ -133,22 +155,24 @@ function VoicesPageContent() {
       setShareStatus({ type: 'error', text: 'Please enter your name and your reflection.' });
       return;
     }
+    if (process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY && !captchaToken) {
+      setShareStatus({ type: 'error', text: 'Please complete the "I am not a robot" verification before submitting.' });
+      return;
+    }
     setShareSubmitting(true);
     try {
-      const res = await fetch('/api/proxy/testimonials', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(shareForm)
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Could not submit testimonial.');
+      await submitTestimonial({ ...shareForm, captchaToken });
       setShareStatus({
         type: 'success',
         text: 'Thank you! Your story has been submitted for review and will appear once approved.'
       });
       setShareForm({ name: '', role: '', quote: '', _hp_website: '' });
+      setCaptchaToken('');
+      shareCaptchaRef.current?.reset();
     } catch (err) {
-      setShareStatus({ type: 'error', text: err.message });
+      setShareStatus({ type: 'error', text: err.message || 'Could not submit testimonial.' });
+      setCaptchaToken('');
+      shareCaptchaRef.current?.reset();
     } finally {
       setShareSubmitting(false);
     }
@@ -179,7 +203,7 @@ function VoicesPageContent() {
                   setShareStatus({ type: '', text: '' });
                   setIsShareOpen(true);
                 }}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#1B182C] text-[#29253a] dark:text-white text-sm font-semibold shadow-xs hover:border-[#D97724] transition-all"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#1B182C] text-[#29253a] dark:text-white text-sm font-semibold shadow-sm hover:border-[#D97724] transition-all"
               >
                 <MessageSquarePlus size={16} className="text-[#D97724]" /> Share Your Story
               </button>
@@ -193,7 +217,7 @@ function VoicesPageContent() {
           </div>
 
           {/* Search & Filter Bar */}
-          <div className="mt-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-3 rounded-2xl bg-white/90 dark:bg-[#1B182C]/90 border border-slate-200/80 dark:border-white/10 shadow-xs">
+          <div className="mt-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-3 rounded-2xl bg-white/90 dark:bg-[#1B182C]/90 border border-slate-200/80 dark:border-white/10 shadow-sm">
             <div className="relative flex-1">
               <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
@@ -201,6 +225,7 @@ function VoicesPageContent() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search by name, company, college, or keyword..."
+                aria-label="Search student voices"
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-transparent text-sm text-slate-900 dark:text-white focus:outline-none"
               />
             </div>
@@ -216,7 +241,7 @@ function VoicesPageContent() {
                   onClick={() => setCategory(tab.key)}
                   className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
                     category === tab.key
-                      ? 'bg-[#2E2A45] text-white shadow-xs'
+                      ? 'bg-[#2E2A45] text-white shadow-sm'
                       : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
                   }`}
                 >
@@ -353,8 +378,11 @@ function VoicesPageContent() {
       {/* Story Focus Reader Modal */}
       {activeVoice && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={closeStory}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="voice-reader-title"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -380,7 +408,7 @@ function VoicesPageContent() {
               <div className="space-y-4">
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <h3 className="font-wix-display text-2xl font-bold text-[#1E1B2E] dark:text-white">
+                    <h3 id="voice-reader-title" className="font-wix-display text-2xl font-bold text-[#1E1B2E] dark:text-white">
                       {activeVoice.name}
                     </h3>
                     <p className="text-xs font-medium text-[#D97724] mt-0.5">
@@ -391,7 +419,7 @@ function VoicesPageContent() {
                     type="button"
                     onClick={closeStory}
                     className="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500"
-                    aria-label="Close"
+                    aria-label="Close story reader"
                   >
                     <X size={18} />
                   </button>
@@ -436,17 +464,25 @@ function VoicesPageContent() {
       {/* Share Your Story Modal */}
       {isShareOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setIsShareOpen(false)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={closeShareModal}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="share-story-title"
         >
           <form
             onSubmit={handleShareSubmit}
             onClick={(e) => e.stopPropagation()}
-            className="max-w-md w-full rounded-3xl bg-white dark:bg-[#1B182C] border border-slate-200 dark:border-white/10 shadow-2xl p-6 sm:p-7 space-y-4"
+            className="max-w-md w-full max-h-[90vh] overflow-y-auto rounded-3xl bg-white dark:bg-[#1B182C] border border-slate-200 dark:border-white/10 shadow-2xl p-6 sm:p-7 space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-[#1E1B2E] dark:text-white">Share Your Unfoldinn Story</h3>
-              <button type="button" onClick={() => setIsShareOpen(false)} className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-white/10">
+              <h3 id="share-story-title" className="text-lg font-bold text-[#1E1B2E] dark:text-white">Share Your Unfoldinn Story</h3>
+              <button
+                type="button"
+                onClick={closeShareModal}
+                aria-label="Close share story dialog"
+                className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-white/10"
+              >
                 <X size={18} />
               </button>
             </div>
@@ -461,6 +497,7 @@ function VoicesPageContent() {
 
             {shareStatus.text && (
               <div
+                role={shareStatus.type === 'error' ? 'alert' : 'status'}
                 className={`p-3 rounded-xl text-xs font-medium ${
                   shareStatus.type === 'success'
                     ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
@@ -471,28 +508,46 @@ function VoicesPageContent() {
               </div>
             )}
 
-            <input
-              type="text"
-              required
-              value={shareForm.name}
-              onChange={(e) => setShareForm((p) => ({ ...p, name: e.target.value }))}
-              placeholder="Your Full Name *"
-              className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm text-slate-900 dark:text-white"
-            />
-            <input
-              type="text"
-              value={shareForm.role}
-              onChange={(e) => setShareForm((p) => ({ ...p, role: e.target.value }))}
-              placeholder="College, Batch, or Role (e.g. B.Tech '24)"
-              className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm text-slate-900 dark:text-white"
-            />
-            <textarea
-              required
-              rows={4}
-              value={shareForm.quote}
-              onChange={(e) => setShareForm((p) => ({ ...p, quote: e.target.value }))}
-              placeholder="What shifted for you through your conversations with Deepak Sir? *"
-              className="w-full p-3.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm text-slate-900 dark:text-white"
+            <div>
+              <label htmlFor="share-story-name" className="sr-only">Your Full Name</label>
+              <input
+                id="share-story-name"
+                type="text"
+                required
+                value={shareForm.name}
+                onChange={(e) => setShareForm((p) => ({ ...p, name: e.target.value }))}
+                placeholder="Your Full Name *"
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label htmlFor="share-story-role" className="sr-only">College, Batch, or Role</label>
+              <input
+                id="share-story-role"
+                type="text"
+                value={shareForm.role}
+                onChange={(e) => setShareForm((p) => ({ ...p, role: e.target.value }))}
+                placeholder="College, Batch, or Role (e.g. B.Tech '24)"
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label htmlFor="share-story-quote" className="sr-only">Your Reflection</label>
+              <textarea
+                id="share-story-quote"
+                required
+                rows={4}
+                value={shareForm.quote}
+                onChange={(e) => setShareForm((p) => ({ ...p, quote: e.target.value }))}
+                placeholder="What shifted for you through your conversations with Deepak Sir? *"
+                className="w-full p-3.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm text-slate-900 dark:text-white"
+              />
+            </div>
+
+            <Captcha
+              ref={shareCaptchaRef}
+              onVerify={setCaptchaToken}
+              onExpired={() => setCaptchaToken('')}
             />
 
             <button

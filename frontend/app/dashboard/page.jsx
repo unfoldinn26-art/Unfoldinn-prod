@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useEffect, useRef, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   Calendar,
@@ -32,6 +32,7 @@ import {
   getMyReviews
 } from '../../lib/api';
 import { openCashfreeCheckout } from '../../lib/cashfreeClient';
+import { formatIstDateDisplay } from '../../lib/istDate';
 import {
   MenteeMessagesPanel,
   MenteeNotificationsPanel,
@@ -45,8 +46,27 @@ const STATUS_BADGE_STYLES = {
   pending: 'bg-amber-50 text-amber-800 border-amber-200'
 };
 
-export default function MenteeDashboardPage() {
+const VALID_TABS = new Set(['sessions', 'messages', 'notifications', 'reviews', 'plans', 'receipts']);
+
+function formatIstShortDate(value) {
+  if (!value) return '';
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) {
+    return formatIstDateDisplay(value.slice(0, 10), { month: 'short', includeYear: true });
+  }
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Kolkata'
+  });
+}
+
+function MenteeDashboardContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedTab = searchParams.get('tab');
   const {
     user,
     loading: authLoading,
@@ -58,7 +78,9 @@ export default function MenteeDashboardPage() {
     logout
   } = useUserAuth();
 
-  const [activeTab, setActiveTab] = useState('sessions');
+  const [activeTab, setActiveTab] = useState(
+    requestedTab && VALID_TABS.has(requestedTab) ? requestedTab : 'sessions'
+  );
   const [sessions, setSessions] = useState([]);
   const [subscriptions, setSubscriptions] = useState([]);
   const [transactions, setTransactions] = useState([]);
@@ -68,6 +90,7 @@ export default function MenteeDashboardPage() {
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [myReviews, setMyReviews] = useState([]);
   const [loadingData, setLoadingData] = useState(true);
+  const [dashboardError, setDashboardError] = useState('');
 
   // Reflection / 7-Day Next Step update state
   const [editingSessionId, setEditingSessionId] = useState(null);
@@ -82,14 +105,28 @@ export default function MenteeDashboardPage() {
 
   // Subscription checkout & DPDP feedback state
   const isBuyingPlanRef = useRef(false);
+  const reflectionTimerRef = useRef(null);
   const [buyingPlanCode, setBuyingPlanCode] = useState(null);
   const [checkoutError, setCheckoutError] = useState('');
   const [dpdpExporting, setDpdpExporting] = useState(false);
   const [dpdpErasing, setDpdpErasing] = useState(false);
   const [dpdpError, setDpdpError] = useState('');
   const [confirmEraseOpen, setConfirmEraseOpen] = useState(false);
+  const [eraseConfirmEmail, setEraseConfirmEmail] = useState('');
 
   const tabRefs = useRef([]);
+
+  useEffect(() => {
+    if (requestedTab && VALID_TABS.has(requestedTab)) {
+      setActiveTab(requestedTab);
+    }
+  }, [requestedTab]);
+
+  useEffect(() => {
+    return () => {
+      if (reflectionTimerRef.current) clearTimeout(reflectionTimerRef.current);
+    };
+  }, []);
 
   const handleDownloadMyData = async () => {
     setDpdpExporting(true);
@@ -115,10 +152,16 @@ export default function MenteeDashboardPage() {
   };
 
   const handleEraseMyAccount = async () => {
+    const normalizedInput = eraseConfirmEmail.trim().toLowerCase();
+    const expectedEmail = String(user?.email || '').trim().toLowerCase();
+    if (!normalizedInput || normalizedInput !== expectedEmail) {
+      setDpdpError('Please type your exact account email address to confirm permanent erasure.');
+      return;
+    }
     setDpdpErasing(true);
     setDpdpError('');
     try {
-      await eraseMyDpdpAccount();
+      await eraseMyDpdpAccount({ confirmEmail: user.email, confirmErasure: true });
       await logout({ revoke: false });
       router.replace('/?erased=true');
     } catch (err) {
@@ -139,6 +182,7 @@ export default function MenteeDashboardPage() {
 
   const loadDashboardData = async () => {
     setLoadingData(true);
+    setDashboardError('');
     try {
       const [myData, plansRes, threadsRes, notifRes, reviewsRes] = await Promise.all([
         getMySessionsAndSubscriptions(),
@@ -157,6 +201,7 @@ export default function MenteeDashboardPage() {
       setMyReviews(reviewsRes.data || []);
     } catch (err) {
       console.error('Failed to load dashboard data:', err);
+      setDashboardError(err.message || 'Could not load your dashboard right now. Please try again.');
     } finally {
       setLoadingData(false);
     }
@@ -187,7 +232,8 @@ export default function MenteeDashboardPage() {
       await updateMySessionReflection(sessionId, reflectionDraft);
       setReflectionSavedMsg('Progress saved');
       await loadDashboardData();
-      setTimeout(() => {
+      if (reflectionTimerRef.current) clearTimeout(reflectionTimerRef.current);
+      reflectionTimerRef.current = setTimeout(() => {
         setEditingSessionId(null);
         setReflectionSavedMsg('');
       }, 900);
@@ -214,15 +260,19 @@ export default function MenteeDashboardPage() {
         idempKey
       );
 
-      const { orderId, paymentSessionId, environment, alreadyPaid } = orderRes.data;
-      if (alreadyPaid) {
+      const { orderId, paymentSessionId, environment } = orderRes.data || {};
+      if (orderRes.alreadyPaid || orderRes.data?.alreadyPaid) {
         await refreshUser();
         await loadDashboardData();
-        router.push(`/book/status?order_id=${orderId}`);
+        router.push(`/book/status?order_id=${encodeURIComponent(orderId || '')}`);
         return;
       }
 
-      await openCashfreeCheckout(paymentSessionId, environment);
+      await openCashfreeCheckout({
+        paymentSessionId,
+        environment,
+        returnUrl: `${window.location.origin}/book/status?order_id=${encodeURIComponent(orderId || '')}`
+      });
     } catch (err) {
       setCheckoutError(err.message || 'Unable to start subscription checkout.');
     } finally {
@@ -293,7 +343,13 @@ export default function MenteeDashboardPage() {
             </div>
             <div className="min-w-0">
               <p className="font-mono text-xs uppercase tracking-[0.14em] text-signal-deep font-semibold">
-                {user.userType === 'parent' ? 'Parent / Guardian' : 'Student Workspace'}
+                {user.userType === 'parent'
+                  ? 'Parent / Guardian'
+                  : user.userType === 'institution'
+                  ? 'Institution Workspace'
+                  : user.userType === 'other'
+                  ? 'Personal Workspace'
+                  : 'Student Workspace'}
               </p>
               <h1 className="font-wix-display text-3xl sm:text-4xl text-ink dark:text-white font-semibold tracking-tight truncate mt-0.5">
                 {user.name}
@@ -327,9 +383,25 @@ export default function MenteeDashboardPage() {
           </div>
         </header>
 
+        {dashboardError && (
+          <div
+            role="alert"
+            className="mb-6 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 flex flex-wrap items-center justify-between gap-3 text-sm text-rose-800"
+          >
+            <span>{dashboardError}</span>
+            <button
+              type="button"
+              onClick={loadDashboardData}
+              className="px-4 py-1.5 rounded-full border border-rose-300 bg-white text-xs font-semibold text-rose-800 hover:bg-rose-100"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         {/* Swiss Hairline Key Metrics Strip (No Nested Cards) */}
         <section aria-label="Mentoring overview" className="mb-6">
-          <div className="hairline-grid grid-cols-1 sm:grid-cols-3 rounded-2xl overflow-hidden shadow-xs">
+          <div className="hairline-grid grid-cols-1 sm:grid-cols-3 rounded-2xl overflow-hidden shadow-sm">
             <div className="bg-white p-4 sm:p-5 flex items-baseline justify-between gap-3">
               <div>
                 <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
@@ -365,11 +437,7 @@ export default function MenteeDashboardPage() {
                 </p>
                 <p className="text-sm font-medium text-ink mt-1.5 truncate">
                   {activeSubscription
-                    ? `Active until ${new Date(activeSubscription.expiresAt).toLocaleDateString('en-IN', {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric'
-                      })}`
+                    ? `Active until ${formatIstShortDate(activeSubscription.expiresAt)}`
                     : '4 Sessions / Month available'}
                 </p>
               </div>
@@ -411,11 +479,7 @@ export default function MenteeDashboardPage() {
                 <p className="text-xs text-ink-2">
                   Target review:{' '}
                   <strong className="text-ink">
-                    {new Date(latestActionSession.followUpDate).toLocaleDateString('en-IN', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric'
-                    })}
+                    {formatIstShortDate(latestActionSession.followUpDate)}
                   </strong>
                 </p>
               )}
@@ -534,7 +598,9 @@ export default function MenteeDashboardPage() {
                   session.bookingMode === 'subscription_credit'
                     ? 'Subscription Credit'
                     : session.paymentStatus === 'paid'
-                    ? `Paid (₹${session.paymentAmount})`
+                    ? Number(session.paymentAmount) > 0
+                      ? `Paid (₹${session.paymentAmount})`
+                      : 'Paid'
                     : 'Introductory · Complimentary';
                 const hasMeetLink =
                   session.meetingLink &&
@@ -566,12 +632,7 @@ export default function MenteeDashboardPage() {
                       </div>
 
                       <time className="text-xs text-muted font-mono">
-                        Booked{' '}
-                        {new Date(session.createdAt).toLocaleDateString('en-IN', {
-                          day: 'numeric',
-                          month: 'short',
-                          year: 'numeric'
-                        })}
+                        Booked {formatIstShortDate(session.createdAt)}
                       </time>
                     </div>
 
@@ -646,11 +707,10 @@ export default function MenteeDashboardPage() {
                             <p className="text-sm font-semibold text-ink flex items-center gap-2">
                               <Calendar className="w-4 h-4 text-signal-deep shrink-0" aria-hidden="true" />
                               <span>
-                                {new Date(session.preferredDate).toLocaleDateString('en-IN', {
+                                {formatIstDateDisplay(String(session.preferredDate).slice(0, 10), {
                                   weekday: 'short',
-                                  day: 'numeric',
                                   month: 'short',
-                                  year: 'numeric'
+                                  includeYear: true
                                 })}
                               </span>
                             </p>
@@ -730,6 +790,7 @@ export default function MenteeDashboardPage() {
                           >
                             <option value="not-started">Not Started Yet</option>
                             <option value="in-progress">In Progress</option>
+                            <option value="done">Done</option>
                             <option value="completed">Completed</option>
                           </select>
                         </div>
@@ -965,31 +1026,40 @@ export default function MenteeDashboardPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line">
-                      {transactions.map((tx) => (
-                        <tr key={tx._id}>
-                          <td className="py-3.5 pr-4 text-ink-2 whitespace-nowrap">
-                            {new Date(tx.paidAt || tx.createdAt).toLocaleDateString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric'
-                            })}
-                          </td>
-                          <td className="py-3.5 pr-4 font-mono text-xs text-ink">
-                            {tx.cashfreeOrderId}
-                          </td>
-                          <td className="py-3.5 pr-4 text-ink-2 capitalize">
-                            {tx.purpose?.replace(/_/g, ' ')} ({tx.planCode || 'Session'})
-                          </td>
-                          <td className="py-3.5 pr-4 font-semibold text-ink tabular-nums">
-                            ₹{tx.paidAmount || tx.expectedAmount}
-                          </td>
-                          <td className="py-3.5 pr-4">
-                            <span className="px-2.5 py-0.5 rounded-full bg-sprout-soft text-sprout-deep text-xs font-semibold">
-                              {tx.status}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
+                      {transactions.map((tx) => {
+                        const paidAmt = tx.paidAmount ?? tx.paymentOrder?.paidAmount ?? tx.expectedAmount ?? tx.paymentOrder?.expectedAmount ?? 0;
+                        const purposeLabel = (tx.purpose || tx.paymentOrder?.purpose || 'payment').replace(/_/g, ' ');
+                        const planLabel = tx.planCode || tx.paymentOrder?.planCode || 'Session';
+                        const txDate = tx.paidAt || tx.paymentOrder?.paidAt || tx.createdAt;
+                        const txStatus = String(tx.status || tx.orderStatus || '').toUpperCase();
+                        const statusClass =
+                          txStatus === 'PAID' || txStatus === 'SUCCESS'
+                            ? 'bg-sprout-soft text-sprout-deep'
+                            : txStatus === 'FAILED' || txStatus === 'CANCELLED'
+                            ? 'bg-rose-50 text-rose-700'
+                            : 'bg-amber-50 text-amber-800';
+                        return (
+                          <tr key={tx._id || tx.id}>
+                            <td className="py-3.5 pr-4 text-ink-2 whitespace-nowrap">
+                              {formatIstShortDate(txDate)}
+                            </td>
+                            <td className="py-3.5 pr-4 font-mono text-xs text-ink">
+                              {tx.cashfreeOrderId || tx.orderId || '—'}
+                            </td>
+                            <td className="py-3.5 pr-4 text-ink-2 capitalize">
+                              {purposeLabel} ({planLabel})
+                            </td>
+                            <td className="py-3.5 pr-4 font-semibold text-ink tabular-nums">
+                              ₹{paidAmt}
+                            </td>
+                            <td className="py-3.5 pr-4">
+                              <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${statusClass}`}>
+                                {txStatus || 'RECORDED'}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1015,7 +1085,7 @@ export default function MenteeDashboardPage() {
         {/* TAB 6: SESSION REVIEW */}
         {activeTab === 'reviews' && (
           <div role="tabpanel" id="panel-reviews" aria-labelledby="tab-reviews">
-            <MenteeReviewPanel myReviews={myReviews} onRefresh={loadDashboardData} />
+            <MenteeReviewPanel myReviews={myReviews} sessions={sessions} onRefresh={loadDashboardData} />
           </div>
         )}
 
@@ -1064,7 +1134,11 @@ export default function MenteeDashboardPage() {
               {!confirmEraseOpen ? (
                 <button
                   type="button"
-                  onClick={() => setConfirmEraseOpen(true)}
+                  onClick={() => {
+                    setEraseConfirmEmail('');
+                    setDpdpError('');
+                    setConfirmEraseOpen(true);
+                  }}
                   className="min-h-[48px] px-6 py-3 rounded-full border border-signal/40 text-signal-deep hover:bg-signal-soft font-wix-text text-[14px] font-semibold transition-colors"
                 >
                   Erase Account
@@ -1073,26 +1147,40 @@ export default function MenteeDashboardPage() {
                 <div
                   role="alertdialog"
                   aria-label="Confirm permanent account erasure"
-                  className="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-signal-soft border border-signal/40"
+                  className="flex flex-col sm:flex-row sm:items-center gap-2 p-3 rounded-2xl bg-signal-soft border border-signal/40 w-full lg:w-auto"
                 >
-                  <span className="text-xs text-signal-deep font-semibold px-2">
-                    Permanently erase?
-                  </span>
-                  <button
-                    type="button"
-                    disabled={dpdpErasing}
-                    onClick={handleEraseMyAccount}
-                    className="min-h-[44px] px-4 py-2 rounded-full bg-signal-deep text-white text-xs font-semibold disabled:opacity-50"
-                  >
-                    {dpdpErasing ? 'Erasing...' : 'Yes, Erase'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmEraseOpen(false)}
-                    className="min-h-[44px] px-4 py-2 rounded-full bg-white text-ink text-xs font-medium border border-line"
-                  >
-                    Cancel
-                  </button>
+                  <label htmlFor="dpdp-confirm-email" className="sr-only">
+                    Type your account email to confirm permanent erasure
+                  </label>
+                  <input
+                    id="dpdp-confirm-email"
+                    type="email"
+                    value={eraseConfirmEmail}
+                    onChange={(e) => setEraseConfirmEmail(e.target.value)}
+                    placeholder={`Type ${user.email}`}
+                    className="min-h-[40px] px-3 py-1.5 rounded-full bg-white text-ink text-xs border border-line focus:outline-none focus:ring-2 focus:ring-signal/40 min-w-[200px]"
+                  />
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={dpdpErasing || eraseConfirmEmail.trim().toLowerCase() !== String(user.email || '').trim().toLowerCase()}
+                      onClick={handleEraseMyAccount}
+                      className="min-h-[40px] px-4 py-1.5 rounded-full bg-signal-deep text-white text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {dpdpErasing ? 'Erasing...' : 'Yes, Erase'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmEraseOpen(false);
+                        setEraseConfirmEmail('');
+                        setDpdpError('');
+                      }}
+                      className="min-h-[40px] px-4 py-1.5 rounded-full bg-white text-ink text-xs font-medium border border-line"
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -1100,5 +1188,19 @@ export default function MenteeDashboardPage() {
         </footer>
       </div>
     </div>
+  );
+}
+
+export default function MenteeDashboardPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-paper pt-28 pb-20 flex items-center justify-center">
+          <div className="w-6 h-6 border-2 border-ink border-t-transparent rounded-full animate-spin" />
+        </div>
+      }
+    >
+      <MenteeDashboardContent />
+    </Suspense>
   );
 }

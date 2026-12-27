@@ -5,55 +5,52 @@ import Link from 'next/link';
 import Button from '../../components/ui/Button';
 import Arrow from '../../components/ui/Arrow';
 import PageHero from '../../components/ui/PageHero';
-import SectionHead from '../../components/ui/SectionHead';
-import { Reveal, RevealGroup, RevealItem } from '../../components/ui/Reveal';
+import { RevealGroup, RevealItem } from '../../components/ui/Reveal';
 import { getResources } from '../../lib/api';
 import { CURATED_ARTICLES } from '../../lib/curatedArticles';
 
 const tabs = ['All', 'For Students', 'For Parents', 'Frameworks & Tools'];
 
+const CAT_MAP = {
+  All: undefined,
+  'For Students': 'for-students',
+  'For Parents': 'for-parents',
+  'Frameworks & Tools': 'frameworks-tools',
+};
+
 export default function ResourcesPage() {
   const [activeTab, setActiveTab] = useState('All');
   const [resources, setResources] = useState(CURATED_ARTICLES);
-  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const catQuery = CAT_MAP[activeTab];
+
     async function fetchRes() {
       try {
-        const catMap = {
-          'All': undefined,
-          'For Students': 'for-students',
-          'For Parents': 'for-parents',
-          'Frameworks & Tools': 'frameworks-tools'
-        };
-        const catQuery = catMap[activeTab];
-        const data = await getResources(catQuery);
-        if (Array.isArray(data) && data.length > 0) {
-          setResources(data);
+        const res = await getResources(catQuery, { signal: controller.signal });
+        const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
+        if (controller.signal.aborted) return;
+        if (list.length > 0) {
+          setResources(list);
+        } else if (activeTab === 'All') {
+          setResources(CURATED_ARTICLES);
         } else {
-          if (activeTab === 'All') {
-            setResources(CURATED_ARTICLES);
-          } else {
-            const filtered = CURATED_ARTICLES.filter(a => a.category === catQuery);
-            setResources(filtered.length > 0 ? filtered : CURATED_ARTICLES);
-          }
+          const filtered = CURATED_ARTICLES.filter((a) => a.category === catQuery);
+          setResources(filtered.length > 0 ? filtered : CURATED_ARTICLES);
         }
       } catch (error) {
-        const catMap = {
-          'All': undefined,
-          'For Students': 'for-students',
-          'For Parents': 'for-parents',
-          'Frameworks & Tools': 'frameworks-tools'
-        };
-        const catQuery = catMap[activeTab];
+        if (error?.name === 'AbortError' || controller.signal.aborted) return;
         if (catQuery) {
-          setResources(CURATED_ARTICLES.filter(a => a.category === catQuery));
+          setResources(CURATED_ARTICLES.filter((a) => a.category === catQuery));
         } else {
           setResources(CURATED_ARTICLES);
         }
       }
     }
+
     fetchRes();
+    return () => controller.abort();
   }, [activeTab]);
 
   return (

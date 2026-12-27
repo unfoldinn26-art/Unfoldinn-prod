@@ -206,6 +206,24 @@ router.patch('/admin/reviews/:id', protectAdmin, async (req, res, next) => {
 // 2. IN-APP MESSAGING (Student <-> Mentor Conversation Threads)
 // ============================================================================
 
+function serializeMessage(msg, studentId) {
+  const formatted = toApiResponse(msg);
+  if (!formatted) return formatted;
+  return {
+    ...formatted,
+    senderRole: String(msg.senderId) === String(studentId) ? 'student' : 'mentor'
+  };
+}
+
+function serializeThread(thread) {
+  const formatted = toApiResponse(thread);
+  if (!formatted) return formatted;
+  if (Array.isArray(thread.messages)) {
+    formatted.messages = thread.messages.map((m) => serializeMessage(m, thread.studentId));
+  }
+  return formatted;
+}
+
 router.get('/messages/threads', protectUser, async (req, res, next) => {
   try {
     const threads = await prisma.conversationThread.findMany({
@@ -216,7 +234,7 @@ router.get('/messages/threads', protectUser, async (req, res, next) => {
         messages: { orderBy: { createdAt: 'asc' } }
       }
     });
-    res.status(200).json({ success: true, data: toApiResponse(threads) });
+    res.status(200).json({ success: true, data: threads.map(serializeThread) });
   } catch (err) {
     next(err);
   }
@@ -269,7 +287,11 @@ router.post('/messages/threads', messagingLimiter, protectUser, async (req, res,
       }
     });
 
-    res.status(201).json({ success: true, data: toApiResponse(fullThread), latestMessage: toApiResponse(msg) });
+    res.status(201).json({
+      success: true,
+      data: serializeThread(fullThread),
+      latestMessage: serializeMessage(msg, req.user.id)
+    });
   } catch (err) {
     next(err);
   }
@@ -302,7 +324,7 @@ router.post('/messages/threads/:threadId/messages', messagingLimiter, protectUse
       data: { lastMessageAt: new Date() }
     });
 
-    res.status(201).json({ success: true, data: toApiResponse(msg) });
+    res.status(201).json({ success: true, data: serializeMessage(msg, thread.studentId) });
   } catch (err) {
     next(err);
   }
@@ -330,7 +352,7 @@ router.get('/admin/threads', protectAdmin, async (req, res, next) => {
       page,
       limit,
       pages: Math.ceil(total / limit),
-      data: toApiResponse(threads)
+      data: threads.map(serializeThread)
     });
   } catch (err) {
     next(err);
@@ -379,7 +401,7 @@ router.post('/admin/threads/:threadId/messages', protectAdmin, async (req, res, 
       return createdMsg;
     });
 
-    res.status(201).json({ success: true, data: toApiResponse(msg) });
+    res.status(201).json({ success: true, data: serializeMessage(msg, thread.studentId) });
   } catch (err) {
     next(err);
   }
@@ -731,119 +753,136 @@ router.post('/admin/refunds', protectAdmin, async (req, res, next) => {
             ? 'PENDING'
             : 'PROCESSED';
 
-    const result = await prisma.$transaction(
-      async (tx) => {
-        const replay = await tx.refund.findUnique({ where: { idempotencyKey: idemKey } });
-        if (replay) return replay;
+    let result;
+    try {
+      result = await prisma.$transaction(
+        async (tx) => {
+          const replay = await tx.refund.findUnique({ where: { idempotencyKey: idemKey } });
+          if (replay) return replay;
 
-        const order = await tx.paymentOrder.findUnique({
-          where: { id: orderSnapshot.id },
-          include: { transactions: { where: { status: 'SUCCESS' }, orderBy: { attemptNumber: 'desc' }, take: 1 } }
-        });
-        const currentRemaining = Number((Number(order.paidAmount) - Number(order.refundedAmount)).toFixed(2));
-        if (numericAmount > currentRemaining + 0.001) {
-          const err = new Error('Refund amount exceeds remaining refundable balance.');
-          err.statusCode = 409;
-          throw err;
-        }
-
-        const refund = await tx.refund.create({
-          data: {
-            idempotencyKey: idemKey,
-            paymentOrderId: order.id,
-            paymentTransactionId: successTx.id,
-            gatewayRefundId: gatewayRefund?.cf_refund_id ? String(gatewayRefund.cf_refund_id) : null,
-            amount: numericAmount.toFixed(2),
-            reason: cleanReason,
-            status: mappedRefundStatus,
-            initiatedByAdminId: req.admin.id,
-            processedAt: mappedRefundStatus === 'PROCESSED' ? new Date() : null
+          const order = await tx.paymentOrder.findUnique({
+            where: { id: orderSnapshot.id },
+            include: { transactions: { where: { status: 'SUCCESS' }, orderBy: { attemptNumber: 'desc' }, take: 1 } }
+          });
+          const currentRemaining = Number((Number(order.paidAmount) - Number(order.refundedAmount)).toFixed(2));
+          if (numericAmount > currentRemaining + 0.001) {
+            const err = new Error('Refund amount exceeds remaining refundable balance.');
+            err.statusCode = 409;
+            throw err;
           }
-        });
 
-        const newRefundedTotal = Number((Number(order.refundedAmount) + numericAmount).toFixed(2));
-        const isFullRefund = newRefundedTotal >= Number(order.paidAmount) - 0.001;
-        const nextStatus = isFullRefund ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
-
-        await tx.paymentOrder.update({
-          where: { id: order.id },
-          data: {
-            refundedAmount: newRefundedTotal.toFixed(2),
-            status: nextStatus
-          }
-        });
-
-        await tx.paymentOrderEvent.create({
-          data: {
-            paymentOrderId: order.id,
-            fromStatus: order.status,
-            toStatus: nextStatus,
-            actor: 'admin',
-            reason: cleanReason,
-            metadata: {
-              refundId: refund.id,
-              gatewayRefundId: refund.gatewayRefundId,
-              amount: numericAmount
+          const refund = await tx.refund.create({
+            data: {
+              idempotencyKey: idemKey,
+              paymentOrderId: order.id,
+              paymentTransactionId: successTx.id,
+              cashfreeRefundId: gatewayRefund?.cf_refund_id ? String(gatewayRefund.cf_refund_id) : null,
+              amount: numericAmount.toFixed(2),
+              reason: cleanReason,
+              status: mappedRefundStatus,
+              initiatedByAdminId: req.admin.id,
+              processedAt: mappedRefundStatus === 'PROCESSED' ? new Date() : null
             }
-          }
-        });
+          });
 
-        if (isFullRefund) {
-          if (order.bookingId) {
-            await tx.booking.updateMany({
-              where: { id: order.bookingId },
-              data: { paymentStatus: 'refunded' }
-            });
-          }
+          const newRefundedTotal = Number((Number(order.refundedAmount) + numericAmount).toFixed(2));
+          const isFullRefund = newRefundedTotal >= Number(order.paidAmount) - 0.001;
+          const nextStatus = isFullRefund ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
 
-          if (order.userSubscriptionId) {
-            const sub = await tx.userSubscription.findUnique({ where: { id: order.userSubscriptionId } });
-            if (sub && sub.status !== 'cancelled') {
-              const revokedCredits = sub.remainingCredits || 0;
-              await tx.userSubscription.update({
-                where: { id: sub.id },
-                data: {
-                  status: 'cancelled',
-                  remainingCredits: 0
-                }
+          await tx.paymentOrder.update({
+            where: { id: order.id },
+            data: {
+              refundedAmount: newRefundedTotal.toFixed(2),
+              status: nextStatus
+            }
+          });
+
+          await tx.paymentOrderEvent.create({
+            data: {
+              paymentOrderId: order.id,
+              fromStatus: order.status,
+              toStatus: nextStatus,
+              actor: 'admin',
+              reason: cleanReason,
+              metadata: {
+                refundId: refund.id,
+                cashfreeRefundId: refund.cashfreeRefundId,
+                amount: numericAmount
+              }
+            }
+          });
+
+          if (isFullRefund) {
+            if (order.bookingId) {
+              await tx.booking.updateMany({
+                where: { id: order.bookingId },
+                data: { paymentStatus: 'refunded' }
               });
-              if (revokedCredits > 0) {
-                await tx.subscriptionCreditLedger.create({
+            }
+
+            if (order.userSubscriptionId) {
+              const sub = await tx.userSubscription.findUnique({ where: { id: order.userSubscriptionId } });
+              if (sub && sub.status !== 'cancelled') {
+                const revokedCredits = sub.remainingCredits || 0;
+                await tx.userSubscription.update({
+                  where: { id: sub.id },
                   data: {
-                    userSubscriptionId: sub.id,
-                    action: 'REFUNDED',
-                    creditsDelta: -revokedCredits,
-                    balanceAfter: 0,
-                    note: `Credits revoked due to full refund (${refund.id}): ${cleanReason}`
+                    status: 'cancelled',
+                    remainingCredits: 0
                   }
                 });
+                if (revokedCredits > 0) {
+                  await tx.subscriptionCreditLedger.create({
+                    data: {
+                      userSubscriptionId: sub.id,
+                      action: 'REFUNDED',
+                      creditsDelta: -revokedCredits,
+                      balanceAfter: 0,
+                      note: `Credits revoked due to full refund (${refund.id}): ${cleanReason}`
+                    }
+                  });
+                }
               }
             }
           }
-        }
 
-        await recordAuditLog(
-          {
-            actorId: req.admin.id,
-            actorRole: 'admin',
-            action: 'ADMIN_REFUND_ISSUED',
-            entityType: 'Refund',
-            entityId: refund.id,
-            ip: getClientIp(req),
-            metadata: {
-              paymentOrderId: order.id,
-              amount: numericAmount,
-              reason: cleanReason,
-              gatewayRefundId: refund.gatewayRefundId
-            }
-          },
-          { tx, strict: true }
-        );
+          await recordAuditLog(
+            {
+              actorId: req.admin.id,
+              actorRole: 'admin',
+              action: 'ADMIN_REFUND_ISSUED',
+              entityType: 'Refund',
+              entityId: refund.id,
+              ip: getClientIp(req),
+              metadata: {
+                paymentOrderId: order.id,
+                amount: numericAmount,
+                reason: cleanReason,
+                cashfreeRefundId: refund.cashfreeRefundId
+              }
+            },
+            { tx, strict: true }
+          );
 
-        return refund;
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
-    );
+          return refund;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      );
+    } catch (ledgerErr) {
+      console.error(
+        JSON.stringify({
+          ts: new Date().toISOString(),
+          level: 'critical',
+          event: 'REFUND_LEDGER_WRITE_FAILED_AFTER_GATEWAY',
+          paymentOrderId: orderSnapshot.id,
+          idempotencyKey: idemKey,
+          cashfreeRefundId: gatewayRefund?.cf_refund_id ? String(gatewayRefund.cf_refund_id) : null,
+          amount: numericAmount,
+          error: ledgerErr.message
+        })
+      );
+      throw ledgerErr;
+    }
 
     res.status(201).json({ success: true, data: toApiResponse(result) });
   } catch (err) {

@@ -1,5 +1,5 @@
 export const metadata = {
-  title: 'Contact | Get in Touch — Unfoldinn',
+  title: 'Contact | Get in Touch',
   description:
     'Reach Deepak Sogani at Unfoldinn. Email: unfoldinn26@gmail.com | WhatsApp: +91 77372 20724. Based in Jaipur, Rajasthan, serving young people pan-India.',
   keywords: [
@@ -22,32 +22,5 @@ export const metadata = {
 };
 
 export default function ContactLayout({ children }) {
-  const breadcrumbSchema = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: [
-      {
-        '@type': 'ListItem',
-        position: 1,
-        name: 'Home',
-        item: 'https://www.unfoldinn.com',
-      },
-      {
-        '@type': 'ListItem',
-        position: 2,
-        name: 'Contact',
-        item: 'https://www.unfoldinn.com/contact',
-      },
-    ],
-  };
-
-  return (
-    <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
-      />
-      {children}
-    </>
-  );
+  return children;
 }

@@ -20,7 +20,7 @@ export default function ThemeToggle({ variant = 'icon', className = '' }) {
             onClick={() => setTheme('light')}
             className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-mono transition-all duration-200 ${
               !isDark
-                ? 'bg-ink text-paper shadow-xs font-semibold'
+                ? 'bg-ink text-paper shadow-sm font-semibold'
                 : 'text-muted hover:text-ink'
             }`}
             aria-pressed={!isDark}
@@ -33,7 +33,7 @@ export default function ThemeToggle({ variant = 'icon', className = '' }) {
             onClick={() => setTheme('dark')}
             className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-mono transition-all duration-200 ${
               isDark
-                ? 'bg-ink text-paper shadow-xs font-semibold'
+                ? 'bg-ink text-paper shadow-sm font-semibold'
                 : 'text-muted hover:text-ink'
             }`}
             aria-pressed={isDark}
@@ -76,7 +76,7 @@ export default function ThemeToggle({ variant = 'icon', className = '' }) {
       onClick={toggleTheme}
       aria-label={isDark ? 'Switch to Light mode' : 'Switch to Dark mode'}
       title={isDark ? 'Switch to Light mode' : 'Switch to Dark mode'}
-      className={`relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-line bg-paper/90 hover:border-ink/40 text-ink transition-all duration-300 ease-editorial active:scale-95 shadow-2xs ${className}`}
+      className={`relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-line bg-paper/90 hover:border-ink/40 text-ink transition-all duration-300 ease-editorial active:scale-95 shadow-sm ${className}`}
     >
       {mounted && isDark ? (
         <Sun className="h-4 w-4 text-signal transition-transform duration-300 rotate-0 hover:rotate-45" />

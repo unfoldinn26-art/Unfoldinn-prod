@@ -456,8 +456,10 @@ router.get('/dashboard', protectAdmin, async (req, res, next) => {
       contacts: {
         total: cStats.total,
         new: cStats.map.new || 0,
-        read: cStats.map.read || 0,
-        replied: cStats.map.replied || 0
+        inProgress: cStats.map.in_progress || 0,
+        read: cStats.map.in_progress || 0,
+        replied: cStats.map.replied || 0,
+        resolved: cStats.map.resolved || 0
       },
       institutions: {
         total: eStats.total,
@@ -466,7 +468,8 @@ router.get('/dashboard', protectAdmin, async (req, res, next) => {
       support: {
         total: sStats.total,
         open: sStats.map.open || 0,
-        investigating: sStats.map.investigating || 0,
+        inProgress: sStats.map.in_progress || 0,
+        investigating: sStats.map.in_progress || 0,
         resolved: sStats.map.resolved || 0
       },
       users: {

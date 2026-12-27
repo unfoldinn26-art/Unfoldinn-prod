@@ -20,7 +20,7 @@ export default function Logo({
     sm: 'w-11 h-9',
     md: 'w-14 h-11',
     lg: 'w-20 h-16',
-    xl: 'w-28 h-22',
+    xl: 'w-28 h-[88px]',
   };
 
   const textSizes = {
@@ -41,7 +41,7 @@ export default function Logo({
   if (effectiveLayout === 'stacked') {
     return (
       <div className={`inline-flex flex-col items-start select-none ${className}`}>
-        <div className="relative ml-2 w-28 h-22 sm:w-36 sm:h-28">
+        <div className="relative ml-2 w-28 h-[88px] sm:w-36 sm:h-28">
           <img
             src={markSrc}
             alt="Unfoldinn"

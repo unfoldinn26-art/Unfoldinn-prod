@@ -28,12 +28,21 @@ export default function LogoIntroOverlay() {
       // Ignore storage access restrictions
     }
 
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      try {
+        sessionStorage.setItem('unfoldinn_intro_seen', '1');
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+
     setVisible(true);
 
-    const t1 = setTimeout(() => setBeat(1), 950);
-    const t2 = setTimeout(() => setBeat(2), 1950);
-    const t3 = setTimeout(() => setBeat(3), 2950);
-    const t4 = setTimeout(() => setBeat(4), 3950);
+    const t1 = setTimeout(() => setBeat(1), 250);
+    const t2 = setTimeout(() => setBeat(2), 500);
+    const t3 = setTimeout(() => setBeat(3), 750);
+    const t4 = setTimeout(() => setBeat(4), 1000);
     const tEnd = setTimeout(() => {
       try {
         sessionStorage.setItem('unfoldinn_intro_seen', '1');
@@ -41,7 +50,7 @@ export default function LogoIntroOverlay() {
         // Ignore
       }
       setVisible(false);
-    }, 6000);
+    }, 1550);
 
     return () => {
       clearTimeout(t1);

@@ -11,11 +11,10 @@ import { submitSupportTicket } from '../../lib/api';
 
 const CATEGORY_OPTIONS = [
   { value: 'bug_report', label: 'Bug Report / Visual Glitch' },
-  { value: 'page_not_working', label: 'Page Not Loading / 404 Error' },
-  { value: 'booking_issue', label: 'Booking or Form Submission Issue' },
-  { value: 'broken_link', label: 'Broken Link or Missing Opportunity' },
-  { value: 'feedback_suggestion', label: 'Feature Suggestion or UX Feedback' },
-  { value: 'account_login_help', label: 'Admin or Portal Access Help' },
+  { value: 'payment_issue', label: 'Payment or Refund Issue' },
+  { value: 'booking_issue', label: 'Booking or Scheduling Issue' },
+  { value: 'account_issue', label: 'Account or Sign-In Help' },
+  { value: 'feature_request', label: 'Feature Suggestion or UX Feedback' },
   { value: 'other', label: 'Other Technical Query' },
 ];
 
@@ -39,11 +38,9 @@ export default function SupportPage() {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const currentUrl = window.location.href;
       setFormData((prev) => ({
         ...prev,
         deviceInfo: `${navigator.platform || 'Desktop'} — ${navigator.userAgent.slice(0, 80)}`,
-        pageUrl: prev.pageUrl || currentUrl,
       }));
     }
   }, []);
@@ -66,9 +63,9 @@ export default function SupportPage() {
       setStatus({
         type: 'success',
         message: 'Your support ticket has been recorded in our technical system. Our team will review the issue and follow up via email.',
-        ticketId: res?.data?._id || 'SI-TKT-' + Math.floor(1000 + Math.random() * 9000),
+        ticketId: res?.data?._id || 'UFI-TKT-' + Math.floor(1000 + Math.random() * 9000),
       });
-      setFormData({
+      setFormData((prev) => ({
         name: '',
         email: '',
         phone: '',
@@ -76,8 +73,8 @@ export default function SupportPage() {
         pageUrl: '',
         subject: '',
         description: '',
-        deviceInfo: '',
-      });
+        deviceInfo: prev.deviceInfo,
+      }));
       setHpWebsite('');
       setCaptchaToken('');
       captchaRef.current?.reset();
@@ -135,7 +132,7 @@ export default function SupportPage() {
               </p>
 
               {status.type === 'success' ? (
-                <div className="p-6 sm:p-8 rounded-2xl bg-sprout-soft border border-sprout-border text-center space-y-4">
+                <div role="status" className="p-6 sm:p-8 rounded-2xl bg-sprout-soft border border-sprout-border text-center space-y-4">
                   <span className="w-12 h-12 rounded-full bg-sprout text-paper font-bold text-xl flex items-center justify-center mx-auto">
                     ✓
                   </span>
@@ -163,19 +160,20 @@ export default function SupportPage() {
                 </div>
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-5 sm:space-y-6">
-                  <HoneypotField value={hpWebsite} onChange={(e) => setHpWebsite(e.target.value)} />
+                  <HoneypotField value={hpWebsite} onChange={(val) => setHpWebsite(val)} />
                   {status.type === 'error' && (
-                    <div className="p-4 rounded-xl bg-coral-soft border border-coral-border text-coral text-sm">
+                    <div role="alert" className="p-4 rounded-xl bg-coral-soft border border-coral-border text-coral text-sm">
                       {status.message}
                     </div>
                   )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6">
                     <div>
-                      <label className="block text-xs font-mono uppercase tracking-wider text-muted mb-2">
+                      <label htmlFor="support-name" className="block text-xs font-mono uppercase tracking-wider text-muted mb-2">
                         Your Name *
                       </label>
                       <input
+                        id="support-name"
                         type="text"
                         required
                         value={formData.name}
@@ -185,10 +183,11 @@ export default function SupportPage() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-mono uppercase tracking-wider text-muted mb-2">
+                      <label htmlFor="support-email" className="block text-xs font-mono uppercase tracking-wider text-muted mb-2">
                         Your Email *
                       </label>
                       <input
+                        id="support-email"
                         type="email"
                         required
                         value={formData.email}
@@ -201,10 +200,11 @@ export default function SupportPage() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6">
                     <div>
-                      <label className="block text-xs font-mono uppercase tracking-wider text-muted mb-2">
+                      <label htmlFor="support-phone" className="block text-xs font-mono uppercase tracking-wider text-muted mb-2">
                         Mobile / WhatsApp (Optional)
                       </label>
                       <input
+                        id="support-phone"
                         type="tel"
                         value={formData.phone}
                         onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
@@ -213,10 +213,11 @@ export default function SupportPage() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-mono uppercase tracking-wider text-muted mb-2">
+                      <label htmlFor="support-category" className="block text-xs font-mono uppercase tracking-wider text-muted mb-2">
                         Issue Category *
                       </label>
                       <select
+                        id="support-category"
                         value={formData.category}
                         onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                         className="field bg-paper"
@@ -231,23 +232,25 @@ export default function SupportPage() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-mono uppercase tracking-wider text-muted mb-2">
+                    <label htmlFor="support-page-url" className="block text-xs font-mono uppercase tracking-wider text-muted mb-2">
                       Page URL or Affected Area (Optional)
                     </label>
                     <input
+                      id="support-page-url"
                       type="text"
                       value={formData.pageUrl}
                       onChange={(e) => setFormData({ ...formData, pageUrl: e.target.value })}
                       className="field"
-                      placeholder="e.g. https://unfoldinn.com/opportunities or /book"
+                      placeholder="e.g. https://www.unfoldinn.com/opportunities or /book"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-mono uppercase tracking-wider text-muted mb-2">
+                    <label htmlFor="support-subject" className="block text-xs font-mono uppercase tracking-wider text-muted mb-2">
                       Issue Summary (Subject) *
                     </label>
                     <input
+                      id="support-subject"
                       type="text"
                       required
                       value={formData.subject}
@@ -258,10 +261,11 @@ export default function SupportPage() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-mono uppercase tracking-wider text-muted mb-2">
+                    <label htmlFor="support-description" className="block text-xs font-mono uppercase tracking-wider text-muted mb-2">
                       Detailed Description &amp; What Happened *
                     </label>
                     <textarea
+                      id="support-description"
                       required
                       rows={5}
                       value={formData.description}

@@ -1356,10 +1356,14 @@ export default function FigmaHomepage() {
               {PROCESS_STEPS.map((s, idx) => {
                 const isActive = activeProcessStep === idx;
                 return (
-                  <div
+                  <button
                     key={s.step}
+                    type="button"
+                    aria-pressed={isActive}
                     onMouseEnter={() => setActiveProcessStep(idx)}
-                    className="group cursor-pointer"
+                    onFocus={() => setActiveProcessStep(idx)}
+                    onClick={() => setActiveProcessStep(idx)}
+                    className="group cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f6b47d] focus-visible:ring-offset-4 focus-visible:ring-offset-[#29253a] rounded-xl"
                   >
                     {/* 42px Ring + Glowing Halo + Horizontal Line */}
                     <div className="flex items-center gap-[10px]">
@@ -1390,7 +1394,7 @@ export default function FigmaHomepage() {
                         />
                         <span
                           className={`relative z-10 font-wix-text text-[11px] transition-colors duration-500 ${
-                            isActive ? 'font-semibold text-white' : 'text-[#7f788e]'
+                            isActive ? 'font-semibold text-white' : 'text-[#b8b1c8]'
                           }`}
                         >
                           {s.step}
@@ -1401,15 +1405,15 @@ export default function FigmaHomepage() {
 
                     <h3
                       className={`mt-6 font-wix-display text-[24px] leading-[36px] tracking-[-0.96px] transition-colors duration-500 ${
-                        isActive ? 'font-semibold text-white' : 'font-normal text-[#646175] group-hover:text-white/85'
+                        isActive ? 'font-semibold text-white' : 'font-normal text-[#b8b1c8] group-hover:text-white'
                       }`}
                     >
                       {s.title}
                     </h3>
-                    <p className="mt-2 font-wix-text text-[13px] leading-[22.1px] text-[#bdb7c9]">
+                    <p className="mt-2 font-wix-text text-[13px] leading-[22.1px] text-[#d5cfdf]">
                       {s.desc}
                     </p>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -1430,11 +1434,12 @@ export default function FigmaHomepage() {
                 ? `${process.env.NEXT_PUBLIC_MEDIA_BASE_URL.replace(/\/+$/, '')}/videos/unfoldinn-loop.mp4?v=scrub`
                 : 'https://media.unfoldinn.com/videos/unfoldinn-loop.mp4?v=scrub'
             }
+            poster="/images/hero/hero-banner.webp"
             muted
             playsInline
             preload="metadata"
             aria-label="Untangling perspectives into clarity"
-            className="block h-auto w-full object-cover"
+            className="block aspect-video h-auto w-full object-cover"
           />
         </section>
 
@@ -1786,11 +1791,14 @@ export default function FigmaHomepage() {
                         .replace(/(^-|-$)/g, '')
                     );
 
+                    const isDuplicate = idx >= testimonials.length;
                     return (
                       <Link
                         key={`${s.name}-${idx}`}
                         href={`/voices?story=${storySlug}`}
-                        aria-label={`Read ${s.name}'s full story`}
+                        aria-label={isDuplicate ? undefined : `Read ${s.name}'s full story`}
+                        aria-hidden={isDuplicate ? 'true' : undefined}
+                        tabIndex={isDuplicate ? -1 : undefined}
                         className="group relative block h-[276px] w-[211px] shrink-0 overflow-hidden rounded-[20px] bg-[#29253a] text-white shadow-sm"
                       >
                         {cardInner}

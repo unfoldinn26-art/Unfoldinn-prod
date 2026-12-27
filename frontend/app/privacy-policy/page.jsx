@@ -155,7 +155,9 @@ export default function PrivacyPolicyPage() {
                 In compliance with Section 8(5) of the DPDP Act, your personal data is transmitted over enforced HTTPS/TLS (HSTS) and stored in access-controlled databases protected by cryptographic hashing, brute-force account lockouts, and strict Content Security Policies. We engage only trusted infrastructure Data Processors strictly necessary to deliver our mentoring service:
               </p>
               <ul className="list-disc pl-6 space-y-1.5 text-[0.9375rem] text-muted">
-                <li><strong className="text-ink">MongoDB Atlas:</strong> Encrypted cloud database storage for profile and session records.</li>
+                <li><strong className="text-ink">Neon PostgreSQL:</strong> Encrypted cloud relational database storage for profile, booking, and session records.</li>
+                <li><strong className="text-ink">Redis Cloud:</strong> Encrypted in-memory datastore used for short-lived slot locks, OTP state, and rate limiting.</li>
+                <li><strong className="text-ink">Cloudflare R2:</strong> Private encrypted object storage for user avatars and protected platform media.</li>
                 <li><strong className="text-ink">Google Workspace (Google Meet &amp; Calendar):</strong> Generation of private 1-on-1 video session links.</li>
                 <li><strong className="text-ink">Resend:</strong> Delivery of transactional verification OTPs, booking confirmations, and safeguarding notices.</li>
                 <li><strong className="text-ink">Cashfree Payments India Pvt. Ltd.:</strong> RBI-regulated payment gateway for paid sessions or subscription plans.</li>

@@ -37,11 +37,18 @@ export default function NewOpportunityPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setLoading(true);
     setError('');
+    if (formData.officialSource && !/^https?:\/\//i.test(formData.officialSource.trim())) {
+      setError('Official Source URL must start with https:// or http://');
+      return;
+    }
+    setLoading(true);
 
     try {
-      await createOpportunity(formData);
+      await createOpportunity({
+        ...formData,
+        officialSource: formData.officialSource.trim()
+      });
       router.push('/admin/opportunities');
     } catch (err) {
       setError(err.message || 'Failed to create opportunity');

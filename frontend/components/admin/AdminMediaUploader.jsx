@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { UploadCloud, FileText, Image as ImageIcon, Copy, Check, PlusCircle } from 'lucide-react';
 import { uploadAdminMedia } from '../../lib/adminApi';
 
-const MAX_FILE_BYTES = 3.5 * 1024 * 1024; // 3.5 MB binary -> <5 MB base64 JSON
+const MAX_FILE_BYTES = 2.8 * 1024 * 1024; // 2.8 MB binary -> <4.5 MB base64 JSON
 
 export default function AdminMediaUploader({ onInsert }) {
   const [dragging, setDragging] = useState(false);
@@ -24,7 +24,7 @@ export default function AdminMediaUploader({ onInsert }) {
       return;
     }
     if (file.size > MAX_FILE_BYTES) {
-      setError('File is too large. Maximum allowed size is 3.5 MB.');
+      setError('File is too large. Maximum allowed size is 2.8 MB.');
       return;
     }
 
@@ -89,7 +89,7 @@ export default function AdminMediaUploader({ onInsert }) {
               Attach PDF Guide, Worksheet, or Image (Cloudflare R2 CDN)
             </p>
             <p className="text-[11px] text-gray-500">
-              Drag &amp; drop or choose a PDF / WebP / PNG / JPG (max 3.5 MB).
+              Drag &amp; drop or choose a PDF / WebP / PNG / JPG (max 2.8 MB).
             </p>
           </div>
         </div>
@@ -110,7 +110,17 @@ export default function AdminMediaUploader({ onInsert }) {
       </div>
 
       {error && (
-        <p className="text-xs font-medium text-red-600">{error}</p>
+        <p role="alert" className="text-xs font-medium text-red-600">{error}</p>
+      )}
+
+      {uploaded && !uploaded.url && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 text-xs text-emerald-800">
+          File <strong>{uploaded.originalName}</strong> stored privately in R2
+          {uploaded.objectKey ? (
+            <> (<span className="font-mono">{uploaded.objectKey}</span>)</>
+          ) : null}
+          . No public CDN URL was issued.
+        </div>
       )}
 
       {uploaded?.url && (

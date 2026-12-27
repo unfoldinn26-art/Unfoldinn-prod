@@ -4,7 +4,7 @@ import SectionHead from '../../components/ui/SectionHead';
 import { CheckCircle2, ChevronRight } from 'lucide-react';
 
 export const metadata = {
-  title: 'For Students (Ages 16–25) | Perspective, Clarity & Next Steps — Unfoldinn',
+  title: 'For Students (Ages 16–25) | Perspective, Clarity & Next Steps',
   description:
     'Confused about career choices, college transitions, or what comes next? Private one-to-one conversations for ages 16–25 to think clearly and choose your path.',
   keywords: [

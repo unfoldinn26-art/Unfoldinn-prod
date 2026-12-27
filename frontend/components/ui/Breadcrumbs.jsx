@@ -14,7 +14,7 @@ export default function Breadcrumbs({ items = [], className = '' }) {
       '@type': 'ListItem',
       position: index + 1,
       name: item.name,
-      item: item.href ? `https://unfoldinn.com${item.href}` : 'https://unfoldinn.com',
+      item: item.href ? `https://www.unfoldinn.com${item.href}` : 'https://www.unfoldinn.com',
     })),
   };
 
@@ -22,7 +22,7 @@ export default function Breadcrumbs({ items = [], className = '' }) {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
       />
       <nav aria-label="Breadcrumb" className={`mb-4 sm:mb-6 flex items-center text-[0.75rem] sm:text-xs text-muted ${className}`}>
         <ol className="flex flex-wrap items-center gap-1.5 sm:gap-2">

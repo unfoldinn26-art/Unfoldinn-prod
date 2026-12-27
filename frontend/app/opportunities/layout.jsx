@@ -1,5 +1,5 @@
 export const metadata = {
-  title: 'Curated Opportunities | Fellowships, Internships & Scholarships — Unfoldinn',
+  title: 'Curated Opportunities | Fellowships, Internships & Scholarships',
   description:
     'Hand-curated internships, fellowships, scholarships, and leadership programs across India and globally. Not random links — curated for student growth and real-world exposure.',
   keywords: [

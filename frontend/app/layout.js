@@ -1,4 +1,3 @@
-import { headers } from 'next/headers';
 import { Instrument_Serif, Hanken_Grotesk, JetBrains_Mono, Wix_Madefor_Display, Wix_Madefor_Text, Shantell_Sans } from 'next/font/google';
 import './globals.css';
 import LayoutShell from '../components/LayoutShell';
@@ -48,7 +47,7 @@ export const viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
-  themeColor: '#FAF6EE',
+  themeColor: '#FAF8FF',
 };
 
 export const metadata = {
@@ -176,7 +175,6 @@ export const metadata = {
     'best youth mentor in Rajasthan',
     'online student mentor India',
   ],
-  referrer: 'origin-when-cross-origin',
   creator: 'Deepak Sogani',
   publisher: 'Unfoldinn',
   formatDetection: {
@@ -199,12 +197,6 @@ export const metadata = {
     locale: 'en_IN',
     type: 'website',
     images: [
-      {
-        url: 'https://www.unfoldinn.com/opengraph-image',
-        width: 1200,
-        height: 630,
-        alt: 'Deepak Sogani mentoring young students at Unfoldinn',
-      },
       {
         url: 'https://www.unfoldinn.com/opengraph-image',
         width: 1200,
@@ -235,7 +227,9 @@ export const metadata = {
     },
   },
   verification: {
-    google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION || '',
+    ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+      ? { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }
+      : {}),
     other: {
       'msvalidate.01': process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION || '08CBBEF04FF2915E3D43FC9C8CD43BC6',
     },
@@ -261,11 +255,11 @@ const jsonLd = {
       name: 'Unfoldinn',
       alternateName: ['Unfoldinn Mentoring', 'Unfoldinn Youth Platform'],
       url: 'https://www.unfoldinn.com',
-      logo: 'https://www.unfoldinn.com/logo/unfoldinn-mark-light.svg',
+      logo: 'https://www.unfoldinn.com/logo/unfoldinn-email-logo.png',
       image: [
         'https://www.unfoldinn.com/opengraph-image',
-        'https://www.unfoldinn.com/deepaksogani.jpeg',
-        'https://www.unfoldinn.com/logo/unfoldinn-mark-light.svg',
+        'https://www.unfoldinn.com/images/founder/deepak-sogani.webp',
+        'https://www.unfoldinn.com/logo/unfoldinn-email-logo.png',
       ],
       slogan: 'Young Minds. New Perspectives. Wider Possibilities.',
       description:
@@ -277,7 +271,7 @@ const jsonLd = {
         '@id': 'https://www.unfoldinn.com/about#deepaksogani',
         name: 'Deepak Sogani',
         jobTitle: 'Founder & Lead Mentor',
-        image: 'https://www.unfoldinn.com/deepaksogani.jpeg',
+        image: 'https://www.unfoldinn.com/images/founder/deepak-sogani.webp',
         alumniOf: 'JK Lakshmipat University',
         url: 'https://www.unfoldinn.com/about',
         sameAs: ['https://www.linkedin.com/in/deepak-sogani/'],
@@ -362,19 +356,16 @@ const jsonLd = {
 };
 
 export default function RootLayout({ children }) {
-  const nonce = headers().get('x-nonce') || undefined;
   return (
     <html lang="en" suppressHydrationWarning className={`${serif.variable} ${sans.variable} ${mono.variable} ${wixDisplay.variable} ${wixText.variable} ${shantell.variable}`}>
       <head>
         <script
-          nonce={nonce}
           suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html: `
               (function() {
                 try {
                   var t = localStorage.getItem('theme');
-                  // Default force is light
                   if (t === 'dark') {
                     document.documentElement.classList.add('dark');
                   } else {
@@ -388,10 +379,10 @@ export default function RootLayout({ children }) {
         <link rel="help" type="text/plain" href="https://www.unfoldinn.com/llms.txt" title="LLM Knowledge Documentation" />
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
         />
       </head>
-      <body className="grain font-sans antialiased bg-paper text-ink min-h-[100dvh]">
+      <body className="grain font-wix-text antialiased bg-paper text-ink min-h-[100dvh]">
         <LayoutShell>{children}</LayoutShell>
       </body>
     </html>

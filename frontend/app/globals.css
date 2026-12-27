@@ -63,7 +63,8 @@
   /* Mono metadata label. */
   .meta,
   .eyebrow {
-    @apply font-mono text-[0.625rem] sm:text-[0.6875rem] uppercase tracking-[0.14em] text-signal;
+    @apply font-mono text-[0.625rem] sm:text-[0.6875rem] uppercase tracking-[0.14em];
+    color: #b45309;
   }
 
   .text-display-lg {
@@ -140,10 +141,10 @@
 .grain::before {
   content: '';
   position: fixed;
-  inset: -50%;
+  inset: 0;
   z-index: 50;
   pointer-events: none;
-  opacity: 0.05;
+  opacity: 0.04;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
@@ -172,7 +173,7 @@
 }
 
 /* ========================================================================= */
-/* UNSLOP DARK MODE â€” EXECUTIVE MIDNIGHT & WARM AMBER EDITORIAL PALETTE     */
+/* DARK MODE — EXECUTIVE MIDNIGHT & WARM AMBER EDITORIAL PALETTE             */
 /* ========================================================================= */
 
 html.dark {
@@ -218,14 +219,21 @@ html.dark .text-\[\#b56727\] {
 
 /* Background surfaces (Figma Plum Dark Palette) */
 html.dark .bg-paper,
-html.dark .bg-white {
+html.dark .bg-white,
+html.dark .bg-white\/85,
+html.dark .bg-white\/75 {
   background-color: #14111e;
 }
 
 html.dark .bg-paper-2,
 html.dark .bg-\[\#faf8ff\],
-html.dark .bg-\[\#f5f0ff\] {
+html.dark .bg-\[\#f5f0ff\],
+html.dark .bg-\[\#f1e6ff\] {
   background-color: #1d192b;
+}
+
+html.dark .from-\[\#fcf8ee\] {
+  --tw-gradient-from: #171422 var(--tw-gradient-from-position);
 }
 
 html.dark .bg-paper-3,
@@ -246,7 +254,7 @@ html.dark [style*="238, 230, 255"] {
   background-image: linear-gradient(153deg, #251f38 0%, #2b233c 62%, #3d2c2e 100%) !important;
 }
 
-/* Preserve dark ink inside bright champagne (#ffe79a) badges/circles */
+/* Preserve dark ink inside bright champagne (#ffe79a) and peach (#f6b47d) badges/circles */
 html.dark .bg-\[\#ffe79a\],
 html.dark .bg-\[\#ffe79a\] h1,
 html.dark .bg-\[\#ffe79a\] h2,
@@ -254,7 +262,9 @@ html.dark .bg-\[\#ffe79a\] h3,
 html.dark .bg-\[\#ffe79a\] p,
 html.dark .bg-\[\#ffe79a\] span,
 html.dark .bg-\[\#ffe79a\] .text-\[\#29253a\],
-html.dark .bg-\[\#ffe79a\] .text-\[\#29253a\]\/80 {
+html.dark .bg-\[\#ffe79a\] .text-\[\#29253a\]\/80,
+html.dark .bg-\[\#f6b47d\],
+html.dark .bg-\[\#f6b47d\] span {
   color: #29253a !important;
 }
 

@@ -14,16 +14,38 @@ export default function AvatarCropperModal({ src, onCancel, onApply }) {
   const dragStartRef = useRef({ x: 0, y: 0, ox: 0, oy: 0 });
   const imgRef = useRef(null);
 
+  const [imgError, setImgError] = useState(false);
+
   useEffect(() => {
     if (!src) return;
+    let active = true;
+    setImgError(false);
     const img = new Image();
     img.onload = () => {
+      if (!active) return;
       setImgMeta({ w: img.naturalWidth, h: img.naturalHeight });
       setZoom(1);
       setOffset({ x: 0, y: 0 });
     };
+    img.onerror = () => {
+      if (!active) return;
+      setImgError(true);
+      setImgMeta(null);
+    };
     img.src = src;
+    return () => {
+      active = false;
+    };
   }, [src]);
+
+  useEffect(() => {
+    if (!src) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onCancel?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [src, onCancel]);
 
   const computeBaseScale = (meta) => {
     if (!meta) return 1;
@@ -51,6 +73,9 @@ export default function AvatarCropperModal({ src, onCancel, onApply }) {
 
   const onPointerDown = (e) => {
     e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {}
     setDragging(true);
     dragStartRef.current = {
       x: e.clientX,
@@ -67,7 +92,12 @@ export default function AvatarCropperModal({ src, onCancel, onApply }) {
     setOffset(clampOffset(dragStartRef.current.ox + dx, dragStartRef.current.oy + dy, zoom, imgMeta));
   };
 
-  const onPointerUp = () => setDragging(false);
+  const onPointerUp = (e) => {
+    try {
+      e?.currentTarget?.releasePointerCapture?.(e.pointerId);
+    } catch {}
+    setDragging(false);
+  };
 
   const handleApply = () => {
     if (!imgRef.current || !imgMeta) return;
@@ -75,6 +105,7 @@ export default function AvatarCropperModal({ src, onCancel, onApply }) {
     canvas.width = EXPORT_SIZE;
     canvas.height = EXPORT_SIZE;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
     const totalScale = computeBaseScale(imgMeta) * zoom;
     const dispW = imgMeta.w * totalScale;
@@ -89,7 +120,7 @@ export default function AvatarCropperModal({ src, onCancel, onApply }) {
     const sh = Math.min(imgMeta.h - sy, FRAME_SIZE / totalScale);
 
     ctx.drawImage(imgRef.current, sx, sy, sw, sh, 0, 0, EXPORT_SIZE, EXPORT_SIZE);
-    const webp = canvas.toDataURL('image/webp', 0.85);
+    const webp = canvas.toDataURL('image/webp', 0.82);
     onApply(webp);
   };
 
@@ -104,7 +135,7 @@ export default function AvatarCropperModal({ src, onCancel, onApply }) {
       role="dialog"
       aria-modal="true"
       aria-label="Crop and zoom profile photo"
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
     >
       <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#1A1829] border border-slate-200 dark:border-white/15 p-6 shadow-2xl space-y-4">
         <div className="flex items-center justify-between">
@@ -113,7 +144,7 @@ export default function AvatarCropperModal({ src, onCancel, onApply }) {
               Adjust Profile Photo
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Drag to reposition · Zoom to frame
+              {imgError ? 'Could not read that image. Please choose a different photo.' : 'Drag to reposition · Zoom to frame'}
             </p>
           </div>
           <button
@@ -132,7 +163,7 @@ export default function AvatarCropperModal({ src, onCancel, onApply }) {
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
-            onPointerLeave={onPointerUp}
+            onPointerCancel={onPointerUp}
             style={{ width: FRAME_SIZE, height: FRAME_SIZE }}
             className="relative overflow-hidden rounded-2xl border-2 border-[#D97724] bg-slate-100 dark:bg-black/30 cursor-grab active:cursor-grabbing touch-none select-none"
           >

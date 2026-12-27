@@ -3,7 +3,7 @@ import PageHero from '../../components/ui/PageHero';
 import SectionHead from '../../components/ui/SectionHead';
 
 export const metadata = {
-  title: 'How It Works | The 5-Step Conversation Approach — Unfoldinn',
+  title: 'How It Works | The 5-Step Conversation Approach',
   description:
     'Our 5-stage human-led approach: Talk, Understand, Explore, Choose Your Next Step, and Follow Through. No tests, scores, or sales pitches. Just thoughtful conversation.',
   keywords: [

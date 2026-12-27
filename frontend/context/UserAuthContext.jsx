@@ -1,10 +1,9 @@
 'use client';
 
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   getCurrentUserProfile,
   googleAuthLogin,
-  directEmailLogin,
   logoutUserAccount,
   sendEmailVerificationOtp,
   verifyEmailVerificationOtp,
@@ -24,138 +23,155 @@ export function UserAuthProvider({ children }) {
   const [sessionCount, setSessionCount] = useState(0);
   const [loading, setLoading] = useState(true);
 
-  const applyAuthPayload = useCallback((res) => {
-    if (res.user) {
-      setUser(res.user);
-    }
-    setActiveSubscription(res.activeSubscription || null);
-    setActiveSubscriptions(res.activeSubscriptions || []);
-    setRemainingCredits(Number(res.remainingCredits || 0));
-    setTotalCredits(Number(res.totalCredits || 0));
-    setSessionCount(Number(res.sessionCount || 0));
-  }, []);
-
-  const refreshUser = useCallback(async () => {
-    try {
-      const res = await getCurrentUserProfile();
-      if (!res?.user) {
-        setUser(null);
-        setActiveSubscription(null);
-        setActiveSubscriptions([]);
-        setRemainingCredits(0);
-        setTotalCredits(0);
-        setSessionCount(0);
-        return null;
-      }
-      applyAuthPayload(res);
-      return res.user;
-    } catch (err) {
-      setUser(null);
-      setActiveSubscription(null);
-      setActiveSubscriptions([]);
-      setRemainingCredits(0);
-      setTotalCredits(0);
-      setSessionCount(0);
-      return null;
-    } finally {
-      setLoading(false);
-    }
-  }, [applyAuthPayload]);
-
-  useEffect(() => {
-    refreshUser();
-  }, [refreshUser]);
-
-  const loginWithGoogle = async ({ credential, accessToken }) => {
-    const res = await googleAuthLogin({ credential, accessToken });
-    applyAuthPayload(res);
-    return res;
-  };
-
-  const directLoginWithEmail = async ({ email, name }) => {
-    const res = await directEmailLogin({ email, name });
-    applyAuthPayload(res);
-    return res;
-  };
-
-  const requestEmailOtp = async ({ email, name }) => {
-    return await sendEmailVerificationOtp({ email, name });
-  };
-
-  const verifyEmailOtpAndLogin = async ({ email, otp, name }) => {
-    const res = await verifyEmailVerificationOtp({ email, otp, name });
-    applyAuthPayload(res);
-    return res;
-  };
-
-  const loginWithEmail = async (credentials) => {
-    const res = await loginUserAccount(credentials);
-    if ((res.authenticated || res.token) && res.user) {
-      applyAuthPayload(res);
-    }
-    return res;
-  };
-
-  const registerWithEmail = async (userData) => {
-    const res = await registerUserAccount(userData);
-    if ((res.authenticated || res.token) && res.user) {
-      applyAuthPayload(res);
-    }
-    return res;
-  };
-
-  const completeOnboarding = async (onboardingData) => {
-    const res = await saveUserOnboarding(onboardingData);
-    applyAuthPayload(res);
-    return res;
-  };
-
-  const logout = async ({ revoke = true } = {}) => {
-    if (revoke && user) {
-      try {
-        await logoutUserAccount();
-      } catch (_) {
-        if (typeof window !== 'undefined') {
-          window.alert('The server could not revoke your other sessions. Check your connection and try signing out again.');
-        }
-        return false;
-      }
-    }
+  const clearAuthState = useCallback(() => {
     setUser(null);
     setActiveSubscription(null);
     setActiveSubscriptions([]);
     setRemainingCredits(0);
     setTotalCredits(0);
     setSessionCount(0);
-    return true;
-  };
+  }, []);
 
-  return (
-    <UserAuthContext.Provider
-      value={{
-        user,
-        activeSubscription,
-        activeSubscriptions,
-        remainingCredits,
-        totalCredits,
-        sessionCount,
-        loading,
-        isAuthenticated: Boolean(user),
-        isOnboarded: Boolean(user?.onboardingCompleted),
-        loginWithGoogle,
-        directLoginWithEmail,
-        requestEmailOtp,
-        verifyEmailOtpAndLogin,
-        loginWithEmail,
-        registerWithEmail,
-        completeOnboarding,
-        refreshUser,
-        logout
-      }}
-    >
-      {children}
-    </UserAuthContext.Provider>
+  const applyAuthPayload = useCallback((res) => {
+    if (res?.user) {
+      setUser(res.user);
+    }
+    setActiveSubscription(res?.activeSubscription || null);
+    setActiveSubscriptions(res?.activeSubscriptions || []);
+    setRemainingCredits(Number(res?.remainingCredits || 0));
+    setTotalCredits(Number(res?.totalCredits || 0));
+    setSessionCount(Number(res?.sessionCount || 0));
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    try {
+      const res = await getCurrentUserProfile();
+      if (!res?.user) {
+        clearAuthState();
+        return null;
+      }
+      applyAuthPayload(res);
+      return res.user;
+    } catch {
+      clearAuthState();
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  }, [applyAuthPayload, clearAuthState]);
+
+  useEffect(() => {
+    refreshUser();
+  }, [refreshUser]);
+
+  const loginWithGoogle = useCallback(
+    async ({ credential, accessToken }) => {
+      const res = await googleAuthLogin({ credential, accessToken });
+      applyAuthPayload(res);
+      return res;
+    },
+    [applyAuthPayload]
   );
+
+  const requestEmailOtp = useCallback(async ({ email, name, captchaToken, _hp_website }) => {
+    return sendEmailVerificationOtp({ email, name, captchaToken, _hp_website });
+  }, []);
+
+  const verifyEmailOtpAndLogin = useCallback(
+    async ({ email, otp, name }) => {
+      const res = await verifyEmailVerificationOtp({ email, otp, name });
+      applyAuthPayload(res);
+      return res;
+    },
+    [applyAuthPayload]
+  );
+
+  const loginWithEmail = useCallback(
+    async (credentials) => {
+      const res = await loginUserAccount(credentials);
+      if ((res.authenticated || res.token) && res.user) {
+        applyAuthPayload(res);
+      }
+      return res;
+    },
+    [applyAuthPayload]
+  );
+
+  const registerWithEmail = useCallback(
+    async (userData) => {
+      const res = await registerUserAccount(userData);
+      if ((res.authenticated || res.token) && res.user) {
+        applyAuthPayload(res);
+      }
+      return res;
+    },
+    [applyAuthPayload]
+  );
+
+  const completeOnboarding = useCallback(
+    async (onboardingData) => {
+      const res = await saveUserOnboarding(onboardingData);
+      applyAuthPayload(res);
+      return res;
+    },
+    [applyAuthPayload]
+  );
+
+  const logout = useCallback(
+    async ({ revoke = true } = {}) => {
+      if (revoke && user) {
+        try {
+          await logoutUserAccount();
+        } catch {
+          // Always clear local user state even if session token already expired or network failed
+        }
+      }
+      clearAuthState();
+      return true;
+    },
+    [user, clearAuthState]
+  );
+
+  const value = useMemo(
+    () => ({
+      user,
+      activeSubscription,
+      activeSubscriptions,
+      remainingCredits,
+      totalCredits,
+      sessionCount,
+      loading,
+      isAuthenticated: Boolean(user),
+      isOnboarded: Boolean(user?.onboardingCompleted),
+      loginWithGoogle,
+      requestEmailOtp,
+      verifyEmailOtpAndLogin,
+      loginWithEmail,
+      registerWithEmail,
+      completeOnboarding,
+      refreshUser,
+      logout
+    }),
+    [
+      user,
+      activeSubscription,
+      activeSubscriptions,
+      remainingCredits,
+      totalCredits,
+      sessionCount,
+      loading,
+      loginWithGoogle,
+      requestEmailOtp,
+      verifyEmailOtpAndLogin,
+      loginWithEmail,
+      registerWithEmail,
+      completeOnboarding,
+      refreshUser,
+      logout
+    ]
+  );
+
+  return <UserAuthContext.Provider value={value}>{children}</UserAuthContext.Provider>;
 }
 
 export function useUserAuth() {

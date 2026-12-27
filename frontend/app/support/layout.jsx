@@ -1,5 +1,5 @@
 export const metadata = {
-  title: 'Website Support & Help Desk — Unfoldinn',
+  title: 'Website Support & Help Desk',
   description:
     'Need technical help with bookings, website issues, or platform accessibility? Submit a ticket directly to the Unfoldinn technical support team.',
   alternates: {

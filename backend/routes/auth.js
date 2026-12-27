@@ -44,7 +44,7 @@ const {
   writeConsentRecord
 } = require('../services/auditAndConsentService');
 const { withId, withIds, sanitizeUser } = require('../utils/prismaCompat');
-const { isR2Configured, uploadBase64ImageToR2, deleteObjectFromR2 } = require('../services/r2Storage');
+const { isR2Configured, uploadBase64ImageToR2, getObjectFromR2, deleteObjectFromR2, verifyMagicBytes } = require('../services/r2Storage');
 const { parsePagination, parseStrictInt, sanitizeBookingForStudent } = require('../utils/validators');
 
 function hashEmailOtp(email, otp) {
@@ -688,7 +688,6 @@ router.post('/login', authLimiter, honeypotMiddleware(), async (req, res, next) 
 // @access  Private (User)
 router.get('/me', protectUser, async (req, res, next) => {
   try {
-    await linkHistoricalBookings(req.user);
     const subSummary = await getUserSubscriptionSummary(req.user.id);
 
     res.status(200).json({
@@ -696,6 +695,48 @@ router.get('/me', protectUser, async (req, res, next) => {
       user: sanitizeUser(req.user),
       ...subSummary
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// @route   GET /api/auth/avatar/me
+// @desc    Serve the logged-in user's private avatar from Cloudflare R2 securely
+// @access  Private (User)
+router.get('/avatar/me', protectUser, async (req, res, next) => {
+  try {
+    let asset = null;
+    if (req.user.avatarAssetId) {
+      asset = await prisma.mediaAsset.findFirst({
+        where: {
+          id: req.user.avatarAssetId,
+          uploadedById: req.user.id
+        }
+      });
+    }
+
+    const objectKey =
+      asset?.objectKey ||
+      (typeof req.user.avatar === 'string' && req.user.avatar.startsWith('r2-private://')
+        ? req.user.avatar.slice('r2-private://'.length)
+        : null);
+
+    if (!objectKey) {
+      return res.status(404).json({ success: false, error: 'Avatar not found' });
+    }
+
+    const fetched = await getObjectFromR2(objectKey, {
+      bucket: asset?.bucket || null,
+      visibility: 'PRIVATE'
+    });
+    if (!fetched?.buffer) {
+      return res.status(404).json({ success: false, error: 'Avatar file unavailable' });
+    }
+
+    res.set('Content-Type', asset?.mimeType || fetched.contentType || 'image/webp');
+    res.set('Cache-Control', 'private, max-age=300');
+    res.set('X-Content-Type-Options', 'nosniff');
+    return res.status(200).send(fetched.buffer);
   } catch (error) {
     next(error);
   }
@@ -958,28 +999,46 @@ router.put('/onboarding', protectUser, async (req, res, next) => {
     if (parsedAge !== null) updateData.age = parsedAge;
 
     // Optional student profile avatar upload (max 1 MB, strictly private to user + admin) or removal
-    if (
-      typeof req.body.avatar === 'string' &&
-      req.body.avatar.startsWith('data:image/') &&
-      isR2Configured()
-    ) {
-      const uploadedAvatar = await uploadBase64ImageToR2(req.body.avatar, {
-        folder: 'avatars/private',
-        prefix: req.user.id,
-        uploadedById: req.user.id,
-        visibility: 'PRIVATE',
-        maxBytes: 1024 * 1024
-      });
-      if (uploadedAvatar) {
-        updateData.avatar = uploadedAvatar.url || `r2-private://${uploadedAvatar.objectKey}`;
-        if (uploadedAvatar.assetId) updateData.avatarAssetId = uploadedAvatar.assetId;
+    if (typeof req.body.avatar === 'string' && req.body.avatar.startsWith('data:image/')) {
+      if (isR2Configured()) {
+        const uploadedAvatar = await uploadBase64ImageToR2(req.body.avatar, {
+          folder: 'avatars/private',
+          prefix: req.user.id,
+          uploadedById: req.user.id,
+          visibility: 'PRIVATE',
+          maxBytes: 1024 * 1024
+        });
+        if (uploadedAvatar) {
+          const version = encodeURIComponent(uploadedAvatar.assetId || String(Date.now()));
+          updateData.avatar = uploadedAvatar.url || `/api/proxy/auth/avatar/me?v=${version}`;
+          if (uploadedAvatar.assetId) updateData.avatarAssetId = uploadedAvatar.assetId;
+        }
+      } else {
+        const rawAvatar = req.body.avatar.trim();
+        const match = rawAvatar.match(/^data:(image\/(?:webp|jpeg|jpg|png));base64,([A-Za-z0-9+/=]+)$/i);
+        if (!match) {
+          return res.status(400).json({ success: false, error: 'Invalid avatar image format. Use PNG, JPEG, or WebP.' });
+        }
+        const mime = match[1].toLowerCase();
+        const buf = Buffer.from(match[2], 'base64');
+        if (buf.length > 256 * 1024 || !verifyMagicBytes(buf, mime)) {
+          return res.status(400).json({ success: false, error: 'Avatar image must be a valid image under 256 KB.' });
+        }
+        updateData.avatar = rawAvatar;
+        updateData.avatarAssetId = null;
       }
-    } else if (
-      typeof req.body.avatar === 'string' &&
-      /^https:\/\/media\.unfoldinn\.com\/avatars\/presets\/avatar-\d{2}\.webp$/i.test(req.body.avatar.trim())
-    ) {
-      updateData.avatar = req.body.avatar.trim();
-      updateData.avatarAssetId = null;
+    } else if (typeof req.body.avatar === 'string' && req.body.avatar.trim()) {
+      const trimmedAvatar = req.body.avatar.trim();
+      const mediaBase = (process.env.R2_PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+      const allowedMediaPreset = /^https:\/\/media\.unfoldinn\.com\/avatars\/presets\/avatar-\d{2}\.webp$/i.test(trimmedAvatar);
+      const allowedCustomPreset =
+        mediaBase &&
+        trimmedAvatar.startsWith(`${mediaBase}/avatars/presets/`) &&
+        /\/avatars\/presets\/avatar-\d{2}\.webp$/i.test(trimmedAvatar);
+      if (allowedMediaPreset || allowedCustomPreset) {
+        updateData.avatar = trimmedAvatar;
+        updateData.avatarAssetId = null;
+      }
     } else if (req.body.avatar === '') {
       updateData.avatar = '';
       updateData.avatarAssetId = null;
@@ -1088,11 +1147,28 @@ router.get('/my-sessions', protectUser, async (req, res, next) => {
   try {
     const rawSessions = await prisma.booking.findMany({
       where: { studentId: req.user.id },
+      include: {
+        paymentOrders: {
+          where: { status: { in: ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED', 'AMOUNT_MISMATCH_HOLD'] } },
+          select: { paidAmount: true, expectedAmount: true, status: true },
+          orderBy: { createdAt: 'desc' },
+          take: 1
+        }
+      },
       orderBy: { createdAt: 'desc' }
     });
 
     // Never expose private mentor notes or internal tokens to client
-    const sessions = rawSessions.map((s) => sanitizeBookingForStudent(withId(s)));
+    const sessions = rawSessions.map((s) => {
+      const paidOrder = Array.isArray(s.paymentOrders) ? s.paymentOrders[0] : null;
+      const sanitized = sanitizeBookingForStudent(withId(s));
+      delete sanitized.paymentOrders;
+      const resolvedAmount = Number(paidOrder?.paidAmount ?? paidOrder?.expectedAmount ?? 0);
+      if (resolvedAmount > 0) {
+        sanitized.paymentAmount = resolvedAmount;
+      }
+      return sanitized;
+    });
 
     const subscriptions = withIds(
       await prisma.userSubscription.findMany({
@@ -1127,7 +1203,18 @@ router.get('/my-sessions', protectUser, async (req, res, next) => {
     const transactions = rawTransactions.map((t) => {
       const copy = withId(t);
       delete copy.rawGatewaySummary;
-      return copy;
+      const po = t.paymentOrder || null;
+      return {
+        ...copy,
+        purpose: po?.purpose || null,
+        planCode: po?.planCode || null,
+        orderStatus: po?.status || null,
+        expectedAmount: po?.expectedAmount !== undefined ? Number(po.expectedAmount) : null,
+        paidAmount: po?.paidAmount !== undefined ? Number(po.paidAmount) : null,
+        refundedAmount: po?.refundedAmount !== undefined ? Number(po.refundedAmount) : null,
+        currency: po?.currency || 'INR',
+        paidAt: po?.paidAt || copy.createdAt || null
+      };
     });
 
     const subSummary = await getUserSubscriptionSummary(req.user.id);

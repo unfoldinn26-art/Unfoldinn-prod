@@ -1,5 +1,5 @@
 export const metadata = {
-  title: 'Mentoring Resources & Frameworks | Perspectives for Students & Parents — Unfoldinn',
+  title: 'Mentoring Resources & Frameworks | Perspectives for Students & Parents',
   description:
     'Thoughtful frameworks, insights, and practical guides by Deepak Sogani to help young people and parents navigate decision-making, transitions, and self-understanding.',
   keywords: [

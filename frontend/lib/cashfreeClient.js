@@ -1,6 +1,6 @@
 /**
  * Cashfree Client-Side Checkout Helper (v3 SDK)
- * Dynamically loads the official Cashfree JS SDK for seamless in-page checkout.
+ * Dynamically loads the official Cashfree JS SDK for checkout.
  */
 
 let cashfreeSdkPromise = null;
@@ -13,21 +13,42 @@ export function loadCashfreeSDK() {
     cashfreeSdkPromise = new Promise((resolve, reject) => {
       const existingScript = document.querySelector('script[src="https://sdk.cashfree.com/js/v3/cashfree.js"]');
       if (existingScript) {
-        existingScript.addEventListener('load', () => resolve(window.Cashfree));
-        return;
+        if (existingScript.dataset.failed === 'true') {
+          existingScript.remove();
+        } else if (existingScript.dataset.loaded === 'true' && window.Cashfree) {
+          resolve(window.Cashfree);
+          return;
+        } else {
+          existingScript.addEventListener('load', () => {
+            if (window.Cashfree) resolve(window.Cashfree);
+            else {
+              cashfreeSdkPromise = null;
+              reject(new Error('Cashfree SDK loaded but window.Cashfree is undefined'));
+            }
+          });
+          existingScript.addEventListener('error', () => {
+            cashfreeSdkPromise = null;
+            reject(new Error('Failed to load Cashfree checkout SDK. Please check your internet connection.'));
+          });
+          return;
+        }
       }
 
       const script = document.createElement('script');
       script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
       script.async = true;
       script.onload = () => {
+        script.dataset.loaded = 'true';
         if (window.Cashfree) {
           resolve(window.Cashfree);
         } else {
+          cashfreeSdkPromise = null;
           reject(new Error('Cashfree SDK loaded but window.Cashfree is undefined'));
         }
       };
       script.onerror = () => {
+        script.dataset.failed = 'true';
+        cashfreeSdkPromise = null;
         reject(new Error('Failed to load Cashfree checkout SDK. Please check your internet connection.'));
       };
       document.head.appendChild(script);
@@ -38,48 +59,58 @@ export function loadCashfreeSDK() {
 }
 
 /**
- * Launch Cashfree Payment Checkout
- * @param {string} paymentSessionId - Cashfree payment session ID from backend
- * @param {string} [mode='production'] - 'production' or 'sandbox'
- * @param {string} [redirectTarget='_modal'] - '_modal' (popup) or '_self' (page redirect)
+ * Launch Cashfree Payment Checkout. Rejects on SDK/launch errors so callers always reset loading state.
  */
 export async function launchCashfreeCheckout({
   paymentSessionId,
   mode = 'production',
-  redirectTarget = '_modal'
+  redirectTarget = '_self',
+  returnUrl
 }) {
+  if (!paymentSessionId) {
+    throw new Error('Missing payment session ID.');
+  }
+
   const Cashfree = await loadCashfreeSDK();
   if (!Cashfree) {
     throw new Error('Cashfree SDK is not available');
   }
 
-  const cashfreeInstance = Cashfree({
-    mode: mode.toLowerCase() === 'production' ? 'production' : 'sandbox'
-  });
+  const normalizedMode = String(mode || 'production').toLowerCase() === 'sandbox' ? 'sandbox' : 'production';
+  const cashfreeInstance = Cashfree({ mode: normalizedMode });
 
-  return new Promise((resolve) => {
-    cashfreeInstance.checkout({
-      paymentSessionId,
-      redirectTarget
-    }).then((result) => {
-      resolve(result);
-    }).catch((err) => {
-      resolve({ error: err });
-    });
-  });
+  const checkoutOptions = {
+    paymentSessionId,
+    redirectTarget: redirectTarget || '_self',
+    ...(returnUrl ? { returnUrl } : {})
+  };
+
+  const result = await cashfreeInstance.checkout(checkoutOptions);
+  if (result?.error) {
+    const err = new Error(result.error.message || 'Payment checkout could not be completed. Please try again.');
+    err.code = result.error.code || 'CHECKOUT_ERROR';
+    throw err;
+  }
+  return result;
 }
 
 /**
- * Convenience wrapper used by booking & subscription pages
+ * Convenience wrapper used by booking & subscription pages.
+ * Supports both (paymentSessionId, environment) and ({ paymentSessionId, environment, mode, returnUrl, redirectTarget }).
  */
-export async function openCashfreeCheckout(paymentSessionId, environment = 'PRODUCTION') {
-  if (typeof paymentSessionId === 'object' && paymentSessionId !== null) {
-    return launchCashfreeCheckout(paymentSessionId);
+export async function openCashfreeCheckout(input, environment = 'PRODUCTION') {
+  if (typeof input === 'object' && input !== null) {
+    const envVal = input.mode || input.environment || environment || 'PRODUCTION';
+    return launchCashfreeCheckout({
+      paymentSessionId: input.paymentSessionId,
+      mode: String(envVal).toLowerCase() === 'sandbox' ? 'sandbox' : 'production',
+      redirectTarget: input.redirectTarget || '_self',
+      returnUrl: input.returnUrl
+    });
   }
   return launchCashfreeCheckout({
-    paymentSessionId,
+    paymentSessionId: input,
     mode: String(environment || 'PRODUCTION').toLowerCase() === 'sandbox' ? 'sandbox' : 'production',
     redirectTarget: '_self'
   });
 }
-

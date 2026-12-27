@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -21,6 +21,7 @@ import {
   X
 } from 'lucide-react';
 import { useUserAuth } from '../../context/UserAuthContext';
+import { safeNextPath } from '../../lib/safeUrl';
 import AvatarCropperModal from '../../components/AvatarCropperModal';
 
 const ROLE_OPTIONS = [
@@ -55,14 +56,23 @@ const PRESET_AVATARS = Array.from({ length: 15 }, (_, i) => {
   return `${MEDIA_BASE}/avatars/presets/avatar-${num}.webp`;
 });
 
+function isValidIndianPhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 10) return true;
+  if (digits.length === 11 && digits.startsWith('0')) return true;
+  if (digits.length === 12 && digits.startsWith('91')) return true;
+  return false;
+}
+
 function OnboardingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialNext = searchParams.get('next') || '/book';
+  const initialNext = safeNextPath(searchParams.get('next'), '/book', ['/onboarding', '/login']);
 
   const { user, loading, isAuthenticated, completeOnboarding } = useUserAuth();
+  const completedThisVisitRef = useRef(false);
 
-  // Start directly on the 6-step setup; show 'done' choice screen after first-time completion
+  // Start directly on the 3-step setup; show 'done' choice screen after first-time completion
   const [phase, setPhase] = useState('quest');
   const [stepIdx, setStepIdx] = useState(0);
 
@@ -112,6 +122,7 @@ function OnboardingContent() {
         parentName: user.parentName || prev.parentName,
         parentPhone: user.parentPhone || prev.parentPhone,
         parentEmail: user.parentEmail || prev.parentEmail,
+        parentRelation: user.parentRelation || prev.parentRelation,
         parentConsentConfirmed: Boolean(user.parentConsentConfirmed),
         dpdpConsentConfirmed: Boolean(user.dpdpConsentConfirmed || user.onboardingCompleted),
         whereCurrently: user.whereCurrently || prev.whereCurrently,
@@ -121,21 +132,17 @@ function OnboardingContent() {
         source: user.source || prev.source,
         referredBy: user.referredBy || prev.referredBy
       }));
-      // Returning onboarded users editing profile jump straight into the quest
-      if (user.onboardingCompleted) {
+      // Only force 'quest' for returning onboarded users; never overwrite the first-time 'done' screen!
+      if (user.onboardingCompleted && !completedThisVisitRef.current) {
         setPhase('quest');
       }
     }
   }, [user]);
 
   const numericAge = Number(formData.age);
-  const isUnder18 =
-    formData.userType === 'student' &&
-    formData.age !== '' &&
-    !isNaN(numericAge) &&
-    numericAge < 18;
+  const isIntegerAge = formData.age !== '' && Number.isInteger(numericAge);
+  const isUnder18 = formData.userType === 'student' && isIntegerAge && numericAge < 18;
 
-  // Condensed 3-step onboarding (keeps 100% of fields & DPDP / under-18 rules)
   const steps = [
     { id: 'identity', title: 'Tell us who you are' },
     { id: 'context', title: 'Your background & contact' },
@@ -153,15 +160,14 @@ function OnboardingContent() {
         setError('Please enter your full name.');
         return;
       }
-      if (formData.userType === 'student' && (!formData.age || isNaN(numericAge) || numericAge < 10 || numericAge > 99)) {
-        setError('Please enter a valid age between 10 and 99.');
+      if (formData.userType === 'student' && (!isIntegerAge || numericAge < 10 || numericAge > 99)) {
+        setError('Please enter a whole-number age between 10 and 99.');
         return;
       }
     }
     if (currentStep.id === 'context') {
-      const cleanPhone = (formData.phone || '').replace(/[^0-9]/g, '');
-      if (cleanPhone.length < 10) {
-        setError('Please enter a valid 10-digit mobile / WhatsApp number.');
+      if (!isValidIndianPhone(formData.phone)) {
+        setError('Please enter a valid 10-digit Indian mobile / WhatsApp number (optional +91 prefix).');
         return;
       }
     }
@@ -206,9 +212,8 @@ function OnboardingContent() {
     e?.preventDefault();
     setError('');
     if (isUnder18) {
-      const cleanParentPhone = (formData.parentPhone || '').replace(/[^0-9]/g, '');
-      if (!formData.parentName.trim() || cleanParentPhone.length < 10 || !formData.parentEmail.trim()) {
-        setError('Please provide parent/guardian name, 10-digit mobile number, and email.');
+      if (!formData.parentName.trim() || !isValidIndianPhone(formData.parentPhone) || !formData.parentEmail.trim()) {
+        setError('Please provide parent/guardian name, valid 10-digit mobile number, and email.');
         return;
       }
       if (!formData.parentConsentConfirmed) {
@@ -224,9 +229,10 @@ function OnboardingContent() {
     const wasAlreadyOnboarded = Boolean(user?.onboardingCompleted);
     setSubmitting(true);
     try {
+      completedThisVisitRef.current = !wasAlreadyOnboarded;
       await completeOnboarding({
         ...formData,
-        age: formData.age ? Number(formData.age) : undefined
+        age: formData.userType === 'student' && isIntegerAge ? numericAge : undefined
       });
       if (wasAlreadyOnboarded) {
         router.push(initialNext);
@@ -234,6 +240,7 @@ function OnboardingContent() {
         setPhase('done');
       }
     } catch (err) {
+      completedThisVisitRef.current = false;
       setError(err.message || 'Could not save your profile. Please try again.');
     } finally {
       setSubmitting(false);
@@ -358,7 +365,11 @@ function OnboardingContent() {
                         key={opt.value}
                         type="button"
                         onClick={() => {
-                          setFormData((p) => ({ ...p, userType: opt.value }));
+                          setFormData((p) => ({
+                            ...p,
+                            userType: opt.value,
+                            ...(opt.value !== 'student' ? { age: '' } : {})
+                          }));
                           setError('');
                         }}
                         className={`p-3.5 rounded-2xl border text-left transition-all flex items-start gap-3 ${
@@ -499,6 +510,7 @@ function OnboardingContent() {
                   <input
                     id="onboarding-custom-age"
                     type="number"
+                    step="1"
                     min={10}
                     max={99}
                     value={

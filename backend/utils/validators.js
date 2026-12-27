@@ -1,3 +1,4 @@
+const sanitizeHtmlLib = require('sanitize-html');
 const { toApiResponse } = require('../config/prisma');
 
 /**
@@ -29,21 +30,40 @@ function isSafeUrlOrRelativePath(rawUrl) {
 }
 
 /**
- * Defense-in-depth HTML sanitizer for CMS content (strips scripts, iframes, objects, event handlers, javascript: URIs).
+ * Parser-based HTML sanitizer for CMS content (blocks script/iframe/event-handler/entity XSS bypasses).
  */
 function sanitizeHtmlContent(rawHtml) {
   if (typeof rawHtml !== 'string') return '';
-  return rawHtml
-    // Remove dangerous tags and their contents
-    .replace(/<(script|iframe|object|embed|form|style|meta|link|base)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(script|iframe|object|embed|form|style|meta|link|base)\b[^>]*\/?>/gi, '')
-    // Remove inline event handler attributes (onclick=, onerror=, onload=, etc.)
-    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    // Neutralize javascript:, vbscript:, data:text/html in href/src/action/xlink:href
-    .replace(
-      /\b(href|src|action|formaction|xlink:href)\s*=\s*(?:"\s*(?:javascript|vbscript|data\s*:\s*text\/html)[^"]*"|'\s*(?:javascript|vbscript|data\s*:\s*text\/html)[^']*'|(?:javascript|vbscript|data\s*:\s*text\/html)[^\s>]*)/gi,
-      '$1="#"'
-    );
+  return sanitizeHtmlLib(rawHtml, {
+    allowedTags: [
+      'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's',
+      'ul', 'ol', 'li',
+      'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+      'blockquote', 'pre', 'code', 'hr',
+      'a', 'img',
+      'table', 'thead', 'tbody', 'tr', 'th', 'td',
+      'span', 'div', 'figure', 'figcaption'
+    ],
+    allowedAttributes: {
+      '*': ['class', 'title'],
+      a: ['href', 'target', 'rel', 'class', 'title'],
+      img: ['src', 'alt', 'title', 'width', 'height', 'class']
+    },
+    allowedSchemes: ['http', 'https', 'mailto'],
+    allowedSchemesByTag: {
+      img: ['http', 'https']
+    },
+    allowProtocolRelative: false,
+    transformTags: {
+      a: (tagName, attribs) => ({
+        tagName,
+        attribs: {
+          ...attribs,
+          ...(attribs.target === '_blank' ? { rel: 'noopener noreferrer' } : {})
+        }
+      })
+    }
+  });
 }
 
 /**

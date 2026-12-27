@@ -1,11 +1,14 @@
 'use client';
 
+import { useId } from 'react';
+
 /**
- * Honeypot Anti-Bot Field
- * Rendered with absolute positioning and zero dimensions, invisible to human visitors.
- * Automated spam scripts filling every input field will populate this, exposing themselves to the backend trap.
+ * Honeypot Anti-Bot Field.
+ * Always calls onChange(stringValue) with the raw string value (never a SyntheticEvent).
+ * Uses React useId() so multiple forms on a page never collide on DOM IDs.
  */
 export default function HoneypotField({ value = '', onChange }) {
+  const inputId = useId();
   return (
     <div
       style={{
@@ -22,13 +25,13 @@ export default function HoneypotField({ value = '', onChange }) {
       aria-hidden="true"
       tabIndex={-1}
     >
-      <label htmlFor="_hp_website_trap">Leave this field blank</label>
+      <label htmlFor={inputId}>Leave this field blank</label>
       <input
         type="text"
-        id="_hp_website_trap"
+        id={inputId}
         name="_hp_website"
-        value={value}
-        onChange={onChange}
+        value={typeof value === 'string' ? value : ''}
+        onChange={(e) => onChange?.(e.target.value)}
         tabIndex={-1}
         autoComplete="off"
       />

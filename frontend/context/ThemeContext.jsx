@@ -41,10 +41,12 @@ export function ThemeProvider({ children }) {
   const setTheme = (newTheme) => {
     const target = newTheme === 'dark' ? 'dark' : 'light';
     setThemeState(target);
+    applyThemeToDom(target);
     try {
       localStorage.setItem('theme', target);
-      applyThemeToDom(target);
-    } catch (e) {}
+    } catch {
+      // Ignore storage access errors in private/restricted browsers
+    }
   };
 
   const toggleTheme = () => {

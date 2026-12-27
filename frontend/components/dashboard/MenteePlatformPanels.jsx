@@ -1,13 +1,15 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import {
   MessageSquare,
   Bell,
   Star,
   Send,
   CheckCheck,
-  CheckCircle2
+  CheckCircle2,
+  ArrowUpRight
 } from 'lucide-react';
 import {
   startMessageThread,
@@ -16,6 +18,18 @@ import {
   markAllNotificationsRead,
   submitSessionReview
 } from '../../lib/api';
+import { isSafeActionUrl } from '../../lib/safeUrl';
+
+function formatIstDateTime(value) {
+  if (!value) return '';
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit'
+  }).format(new Date(value));
+}
 
 export function MenteeMessagesPanel({ threads = [], onRefresh }) {
   const [selectedThreadId, setSelectedThreadId] = useState(threads[0]?.id || null);
@@ -67,14 +81,14 @@ export function MenteeMessagesPanel({ threads = [], onRefresh }) {
   return (
     <div className="space-y-6">
       {error && (
-        <div className="p-3 rounded-xl bg-signal/10 border border-signal/30 text-signal text-xs font-medium">
+        <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
           {error}
         </div>
       )}
 
       {threads.length === 0 ? (
         <form onSubmit={handleStartThread} className="card-editorial bg-white p-6 md:p-8 space-y-4 max-w-2xl">
-          <div className="flex items-center gap-2 text-terracotta text-xs font-mono uppercase tracking-widest">
+          <div className="flex items-center gap-2 text-signal-deep text-xs font-mono uppercase tracking-widest">
             <MessageSquare className="w-4 h-4" />
             <span>Direct Mentor Conversation</span>
           </div>
@@ -84,6 +98,7 @@ export function MenteeMessagesPanel({ threads = [], onRefresh }) {
           </p>
           <input
             type="text"
+            aria-label="Conversation topic"
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
             placeholder="Topic (e.g., Follow-up on Internship Shortlist)"
@@ -92,6 +107,7 @@ export function MenteeMessagesPanel({ threads = [], onRefresh }) {
           <textarea
             rows={4}
             required
+            aria-label="Message"
             value={newMessage}
             onChange={(e) => setNewMessage(e.target.value)}
             placeholder="Write your message..."
@@ -104,9 +120,28 @@ export function MenteeMessagesPanel({ threads = [], onRefresh }) {
         </form>
       ) : (
         <div className="card-editorial bg-white p-6 md:p-8 space-y-5">
+          {threads.length > 1 && (
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {threads.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setSelectedThreadId(t.id)}
+                  className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                    activeThread?.id === t.id
+                      ? 'bg-ink text-paper border-ink'
+                      : 'bg-paper text-ink-2 border-line hover:bg-paper-2'
+                  }`}
+                >
+                  {t.subject || 'Mentoring Thread'}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className="flex items-center justify-between border-b border-stone/40 pb-4">
             <div>
-              <span className="font-mono text-[10px] uppercase tracking-widest text-terracotta block">
+              <span className="font-mono text-[10px] uppercase tracking-widest text-signal-deep block">
                 Private Mentoring Thread
               </span>
               <h3 className="font-serif text-xl text-ink mt-0.5">{activeThread?.subject}</h3>
@@ -118,7 +153,9 @@ export function MenteeMessagesPanel({ threads = [], onRefresh }) {
 
           <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
             {(activeThread?.messages || []).map((m) => {
-              const isStudent = m.senderRole === 'student';
+              const isStudent = m.senderRole
+                ? m.senderRole === 'student'
+                : String(m.senderId) === String(activeThread?.studentId);
               return (
                 <div
                   key={m.id}
@@ -129,13 +166,7 @@ export function MenteeMessagesPanel({ threads = [], onRefresh }) {
                   }`}
                 >
                   <div className="text-[10px] font-mono uppercase tracking-wider opacity-70 mb-1">
-                    {isStudent ? 'You' : 'Deepak Sir'} •{' '}
-                    {new Date(m.createdAt).toLocaleString('en-IN', {
-                      day: 'numeric',
-                      month: 'short',
-                      hour: '2-digit',
-                      minute: '2-digit'
-                    })}
+                    {isStudent ? 'You' : 'Deepak Sir'} • {formatIstDateTime(m.createdAt)} IST
                   </div>
                   <p className="whitespace-pre-wrap leading-relaxed">{m.body}</p>
                 </div>
@@ -146,6 +177,7 @@ export function MenteeMessagesPanel({ threads = [], onRefresh }) {
           <form onSubmit={handleSendReply} className="flex gap-2 pt-2 border-t border-stone/40">
             <input
               type="text"
+              aria-label="Write a reply"
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
               placeholder="Write a reply..."
@@ -168,12 +200,16 @@ export function MenteeMessagesPanel({ threads = [], onRefresh }) {
 
 export function MenteeNotificationsPanel({ notifications = [], onRefresh }) {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   const handleMarkRead = async (id) => {
     setBusy(true);
+    setError('');
     try {
       await markNotificationRead(id);
       await onRefresh?.();
+    } catch (err) {
+      setError(err.message || 'Could not update notification.');
     } finally {
       setBusy(false);
     }
@@ -181,9 +217,12 @@ export function MenteeNotificationsPanel({ notifications = [], onRefresh }) {
 
   const handleMarkAll = async () => {
     setBusy(true);
+    setError('');
     try {
       await markAllNotificationsRead();
       await onRefresh?.();
+    } catch (err) {
+      setError(err.message || 'Could not mark notifications as read.');
     } finally {
       setBusy(false);
     }
@@ -193,15 +232,15 @@ export function MenteeNotificationsPanel({ notifications = [], onRefresh }) {
     <div className="card-editorial bg-white p-6 md:p-8 space-y-5">
       <div className="flex items-center justify-between border-b border-stone/40 pb-4">
         <div className="flex items-center gap-2">
-          <Bell className="w-4 h-4 text-terracotta" />
+          <Bell className="w-4 h-4 text-signal-deep" />
           <h3 className="font-serif text-xl text-ink">Notifications</h3>
         </div>
-        {notifications.some((n) => !n.isRead) && (
+        {notifications.some((n) => !n.isRead && !n.readAt) && (
           <button
             type="button"
             disabled={busy}
             onClick={handleMarkAll}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-terracotta hover:underline"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-signal-deep hover:underline disabled:opacity-50"
           >
             <CheckCheck className="w-3.5 h-3.5" />
             <span>Mark all read</span>
@@ -209,45 +248,67 @@ export function MenteeNotificationsPanel({ notifications = [], onRefresh }) {
         )}
       </div>
 
+      {error && (
+        <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+          {error}
+        </div>
+      )}
+
       {notifications.length === 0 ? (
         <p className="text-sm text-charcoal py-6 text-center">
           No notifications yet. Mentor replies, session updates, and reminders will appear here.
         </p>
       ) : (
         <div className="space-y-3">
-          {notifications.map((n) => (
-            <div
-              key={n.id}
-              className={`p-4 rounded-xl border flex items-start justify-between gap-4 ${
-                n.isRead ? 'bg-paper border-stone/40 opacity-80' : 'bg-warm/50 border-terracotta/40'
-              }`}
-            >
-              <div>
-                <p className="text-sm font-semibold text-ink">{n.title}</p>
-                <p className="text-xs text-charcoal mt-0.5">{n.body}</p>
-                <span className="text-[10px] font-mono text-muted mt-1 block">
-                  {new Date(n.createdAt).toLocaleString('en-IN')}
-                </span>
+          {notifications.map((n) => {
+            const read = Boolean(n.isRead || n.readAt);
+            const hasSafeAction = n.actionUrl && isSafeActionUrl(n.actionUrl);
+            return (
+              <div
+                key={n.id}
+                className={`p-4 rounded-xl border flex items-start justify-between gap-4 ${
+                  read ? 'bg-paper border-stone/40 opacity-80' : 'bg-warm/50 border-terracotta/40'
+                }`}
+              >
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-ink">{n.title}</p>
+                  <p className="text-xs text-charcoal">{n.body}</p>
+                  <div className="flex items-center gap-3 pt-0.5">
+                    <span className="text-[10px] font-mono text-muted">
+                      {formatIstDateTime(n.createdAt)} IST
+                    </span>
+                    {hasSafeAction && (
+                      <Link
+                        href={n.actionUrl}
+                        className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-signal-deep hover:underline"
+                      >
+                        View <ArrowUpRight className="w-3 h-3" />
+                      </Link>
+                    )}
+                  </div>
+                </div>
+                {!read && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleMarkRead(n.id)}
+                    className="text-xs font-semibold text-signal-deep hover:underline shrink-0 disabled:opacity-50"
+                  >
+                    Mark read
+                  </button>
+                )}
               </div>
-              {!n.isRead && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleMarkRead(n.id)}
-                  className="text-xs font-semibold text-terracotta hover:underline shrink-0"
-                >
-                  Mark read
-                </button>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
   );
 }
 
-export function MenteeReviewPanel({ myReviews = [], onRefresh }) {
+export function MenteeReviewPanel({ myReviews = [], sessions = [], onRefresh }) {
+  const completedSessions = sessions.filter((s) => s.status === 'completed');
+  const [selectedBookingId, setSelectedBookingId] = useState(completedSessions[0]?._id || completedSessions[0]?.id || '');
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [isPublic, setIsPublic] = useState(true);
@@ -255,13 +316,27 @@ export function MenteeReviewPanel({ myReviews = [], onRefresh }) {
   const [savedMsg, setSavedMsg] = useState('');
   const [error, setError] = useState('');
 
+  const effectiveBookingId =
+    selectedBookingId && completedSessions.some((s) => (s._id || s.id) === selectedBookingId)
+      ? selectedBookingId
+      : completedSessions[0]?._id || completedSessions[0]?.id || '';
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!effectiveBookingId) {
+      setError('Complete a mentoring session before submitting a review.');
+      return;
+    }
     setSubmitting(true);
     setError('');
     setSavedMsg('');
     try {
-      const res = await submitSessionReview({ rating, comment, isPublic });
+      const res = await submitSessionReview({
+        bookingId: effectiveBookingId,
+        rating,
+        comment,
+        isPublic
+      });
       setSavedMsg(res.message || 'Review submitted!');
       setComment('');
       await onRefresh?.();
@@ -275,71 +350,102 @@ export function MenteeReviewPanel({ myReviews = [], onRefresh }) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <form onSubmit={handleSubmit} className="card-editorial bg-white p-6 md:p-8 space-y-4">
-        <div className="flex items-center gap-2 text-terracotta text-xs font-mono uppercase tracking-widest">
+        <div className="flex items-center gap-2 text-signal-deep text-xs font-mono uppercase tracking-widest">
           <Star className="w-4 h-4" />
           <span>Share Your Mentoring Experience</span>
         </div>
         <h3 className="font-serif text-2xl text-ink">Rate Your Session</h3>
         {error && (
-          <div className="p-3 rounded-xl bg-signal/10 border border-signal/30 text-signal text-xs">
+          <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
             {error}
           </div>
         )}
         {savedMsg && (
-          <div className="p-3 rounded-xl bg-sprout/15 border border-sprout/40 text-ink text-xs flex items-center gap-2">
+          <div role="status" className="p-3 rounded-xl bg-sprout/15 border border-sprout/40 text-ink text-xs flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-sprout" />
             <span>{savedMsg}</span>
           </div>
         )}
 
-        <div>
-          <label className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-2">
-            Rating (1 to 5 Stars)
-          </label>
-          <div className="flex items-center gap-2">
-            {[1, 2, 3, 4, 5].map((num) => (
-              <button
-                key={num}
-                type="button"
-                onClick={() => setRating(num)}
-                className={`px-3 py-2 rounded-lg border text-sm font-semibold transition-all ${
-                  rating >= num
-                    ? 'bg-amber-400/20 border-amber-500 text-amber-700'
-                    : 'bg-paper border-stone/40 text-charcoal/60'
-                }`}
+        {completedSessions.length === 0 ? (
+          <p className="text-sm text-charcoal py-4 leading-relaxed">
+            Reviews open automatically once you complete your first mentoring session with Deepak Sir.
+          </p>
+        ) : (
+          <>
+            <div>
+              <label htmlFor="review-session-select" className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-1.5">
+                Select Completed Session
+              </label>
+              <select
+                id="review-session-select"
+                value={effectiveBookingId}
+                onChange={(e) => setSelectedBookingId(e.target.value)}
+                className="field text-sm"
               >
-                ★ {num}
-              </button>
-            ))}
-          </div>
-        </div>
+                {completedSessions.map((s, idx) => {
+                  const sid = s._id || s.id;
+                  return (
+                    <option key={sid} value={sid}>
+                      Session #{s.sessionNumber || completedSessions.length - idx} — {(s.topic || 'Mentoring Session').slice(0, 50)}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
 
-        <div>
-          <label className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-1.5">
-            Your Reflection / Feedback
-          </label>
-          <textarea
-            rows={4}
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            placeholder="How did the conversation help you gain clarity?"
-            className="field text-sm"
-          />
-        </div>
+            <div>
+              <label className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-2">
+                Rating (1 to 5 Stars)
+              </label>
+              <div className="flex items-center gap-2">
+                {[1, 2, 3, 4, 5].map((num) => (
+                  <button
+                    key={num}
+                    type="button"
+                    aria-pressed={rating >= num}
+                    onClick={() => setRating(num)}
+                    className={`px-3 py-2 rounded-lg border text-sm font-semibold transition-all ${
+                      rating >= num
+                        ? 'bg-amber-400/20 border-amber-500 text-amber-800'
+                        : 'bg-paper border-stone/40 text-charcoal/60'
+                    }`}
+                  >
+                    ★ {num}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-        <label className="flex items-center gap-2 text-xs text-charcoal cursor-pointer">
-          <input
-            type="checkbox"
-            checked={isPublic}
-            onChange={(e) => setIsPublic(e.target.checked)}
-            className="rounded border-stone"
-          />
-          <span>Allow Unfoldinn to display this review anonymously/publicly after moderation</span>
-        </label>
+            <div>
+              <label htmlFor="review-comment" className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-1.5">
+                Your Reflection / Feedback
+              </label>
+              <textarea
+                id="review-comment"
+                rows={4}
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                placeholder="How did the conversation help you gain clarity?"
+                className="field text-sm"
+              />
+            </div>
 
-        <button type="submit" disabled={submitting} className="btn-editorial text-xs py-2.5 px-5">
-          <span>{submitting ? 'Submitting...' : 'Submit Review'}</span>
-        </button>
+            <label className="flex items-center gap-2 text-xs text-charcoal cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isPublic}
+                onChange={(e) => setIsPublic(e.target.checked)}
+                className="rounded border-stone"
+              />
+              <span>Allow Unfoldinn to display this review anonymously/publicly after moderation</span>
+            </label>
+
+            <button type="submit" disabled={submitting} className="btn-editorial text-xs py-2.5 px-5">
+              <span>{submitting ? 'Submitting...' : 'Submit Review'}</span>
+            </button>
+          </>
+        )}
       </form>
 
       <div className="card-editorial bg-white p-6 md:p-8 space-y-4">
@@ -349,16 +455,14 @@ export function MenteeReviewPanel({ myReviews = [], onRefresh }) {
         ) : (
           <div className="space-y-3">
             {myReviews.map((r) => (
-              <div key={r.id} className="p-4 rounded-xl border border-stone/40 bg-paper space-y-1.5">
+              <div key={r.id || r._id} className="p-4 rounded-xl border border-stone/40 bg-paper/50 space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-amber-600 font-semibold text-sm">
-                    {'★'.repeat(r.rating)}{'☆'.repeat(5 - r.rating)}
-                  </span>
-                  <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-paper-2 border border-stone/40">
-                    {r.isApproved ? 'Published' : 'Pending Moderation'}
+                  <span className="text-amber-700 font-semibold text-sm">{'★'.repeat(r.rating || 5)}</span>
+                  <span className="text-[11px] font-mono text-muted">
+                    {r.isApproved ? 'Published' : 'Pending review'}
                   </span>
                 </div>
-                {r.comment && <p className="text-xs text-ink-2 leading-relaxed">{r.comment}</p>}
+                {r.comment && <p className="text-xs text-charcoal leading-relaxed">{r.comment}</p>}
               </div>
             ))}
           </div>

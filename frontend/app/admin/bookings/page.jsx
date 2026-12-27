@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import {
-  getBookings,
+  getBookingsPaginated,
   updateBooking,
   createBooking,
   generateBookingMeetLink,
@@ -10,23 +10,19 @@ import {
   generateBookingSessionSummary,
   updateBookingSessionSummary
 } from '../../../lib/adminApi';
+import { toIstDateIso, formatIstDateDisplay } from '../../../lib/istDate';
 import DataTable from '../../../components/admin/DataTable';
 import StatusBadge from '../../../components/admin/StatusBadge';
 import Modal from '../../../components/admin/Modal';
-import { 
-  Plus, 
-  CheckCircle, 
-  Clock, 
-  MessageCircle, 
-  PhoneCall, 
-  Mail, 
-  MapPin, 
-  User, 
-  ShieldCheck, 
+import {
+  Plus,
+  CheckCircle,
+  Calendar,
+  MessageCircle,
+  PhoneCall,
+  ShieldCheck,
   AlertCircle,
-  ArrowRight,
   Video,
-  
   ExternalLink,
   Copy,
   FileText
@@ -42,11 +38,14 @@ const LIFECYCLE_STEPS = [
 
 export default function BookingsPage() {
   const [bookings, setBookings] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, limit: 50, total: 0, pages: 1 });
   const [loading, setLoading] = useState(true);
+  const [pageError, setPageError] = useState('');
   const [filter, setFilter] = useState('All');
   const [selectedBooking, setSelectedBooking] = useState(null);
+  const [originalSlot, setOriginalSlot] = useState({ preferredDate: '', preferredTime: '' });
   const [saving, setSaving] = useState(false);
-  
+
   // Manual booking creation state
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [savingManual, setSavingManual] = useState(false);
@@ -67,14 +66,14 @@ export default function BookingsPage() {
 
   // Edit form state
   const [editForm, setEditForm] = useState({
-    status: '', 
+    status: '',
     preferredDate: '',
     preferredTime: '',
-    notes: '', 
+    notes: '',
     sharedNotes: '',
-    followUpDate: '', 
-    actionAgreed: '', 
-    actionStatus: '', 
+    followUpDate: '',
+    actionAgreed: '',
+    actionStatus: 'not-started',
     feedback: '',
     paymentStatus: 'pending',
     paymentAmount: 0,
@@ -91,6 +90,7 @@ export default function BookingsPage() {
   const [generatingSummary, setGeneratingSummary] = useState(false);
   const [savingSummary, setSavingSummary] = useState(false);
   const [summaryNotice, setSummaryNotice] = useState('');
+  const [summaryError, setSummaryError] = useState('');
   const [summaryDraft, setSummaryDraft] = useState({
     studentGoalsAndConcerns: '',
     keyTopicsAndPerspectives: '',
@@ -103,21 +103,30 @@ export default function BookingsPage() {
     privateMentorPrepBrief: ''
   });
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async (page = 1) => {
     setLoading(true);
+    setPageError('');
     try {
-      const data = await getBookings();
-      setBookings(data);
+      const query = filter !== 'All' ? `status=${encodeURIComponent(filter.toLowerCase())}` : '';
+      const res = await getBookingsPaginated({ page, limit: 50, query });
+      setBookings(Array.isArray(res.data) ? res.data : []);
+      setPagination({
+        page: res.page || page,
+        limit: res.limit || 50,
+        total: res.total ?? (res.data?.length || 0),
+        pages: res.pages || 1
+      });
     } catch (err) {
       console.error(err);
+      setPageError(err.message || 'Failed to load bookings.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [filter]);
+
+  useEffect(() => {
+    fetchData(1);
+  }, [fetchData]);
 
   const populateSummaryDraft = (sum) => {
     if (!sum) {
@@ -156,6 +165,7 @@ export default function BookingsPage() {
   const loadContinuityAndSummary = async (bookingId) => {
     setLoadingContinuity(true);
     setSummaryNotice('');
+    setSummaryError('');
     try {
       const res = await getBookingContinuityBrief(bookingId);
       if (res?.data) {
@@ -164,31 +174,35 @@ export default function BookingsPage() {
       }
     } catch (err) {
       console.error('Failed to load continuity brief:', err);
+      setSummaryError(err.message || 'Could not load continuity brief.');
     } finally {
       setLoadingContinuity(false);
     }
   };
 
   const handleRowClick = (row) => {
+    const prefDate = row.preferredDate ? toIstDateIso(row.preferredDate) : '';
+    const prefTime = row.preferredTime || '';
     setSelectedBooking(row);
+    setOriginalSlot({ preferredDate: prefDate, preferredTime: prefTime });
     setMeetMessage(null);
     setSummaryRawInput('');
     setSummarySourceType('mentor_notes');
     setEditForm({
       status: row.status || 'pending',
-      preferredDate: row.preferredDate ? new Date(row.preferredDate).toISOString().split('T')[0] : '',
-      preferredTime: row.preferredTime || '',
+      preferredDate: prefDate,
+      preferredTime: prefTime,
       notes: row.notes || '',
       sharedNotes: row.sharedNotes || '',
-      followUpDate: row.followUpDate ? new Date(row.followUpDate).toISOString().split('T')[0] : '',
+      followUpDate: row.followUpDate ? toIstDateIso(row.followUpDate) : '',
       actionAgreed: row.actionAgreed || '',
-      actionStatus: row.actionStatus || 'pending',
+      actionStatus: row.actionStatus || 'not-started',
       feedback: row.feedback || '',
       paymentStatus: row.paymentStatus || 'pending',
       paymentAmount: row.paymentAmount || 0,
       paymentMode: row.paymentMode || 'DIRECT_UPI'
     });
-    loadContinuityAndSummary(row._id);
+    loadContinuityAndSummary(row._id || row.id);
   };
 
   const handleGenerateMeetLink = async () => {
@@ -196,7 +210,10 @@ export default function BookingsPage() {
     setGeneratingMeet(true);
     setMeetMessage(null);
     try {
-      const res = await generateBookingMeetLink(selectedBooking._id);
+      const res = await generateBookingMeetLink(selectedBooking._id || selectedBooking.id);
+      if (res?.success === false) {
+        throw new Error(res.error || res.message || 'Google Meet link could not be generated.');
+      }
       if (res?.data) {
         setSelectedBooking((prev) => ({
           ...prev,
@@ -207,7 +224,7 @@ export default function BookingsPage() {
         type: 'success',
         text: res.message || 'Google Meet link generated and saved!'
       });
-      fetchData();
+      await fetchData(pagination.page);
     } catch (err) {
       setMeetMessage({
         type: 'error',
@@ -222,24 +239,25 @@ export default function BookingsPage() {
     if (!selectedBooking) return;
     setGeneratingSummary(true);
     setSummaryNotice('');
+    setSummaryError('');
     try {
       const payload = {
         forceRegenerate: true,
         mentorNotesText: editForm.notes || selectedBooking.notes || ''
       };
       if (summarySourceType === 'google_meet_notes' && summaryRawInput.trim()) {
-        payload.googleMeetNotesText = summaryRawInput.trim();
+        payload.meetNotesText = summaryRawInput.trim();
       } else if (summarySourceType === 'google_meet_transcript' && summaryRawInput.trim()) {
-        payload.googleMeetTranscriptText = summaryRawInput.trim();
+        payload.meetTranscriptText = summaryRawInput.trim();
       }
-      const res = await generateBookingSessionSummary(selectedBooking._id, payload);
+      const res = await generateBookingSessionSummary(selectedBooking._id || selectedBooking.id, payload);
       if (res?.data) {
         populateSummaryDraft(res.data);
         setContinuityData((prev) => (prev ? { ...prev, currentSummary: res.data } : prev));
         setSummaryNotice('✓ 9-Part Structured Summary generated! Review and click "Approve Summary" below.');
       }
     } catch (err) {
-      alert(err.message || 'Failed to generate structured summary');
+      setSummaryError(err.message || 'Failed to generate structured summary.');
     } finally {
       setGeneratingSummary(false);
     }
@@ -249,8 +267,9 @@ export default function BookingsPage() {
     if (!selectedBooking) return;
     setSavingSummary(true);
     setSummaryNotice('');
+    setSummaryError('');
     try {
-      const res = await updateBookingSessionSummary(selectedBooking._id, {
+      const res = await updateBookingSessionSummary(selectedBooking._id || selectedBooking.id, {
         ...summaryDraft,
         approve
       });
@@ -260,21 +279,28 @@ export default function BookingsPage() {
         setSummaryNotice(approve ? '✓ Summary approved and saved for session continuity!' : '✓ Draft summary saved.');
       }
     } catch (err) {
-      alert(err.message || 'Failed to save summary');
+      setSummaryError(err.message || 'Failed to save summary.');
     } finally {
       setSavingSummary(false);
     }
   };
 
   const handleSave = async () => {
+    if (!selectedBooking) return;
     setSaving(true);
+    setPageError('');
     try {
-      await updateBooking(selectedBooking._id, editForm);
+      const payload = { ...editForm };
+      if (payload.preferredDate === originalSlot.preferredDate && payload.preferredTime === originalSlot.preferredTime) {
+        delete payload.preferredDate;
+        delete payload.preferredTime;
+      }
+      await updateBooking(selectedBooking._id || selectedBooking.id, payload);
       setSelectedBooking(null);
-      fetchData();
+      await fetchData(pagination.page);
     } catch (err) {
       console.error(err);
-      alert('Failed to update booking');
+      window.alert(err.message || 'Failed to update booking');
     } finally {
       setSaving(false);
     }
@@ -349,8 +375,8 @@ export default function BookingsPage() {
     : bookings.filter(b => b.status?.toLowerCase() === filter.toLowerCase());
 
   const columns = [
-    { 
-      key: 'name', 
+    {
+      key: 'name',
       label: 'Name, Ref & Session #',
       render: (val, row) => {
         const bookingRef = row._id ? `#${String(row._id).slice(-6).toUpperCase()}` : '';
@@ -384,16 +410,16 @@ export default function BookingsPage() {
         );
       }
     },
-    { 
-      key: 'phone', 
+    {
+      key: 'phone',
       label: 'Phone / WhatsApp',
       render: (val) => (
         <div className="flex items-center gap-1.5 whitespace-nowrap">
           <span className="text-gray-900 font-medium">{val}</span>
           {val && (
-            <a 
-              href={`https://wa.me/${val.replace(/[^0-9]/g, '')}`} 
-              target="_blank" 
+            <a
+              href={`https://wa.me/${val.replace(/[^0-9]/g, '')}`}
+              target="_blank"
               rel="noopener noreferrer"
               onClick={(e) => e.stopPropagation()}
               className="text-emerald-600 hover:text-emerald-700 p-0.5"
@@ -405,28 +431,28 @@ export default function BookingsPage() {
         </div>
       )
     },
-    { 
-      key: 'whereCurrently', 
-      label: 'Where Currently', 
+    {
+      key: 'whereCurrently',
+      label: 'Where Currently',
       render: (val, row) => (
         <span className="text-gray-700 text-xs">
           {val || row.currentStage || 'N/A'}
         </span>
-      ) 
+      )
     },
     { key: 'city', label: 'City', render: (val) => <span className="text-xs text-gray-600">{val || 'N/A'}</span> },
-    { 
-      key: 'topic', 
-      label: 'Topic / What’s on Mind', 
+    {
+      key: 'topic',
+      label: 'Topic / What’s on Mind',
       render: (val, row) => (
         <span className="truncate max-w-[180px] block text-xs text-gray-700" title={val || row.concern}>
           {val || row.concern || 'N/A'}
         </span>
-      ) 
+      )
     },
-    { 
-      key: 'status', 
-      label: 'Status & Meet', 
+    {
+      key: 'status',
+      label: 'Status & Meet',
       render: (val, row) => (
         <div className="flex flex-col items-start gap-1">
           <StatusBadge status={val} />
@@ -445,18 +471,33 @@ export default function BookingsPage() {
         </div>
       )
     },
-    { key: 'createdAt', label: 'Submitted Date', render: (val) => new Date(val).toLocaleDateString() },
+    {
+      key: 'createdAt',
+      label: 'Submitted Date',
+      render: (val) => (val ? formatIstDateDisplay(toIstDateIso(val), { month: 'short', includeYear: true }) : '—')
+    }
   ];
 
   const activeStage = selectedBooking ? getActiveStageIndex() : 0;
+  const openingQuestions =
+    continuityData?.suggestedOpeningQuestions ||
+    continuityData?.latestSummary?.suggestedOpeningQuestions ||
+    continuityData?.latestSummary?.suggestedOpeningQuestionsNextSession ||
+    null;
+  const unresolvedToRevisit =
+    continuityData?.unresolvedQuestionsToRevisit ||
+    continuityData?.latestSummary?.unresolvedQuestions ||
+    continuityData?.latestSummary?.unresolvedQuestionsToRevisit ||
+    null;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-gray-200">
         <div className="flex gap-2 overflow-x-auto w-full sm:w-auto">
-          {['All', 'Pending', 'Confirmed', 'Completed', 'Cancelled'].map(f => (
+          {['All', 'Pending', 'Confirmed', 'Completed', 'Cancelled'].map((f) => (
             <button
               key={f}
+              type="button"
               onClick={() => setFilter(f)}
               className={`px-4 py-2 rounded-full text-sm font-semibold transition-all whitespace-nowrap
                 ${filter === f ? 'bg-[#2E4052] text-white shadow-sm' : 'bg-gray-100 text-[#2E4052] hover:bg-gray-200'}`}
@@ -467,21 +508,35 @@ export default function BookingsPage() {
         </div>
 
         <button
+          type="button"
           onClick={handleOpenManualModal}
           className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg shadow-sm transition-colors text-sm whitespace-nowrap"
         >
           <Plus className="w-4 h-4" />
-          + Add Manual Booking
+          Add Manual Booking
         </button>
       </div>
 
-      <DataTable 
-        columns={columns} 
-        data={filteredBookings} 
+      {pageError && (
+        <div role="alert" className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center justify-between">
+          <span>{pageError}</span>
+          <button type="button" onClick={() => fetchData(pagination.page)} className="text-xs font-semibold underline">
+            Retry
+          </button>
+        </div>
+      )}
+
+      <DataTable
+        columns={columns}
+        data={bookings}
         isLoading={loading}
         onRowClick={handleRowClick}
         searchPlaceholder="Search by name, phone, city or topic..."
-        searchKey="name"
+        searchKeys={['name', 'phone', 'email', 'city', 'topic']}
+        serverPagination={{
+          ...pagination,
+          onPageChange: (nextPage) => fetchData(nextPage)
+        }}
       />
 
       {/* Edit Booking Modal - Full 11 Intake Questions + 5-Step Lifecycle */}
@@ -711,7 +766,7 @@ export default function BookingsPage() {
             </div>
 
             {/* Google Calendar & Google Meet Automation Control Bar */}
-            <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-5 space-y-3 shadow-xs">
+            <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-5 space-y-3 shadow-sm">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-3">
                   <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
@@ -752,7 +807,7 @@ export default function BookingsPage() {
                           href={selectedBooking.meetingLink}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs"
+                          className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm"
                         >
                           <Video className="w-3.5 h-3.5" />
                           <span>Join Google Meet</span>
@@ -820,7 +875,7 @@ export default function BookingsPage() {
             </div>
 
             {/* Pre-Session Continuity Brief (Chronological History & Next-Session Preparation) */}
-            <div className="bg-indigo-50/50 border border-indigo-200 rounded-xl p-5 space-y-4 shadow-xs">
+            <div className="bg-indigo-50/50 border border-indigo-200 rounded-xl p-5 space-y-4 shadow-sm">
               <div className="flex items-center justify-between border-b border-indigo-200/70 pb-2.5">
                 <div className="flex items-center gap-2">
                   <Calendar className="w-4 h-4 text-indigo-600" />
@@ -880,16 +935,16 @@ export default function BookingsPage() {
                       <span className="font-bold uppercase tracking-wider text-[10px] text-amber-800 block">
                         Suggested Opening Questions &amp; Unresolved Topics
                       </span>
-                      {continuityData.latestSummary?.suggestedOpeningQuestionsNextSession && (
+                      {openingQuestions && (
                         <p className="text-gray-800 whitespace-pre-wrap">
                           <strong>Opening Questions:</strong>{' '}
-                          {continuityData.latestSummary.suggestedOpeningQuestionsNextSession}
+                          {Array.isArray(openingQuestions) ? openingQuestions.join('\n') : openingQuestions}
                         </p>
                       )}
-                      {continuityData.latestSummary?.unresolvedQuestionsToRevisit && (
+                      {unresolvedToRevisit && (
                         <p className="text-gray-700 whitespace-pre-wrap mt-1">
                           <strong>Unresolved to Revisit:</strong>{' '}
-                          {continuityData.latestSummary.unresolvedQuestionsToRevisit}
+                          {Array.isArray(unresolvedToRevisit) ? unresolvedToRevisit.join('\n') : unresolvedToRevisit}
                         </p>
                       )}
                     </div>
@@ -914,9 +969,9 @@ export default function BookingsPage() {
                   <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
                     Conversation Status
                   </label>
-                  <select 
-                    value={editForm.status} 
-                    onChange={(e) => setEditForm({...editForm, status: e.target.value})}
+                  <select
+                    value={editForm.status}
+                    onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
                     className="w-full border-gray-300 rounded-md shadow-sm p-2 border focus:border-[#2E4052] outline-none text-sm bg-white"
                   >
                     <option value="pending">Pending (New Intake)</option>
@@ -925,15 +980,15 @@ export default function BookingsPage() {
                     <option value="cancelled">Cancelled (Cancels Calendar Event)</option>
                   </select>
                 </div>
-                
+
                 <div>
                   <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
                     7-Day Follow-up Date
                   </label>
-                  <input 
-                    type="date" 
-                    value={editForm.followUpDate} 
-                    onChange={(e) => setEditForm({...editForm, followUpDate: e.target.value})}
+                  <input
+                    type="date"
+                    value={editForm.followUpDate}
+                    onChange={(e) => setEditForm({ ...editForm, followUpDate: e.target.value })}
                     className="w-full border-gray-300 rounded-md shadow-sm p-2 border focus:border-[#2E4052] outline-none text-sm bg-white"
                   />
                 </div>
@@ -967,12 +1022,12 @@ export default function BookingsPage() {
                   <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
                     Agreed Next Step (The 7-Day Action)
                   </label>
-                  <textarea 
-                    value={editForm.actionAgreed} 
-                    onChange={(e) => setEditForm({...editForm, actionAgreed: e.target.value})}
+                  <textarea
+                    value={editForm.actionAgreed}
+                    onChange={(e) => setEditForm({ ...editForm, actionAgreed: e.target.value })}
                     placeholder="What specific, practical step did the student agree to try in the next 7 days?"
-                    className="w-full border-gray-300 rounded-md shadow-sm p-2 border focus:border-[#2E4052] outline-none text-sm bg-white" 
-                    rows="2"
+                    className="w-full border-gray-300 rounded-md shadow-sm p-2 border focus:border-[#2E4052] outline-none text-sm bg-white"
+                    rows={2}
                   />
                 </div>
 
@@ -980,15 +1035,16 @@ export default function BookingsPage() {
                   <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
                     Action Status
                   </label>
-                  <select 
-                    value={editForm.actionStatus} 
-                    onChange={(e) => setEditForm({...editForm, actionStatus: e.target.value})}
+                  <select
+                    value={editForm.actionStatus}
+                    onChange={(e) => setEditForm({ ...editForm, actionStatus: e.target.value })}
                     className="w-full border-gray-300 rounded-md shadow-sm p-2 border focus:border-[#2E4052] outline-none text-sm bg-white"
                   >
                     <option value="not-started">Not Started</option>
                     <option value="pending">Pending</option>
                     <option value="in-progress">In Progress</option>
-                    <option value="done">Completed (Done)</option>
+                    <option value="done">Done</option>
+                    <option value="completed">Completed</option>
                   </select>
                 </div>
 
@@ -996,14 +1052,16 @@ export default function BookingsPage() {
                   <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
                     Payment / Fee Status
                   </label>
-                  <select 
-                    value={editForm.paymentStatus} 
-                    onChange={(e) => setEditForm({...editForm, paymentStatus: e.target.value})}
+                  <select
+                    value={editForm.paymentStatus}
+                    onChange={(e) => setEditForm({ ...editForm, paymentStatus: e.target.value })}
                     className="w-full border-gray-300 rounded-md shadow-sm p-2 border focus:border-[#2E4052] outline-none text-sm bg-white"
                   >
                     <option value="not_required">Complimentary (Waived / ₹0)</option>
                     <option value="paid">Paid</option>
                     <option value="pending">Payment Due (Pending)</option>
+                    <option value="credit_redeemed">Subscription Credit Redeemed</option>
+                    <option value="failed">Payment Failed</option>
                     <option value="refunded">Refunded</option>
                   </select>
                 </div>
@@ -1012,12 +1070,12 @@ export default function BookingsPage() {
                   <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
                     Outcome &amp; Feedback
                   </label>
-                  <textarea 
-                    value={editForm.feedback} 
-                    onChange={(e) => setEditForm({...editForm, feedback: e.target.value})}
+                  <textarea
+                    value={editForm.feedback}
+                    onChange={(e) => setEditForm({ ...editForm, feedback: e.target.value })}
                     placeholder="Outcome of the 7-day follow-up, student reflections, or next conversation need..."
-                    className="w-full border-gray-300 rounded-md shadow-sm p-2 border focus:border-[#2E4052] outline-none text-sm bg-white" 
-                    rows="2"
+                    className="w-full border-gray-300 rounded-md shadow-sm p-2 border focus:border-[#2E4052] outline-none text-sm bg-white"
+                    rows={2}
                   />
                 </div>
 
@@ -1025,12 +1083,12 @@ export default function BookingsPage() {
                   <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
                     Shared Summary Notes (Visible to Student on their Mentee Dashboard)
                   </label>
-                  <textarea 
-                    value={editForm.sharedNotes} 
-                    onChange={(e) => setEditForm({...editForm, sharedNotes: e.target.value})}
+                  <textarea
+                    value={editForm.sharedNotes}
+                    onChange={(e) => setEditForm({ ...editForm, sharedNotes: e.target.value })}
                     placeholder="Key perspectives or summary points to share with the student on their dashboard..."
-                    className="w-full border-gray-300 rounded-md shadow-sm p-2 border focus:border-[#2E4052] outline-none text-sm bg-white" 
-                    rows="2"
+                    className="w-full border-gray-300 rounded-md shadow-sm p-2 border focus:border-[#2E4052] outline-none text-sm bg-white"
+                    rows={2}
                   />
                 </div>
 
@@ -1038,12 +1096,12 @@ export default function BookingsPage() {
                   <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
                     Internal Notes (Deepak Sir&apos;s Private Observations)
                   </label>
-                  <textarea 
-                    value={editForm.notes} 
-                    onChange={(e) => setEditForm({...editForm, notes: e.target.value})}
+                  <textarea
+                    value={editForm.notes}
+                    onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
                     placeholder="Private notes before or during the conversation..."
-                    className="w-full border-gray-300 rounded-md shadow-sm p-2 border focus:border-[#2E4052] outline-none text-sm bg-white" 
-                    rows="2"
+                    className="w-full border-gray-300 rounded-md shadow-sm p-2 border focus:border-[#2E4052] outline-none text-sm bg-white"
+                    rows={2}
                   />
                 </div>
               </div>
@@ -1071,7 +1129,7 @@ export default function BookingsPage() {
                   <p className="text-xs text-gray-500 mt-0.5">
                     Participant Consent:{' '}
                     <strong>
-                      {selectedBooking.aiNotesConsent !== false
+                      {Boolean(selectedBooking.aiNotesConsent)
                         ? 'Consented to AI/Meet + Mentor Notes'
                         : 'Mentor-Entered Notes Fallback Only'}
                     </strong>
@@ -1092,6 +1150,12 @@ export default function BookingsPage() {
                   </span>
                 </button>
               </div>
+
+              {summaryError && (
+                <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+                  {summaryError}
+                </div>
+              )}
 
               {/* Optional Input Source Selector (Google Meet Notes / Transcript / Mentor Notes) */}
               <div className="p-3.5 rounded-lg bg-gray-50 border border-gray-200 space-y-3">
@@ -1302,7 +1366,7 @@ export default function BookingsPage() {
                   type="button"
                   disabled={savingSummary}
                   onClick={() => handleSaveAndApproveSummary(true)}
-                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs"
+                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm"
                 >
                   <CheckCircle className="w-3.5 h-3.5" />
                   <span>{savingSummary ? 'Saving...' : 'Approve & Mark Summary Reviewed'}</span>

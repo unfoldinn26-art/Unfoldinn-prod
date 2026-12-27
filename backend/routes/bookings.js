@@ -38,7 +38,7 @@ const {
 
 const VALID_BOOKING_STATUSES = ['pending', 'confirmed', 'completed', 'cancelled'];
 const VALID_PAYMENT_STATUSES = ['not_required', 'pending', 'paid', 'failed', 'refunded', 'credit_redeemed'];
-const VALID_ACTION_STATUSES = ['not-started', 'in-progress', 'done', 'completed'];
+const VALID_ACTION_STATUSES = ['not-started', 'pending', 'in-progress', 'done', 'completed'];
 
 function formatBooking(b) {
   if (!b) return null;

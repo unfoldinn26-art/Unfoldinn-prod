@@ -24,7 +24,6 @@ import {
   createAdminCoupon,
   updateAdminCoupon,
   deleteAdminCoupon,
-  getBookings,
   createBooking
 } from '../../../lib/adminApi';
 import Modal from '../../../components/admin/Modal';
@@ -41,7 +40,6 @@ export default function AdminPaymentsPage() {
   const [firstSessionFreeEnabled, setFirstSessionFreeEnabled] = useState(true);
   const [limitOneFreeSessionPerUser, setLimitOneFreeSessionPerUser] = useState(true);
   const [feeNotice, setFeeNotice] = useState('');
-  const [requirePaymentFor, setRequirePaymentFor] = useState(['student', 'parent', 'institution']);
 
   // Gateway & Stats state
   const [gateway, setGateway] = useState({});
@@ -49,9 +47,10 @@ export default function AdminPaymentsPage() {
     totalBookings: 0,
     paidBookings: 0,
     freeBookings: 0,
-    totalRevenue: 0
+    totalRevenue: 0,
+    pendingPayments: 0
   });
-  const [recentBookings, setRecentBookings] = useState([]);
+  const [gatewayLedger, setGatewayLedger] = useState([]);
   const [plans, setPlans] = useState([]);
   const [coupons, setCoupons] = useState([]);
   const [duplicateAlerts, setDuplicateAlerts] = useState([]);
@@ -66,6 +65,7 @@ export default function AdminPaymentsPage() {
     applicableTo: 'ALL',
     maxUses: '',
     maxUsesPerUser: 1,
+    expiresAt: '',
     description: ''
   });
 
@@ -108,7 +108,7 @@ export default function AdminPaymentsPage() {
   const handleManualSubmit = async (e) => {
     e?.preventDefault();
     if (!manualForm.name || !manualForm.phone) {
-      alert('Please provide student name and mobile number.');
+      window.alert('Please provide student name and mobile number.');
       return;
     }
 
@@ -132,13 +132,13 @@ export default function AdminPaymentsPage() {
 
       await createBooking(payload);
       setIsManualModalOpen(false);
-      setFeedback({ 
-        type: 'success', 
-        message: `Booking for "${payload.name}" recorded successfully with payment status "${payload.paymentStatus.toUpperCase()}"!` 
+      setFeedback({
+        type: 'success',
+        message: `Booking for "${payload.name}" recorded successfully with payment status "${payload.paymentStatus.toUpperCase()}"!`
       });
-      fetchData();
+      await fetchData();
     } catch (err) {
-      alert(err.message || 'Failed to record manual booking');
+      setFeedback({ type: 'error', message: err.message || 'Failed to record manual booking' });
     } finally {
       setRecordingManual(false);
     }
@@ -147,10 +147,7 @@ export default function AdminPaymentsPage() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [resSettings, bookingsList] = await Promise.all([
-        getAdminPaymentSettings(),
-        getBookings('limit=10')
-      ]);
+      const resSettings = await getAdminPaymentSettings();
 
       if (resSettings.success) {
         const s = resSettings.settings || resSettings.data || {};
@@ -163,15 +160,13 @@ export default function AdminPaymentsPage() {
           s.limitOneFreeSessionPerUser !== undefined ? Boolean(s.limitOneFreeSessionPerUser) : true
         );
         setFeeNotice(s.feeNotice || '');
-        setRequirePaymentFor(s.requirePaymentFor || ['student', 'parent', 'institution']);
-        setGateway(resSettings.gateway || { environment: s.environment || 'PRODUCTION' });
+        setGateway(resSettings.gateway || { environment: s.environment || 'PRODUCTION', configured: false });
         setStats(resSettings.stats || s.stats || {});
         setPlans(s.plans || []);
         setCoupons(s.coupons || []);
         setDuplicateAlerts(s.duplicateAlerts || []);
+        setGatewayLedger(s.gatewayLedger || []);
       }
-
-      setRecentBookings(bookingsList || []);
     } catch (err) {
       console.error('Failed to load payment settings:', err);
       setFeedback({ type: 'error', message: err.message || 'Could not load payment settings' });
@@ -191,13 +186,12 @@ export default function AdminPaymentsPage() {
         sessionFee: Number(sessionFee),
         firstSessionFreeEnabled,
         limitOneFreeSessionPerUser,
-        feeNotice,
-        requirePaymentFor
+        feeNotice
       });
 
       if (res.success) {
-        setFeedback({ 
-          type: 'success', 
+        setFeedback({
+          type: 'success',
           message: `Settings saved! Single Session Fee: ₹${sessionFee} • 1st Session Free: ${
             firstSessionFreeEnabled ? 'ON' : 'OFF'
           } • Max 1 Free Session/User: ${limitOneFreeSessionPerUser ? 'ON' : 'OFF'}.`
@@ -213,7 +207,7 @@ export default function AdminPaymentsPage() {
   const handleCreateCoupon = async (e) => {
     e?.preventDefault();
     if (!newCoupon.code.trim()) {
-      alert('Please enter a coupon code (e.g. FREE100, MENTOR50).');
+      setFeedback({ type: 'error', message: 'Please enter a coupon code (e.g. FREE100, MENTOR50).' });
       return;
     }
     setCreatingCoupon(true);
@@ -226,6 +220,7 @@ export default function AdminPaymentsPage() {
         applicableTo: newCoupon.applicableTo,
         maxUses: newCoupon.maxUses ? Number(newCoupon.maxUses) : null,
         maxUsesPerUser: Number(newCoupon.maxUsesPerUser ?? 1),
+        expiresAt: newCoupon.expiresAt ? new Date(`${newCoupon.expiresAt}T23:59:59+05:30`).toISOString() : undefined,
         description: newCoupon.description.trim()
       });
       if (res?.data) {
@@ -237,6 +232,7 @@ export default function AdminPaymentsPage() {
           applicableTo: 'ALL',
           maxUses: '',
           maxUsesPerUser: 1,
+          expiresAt: '',
           description: ''
         });
         setFeedback({
@@ -412,7 +408,7 @@ export default function AdminPaymentsPage() {
                     </label>
                     <input
                       type="number"
-                      min="0"
+                      min="1"
                       value={plan.price}
                       onChange={(e) => {
                         const updated = [...plans];
@@ -488,7 +484,7 @@ export default function AdminPaymentsPage() {
         </div>
 
         {/* Create Coupon Form */}
-        <form onSubmit={handleCreateCoupon} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 bg-gray-50/80 p-4 rounded-xl border border-gray-200">
+        <form onSubmit={handleCreateCoupon} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-gray-50/80 p-4 rounded-xl border border-gray-200">
           <div>
             <label className="block text-[10px] font-bold uppercase text-gray-600 mb-1">
               Coupon Code *
@@ -560,11 +556,50 @@ export default function AdminPaymentsPage() {
             />
           </div>
 
-          <div className="flex items-end">
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-gray-600 mb-1">
+              Total Max Uses (blank = Unlim)
+            </label>
+            <input
+              type="number"
+              min="1"
+              placeholder="e.g. 50"
+              value={newCoupon.maxUses}
+              onChange={(e) => setNewCoupon({ ...newCoupon, maxUses: e.target.value })}
+              className="w-full px-3 py-2 text-xs font-bold border border-gray-300 rounded-lg bg-white"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-gray-600 mb-1">
+              Expiry Date (IST, Optional)
+            </label>
+            <input
+              type="date"
+              value={newCoupon.expiresAt}
+              onChange={(e) => setNewCoupon({ ...newCoupon, expiresAt: e.target.value })}
+              className="w-full px-3 py-2 text-xs font-semibold border border-gray-300 rounded-lg bg-white"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-gray-600 mb-1">
+              Description (Optional)
+            </label>
+            <input
+              type="text"
+              placeholder="e.g. Scholarship batch code"
+              value={newCoupon.description}
+              onChange={(e) => setNewCoupon({ ...newCoupon, description: e.target.value })}
+              className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg bg-white"
+            />
+          </div>
+
+          <div className="sm:col-span-2 lg:col-span-4 flex justify-end pt-1">
             <button
               type="submit"
               disabled={creatingCoupon}
-              className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-colors disabled:opacity-50"
+              className="py-2 px-5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-colors disabled:opacity-50"
             >
               <Plus className="w-4 h-4" />
               <span>{creatingCoupon ? 'Creating...' : 'Create Coupon'}</span>
@@ -595,7 +630,8 @@ export default function AdminPaymentsPage() {
                 {coupons.map((c) => (
                   <tr key={c._id} className="hover:bg-gray-50/70">
                     <td className="px-4 py-3 font-mono font-bold text-gray-900">
-                      {c.code}
+                      <div>{c.code}</div>
+                      {c.description && <div className="text-[10px] font-sans font-normal text-gray-400">{c.description}</div>}
                     </td>
                     <td className="px-4 py-3 font-semibold text-emerald-700">
                       {c.discountType === 'PERCENTAGE'
@@ -648,8 +684,8 @@ export default function AdminPaymentsPage() {
 
       {/* Primary Toggle & Status Card */}
       <div className={`rounded-2xl border p-6 transition-all duration-300 shadow-sm ${
-        paymentsEnabled 
-          ? 'bg-gradient-to-r from-emerald-50 to-teal-50 border-emerald-200' 
+        paymentsEnabled
+          ? 'bg-gradient-to-r from-emerald-50 to-teal-50 border-emerald-200'
           : 'bg-gradient-to-r from-amber-50/60 to-orange-50/40 border-amber-200'
       }`}>
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -665,8 +701,8 @@ export default function AdminPaymentsPage() {
                   {paymentsEnabled ? 'Fees Activated (Paid Booking)' : 'Complimentary Mode (Fees OFF)'}
                 </h2>
                 <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                  paymentsEnabled 
-                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' 
+                  paymentsEnabled
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                     : 'bg-amber-100 text-amber-900 border border-amber-200'
                 }`}>
                   {paymentsEnabled ? 'PAYMENTS ACTIVE' : 'FEES TURNED OFF'}
@@ -684,10 +720,7 @@ export default function AdminPaymentsPage() {
             <span className="text-sm font-medium text-gray-700">Enable Fees:</span>
             <button
               type="button"
-              onClick={() => {
-                const nextState = !paymentsEnabled;
-                setPaymentsEnabled(nextState);
-              }}
+              onClick={() => setPaymentsEnabled((prev) => !prev)}
               className={`relative inline-flex h-7 w-14 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
                 paymentsEnabled ? 'bg-emerald-600' : 'bg-gray-300'
               }`}
@@ -704,17 +737,16 @@ export default function AdminPaymentsPage() {
 
       {/* Main Settings & Gateway Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        
         {/* Left Column: Fee Configuration Form (7 cols) */}
         <div className="lg:col-span-7 bg-white rounded-2xl border border-gray-200 shadow-sm p-6 sm:p-8">
           <h3 className="text-base font-bold text-gray-900 mb-6 flex items-center gap-2 pb-3 border-b border-gray-100">
             <IndianRupee className="w-5 h-5 text-amber" />
-            Pricing & Fee Settings
+            Pricing &amp; Fee Settings
           </h3>
 
           <form onSubmit={handleSave} className="space-y-6">
             <div>
-              <label className="block text-sm font-semibold text-gray-800 mb-2">
+              <label htmlFor="session-fee-input" className="block text-sm font-semibold text-gray-800 mb-2">
                 Single Session Fee Amount (₹ INR)
               </label>
               <div className="relative rounded-lg shadow-sm max-w-xs">
@@ -722,6 +754,7 @@ export default function AdminPaymentsPage() {
                   <span className="text-gray-500 font-bold sm:text-sm">₹</span>
                 </div>
                 <input
+                  id="session-fee-input"
                   type="number"
                   min="0"
                   step="1"
@@ -774,51 +807,20 @@ export default function AdminPaymentsPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-gray-800 mb-2">
+              <label htmlFor="fee-notice-input" className="block text-sm font-semibold text-gray-800 mb-2">
                 Public Notice / Fee Note
               </label>
               <textarea
+                id="fee-notice-input"
                 rows={3}
                 value={feeNotice}
                 onChange={(e) => setFeeNotice(e.target.value)}
-                placeholder="e.g. A nominal fee of ₹999 for a 45-minute comprehensive mentorship session."
+                placeholder="e.g. A nominal fee of ₹500 for a 45-minute comprehensive mentorship session."
                 className="block w-full rounded-lg border border-gray-300 p-3 text-gray-900 focus:border-amber focus:ring-amber sm:text-sm"
               />
               <p className="text-xs text-gray-500 mt-1.5">
                 This notice is displayed to users on the booking page.
               </p>
-            </div>
-
-            <div>
-              <label className="block text-sm font-semibold text-gray-800 mb-2">
-                Who Needs to Pay?
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {[
-                  { id: 'student', label: 'Students (16-25)' },
-                  { id: 'parent', label: 'Parents' },
-                  { id: 'institution', label: 'Institutions' },
-                ].map((aud) => (
-                  <label 
-                    key={aud.id} 
-                    className="flex items-center gap-2.5 p-3 rounded-lg border border-gray-200 cursor-pointer hover:bg-gray-50 transition-colors"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={requirePaymentFor.includes(aud.id)}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setRequirePaymentFor([...requirePaymentFor, aud.id]);
-                        } else {
-                          setRequirePaymentFor(requirePaymentFor.filter(x => x !== aud.id));
-                        }
-                      }}
-                      className="rounded border-gray-300 text-amber focus:ring-amber h-4 w-4"
-                    />
-                    <span className="text-xs font-medium text-gray-700">{aud.label}</span>
-                  </label>
-                ))}
-              </div>
             </div>
 
             <div className="pt-4 border-t border-gray-100 flex items-center justify-between">
@@ -839,49 +841,57 @@ export default function AdminPaymentsPage() {
 
         {/* Right Column: Gateway Health & Credentials (5 cols) */}
         <div className="lg:col-span-5 space-y-6">
-          
-          {/* Gateway Status Box */}
           <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6">
-            <h3 className="text-base font-bold text-gray-900 mb-4 flex items-center justify-between">
+            <h3 className="text-base font-bold text-gray-900 mb-4 flex items-center justify-between gap-2">
               <span className="flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-emerald-600" />
                 Cashfree PG Gateway
               </span>
-              <span className="px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800">
-                Production Live
+              <span
+                className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider ${
+                  gateway.configured
+                    ? String(gateway.environment || '').toUpperCase() === 'SANDBOX'
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-emerald-100 text-emerald-800'
+                    : 'bg-rose-100 text-rose-800'
+                }`}
+              >
+                {gateway.configured
+                  ? `${String(gateway.environment || 'PRODUCTION').toUpperCase()} READY`
+                  : 'NOT CONFIGURED'}
               </span>
             </h3>
 
             <div className="space-y-3.5 text-xs text-gray-600">
               <div className="flex justify-between py-2 border-b border-gray-100">
                 <span className="text-gray-500 font-medium">Provider</span>
-                <span className="font-semibold text-gray-900">Cashfree Payments India</span>
+                <span className="font-semibold text-gray-900">{gateway.provider || 'Cashfree Payments'}</span>
               </div>
               <div className="flex justify-between py-2 border-b border-gray-100">
-                <span className="text-gray-500 font-medium">App ID</span>
-                <span className="font-mono font-medium text-gray-800">{gateway.appId || '1454...94541'}</span>
+                <span className="text-gray-500 font-medium">Environment</span>
+                <span className="font-mono font-medium text-gray-800">{String(gateway.environment || 'UNKNOWN').toUpperCase()}</span>
+              </div>
+              <div className="flex justify-between py-2 border-b border-gray-100">
+                <span className="text-gray-500 font-medium">Credentials</span>
+                <span className={`font-semibold ${gateway.configured ? 'text-emerald-700' : 'text-rose-700'}`}>
+                  {gateway.configured ? 'Configured on backend' : 'Missing env keys'}
+                </span>
               </div>
               <div className="flex justify-between py-2 border-b border-gray-100">
                 <span className="text-gray-500 font-medium">API Version</span>
-                <span className="font-mono text-gray-800">2023-08-01 (Latest)</span>
-              </div>
-              <div className="flex justify-between py-2 border-b border-gray-100">
-                <span className="text-gray-500 font-medium">Supported Channels</span>
-                <span className="font-medium text-gray-800 text-right">UPI, GooglePay, PhonePe, Cards, NetBanking</span>
+                <span className="font-mono text-gray-800">2023-08-01</span>
               </div>
               <div className="flex justify-between py-2">
-                <span className="text-gray-500 font-medium">Auto Webhook Sync</span>
-                <span className="font-semibold text-emerald-700 flex items-center gap-1">
-                  <CheckCircle className="w-3.5 h-3.5" /> Enabled
-                </span>
+                <span className="text-gray-500 font-medium">Supported Channels</span>
+                <span className="font-medium text-gray-800 text-right">UPI, Cards, NetBanking</span>
               </div>
             </div>
 
-            {/* Webhook copy box */}
             <div className="mt-4 p-3 bg-gray-50 rounded-lg border border-gray-200">
               <div className="flex items-center justify-between text-[11px] font-medium text-gray-500 mb-1">
                 <span>Cashfree Webhook Endpoint:</span>
                 <button
+                  type="button"
                   onClick={handleCopyWebhook}
                   className="text-amber-700 hover:text-amber-900 flex items-center gap-1 font-semibold"
                 >
@@ -895,7 +905,6 @@ export default function AdminPaymentsPage() {
             </div>
           </div>
 
-          {/* Financial Stats Widget */}
           <div className="bg-charcoal-blue text-white rounded-2xl p-6 shadow-sm">
             <h3 className="text-xs uppercase tracking-wider font-mono text-amber font-semibold mb-4">
               Mentoring Revenue Summary
@@ -923,32 +932,30 @@ export default function AdminPaymentsPage() {
               <div className="pt-2 border-t border-white/10">
                 <p className="text-xs text-gray-400">Pending Payment</p>
                 <p className="text-lg font-semibold text-gray-200 mt-0.5">
-                  {stats.pendingPaymentBookings || 0}
+                  {stats.pendingPayments ?? stats.pendingPaymentBookings ?? 0}
                 </p>
               </div>
             </div>
           </div>
-
         </div>
-
       </div>
 
-      {/* Recent Bookings & Payment Status Table */}
+      {/* Real Cashfree Gateway Ledger Table */}
       <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
         <div className="px-6 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3 bg-gray-50/40">
           <div>
             <h3 className="text-base font-bold text-gray-900">
-              Recent Bookings &amp; Payment Status
+              Gateway Ledger &amp; Payment Transactions
             </h3>
             <span className="text-xs text-gray-500">
-              Showing latest {recentBookings.length} bookings
+              Showing latest {gatewayLedger.length} recorded gateway transactions
             </span>
           </div>
 
           <button
             type="button"
             onClick={handleOpenManualModal}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-[#D97724] hover:bg-[#c4681d] text-white text-xs font-bold rounded-xl shadow-xs transition-all shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-[#D97724] hover:bg-[#c4681d] text-white text-xs font-bold rounded-xl shadow-sm transition-all shrink-0 cursor-pointer"
           >
             <Plus size={16} /> Record Manual Payment
           </button>
@@ -958,63 +965,61 @@ export default function AdminPaymentsPage() {
           <table className="w-full text-left text-sm text-gray-600">
             <thead className="bg-gray-50 text-xs uppercase font-semibold text-gray-500 border-b border-gray-100">
               <tr>
-                <th className="px-6 py-3">Student / User</th>
-                <th className="px-6 py-3">Phone</th>
-                <th className="px-6 py-3">Type</th>
-                <th className="px-6 py-3">Payment Status</th>
+                <th className="px-6 py-3">Customer</th>
+                <th className="px-6 py-3">Order ID</th>
+                <th className="px-6 py-3">Purpose / Plan</th>
+                <th className="px-6 py-3">Status</th>
                 <th className="px-6 py-3">Amount</th>
-                <th className="px-6 py-3">Channel / Mode</th>
-                <th className="px-6 py-3">Order ID / Ref</th>
-                <th className="px-6 py-3">Booking Date</th>
+                <th className="px-6 py-3">Date (IST)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {recentBookings.length === 0 ? (
+              {gatewayLedger.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-6 py-10 text-center text-gray-400 text-sm">
-                    No bookings found yet. Click &quot;Record Manual Payment&quot; above to add an offline or direct booking.
+                  <td colSpan={6} className="px-6 py-10 text-center text-gray-400 text-sm">
+                    No online gateway transactions recorded yet. Click &quot;Record Manual Payment&quot; above to add an offline booking.
                   </td>
                 </tr>
               ) : (
-                recentBookings.map((b) => (
-                  <tr key={b._id} className="hover:bg-gray-50/70 transition-colors">
-                    <td className="px-6 py-3.5 font-medium text-gray-900">
-                      <div>{b.name}</div>
-                      {b.topic && <div className="text-[11px] text-gray-400 truncate max-w-[200px]">{b.topic}</div>}
-                    </td>
-                    <td className="px-6 py-3.5 font-mono text-xs">
-                      {b.phone}
-                    </td>
-                    <td className="px-6 py-3.5 capitalize text-xs">
-                      {b.userType}
-                    </td>
-                    <td className="px-6 py-3.5">
-                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                        b.paymentStatus === 'paid'
-                          ? 'bg-green-100 text-green-800'
-                          : b.paymentStatus === 'pending'
-                          ? 'bg-amber-100 text-amber-800'
-                          : 'bg-gray-100 text-gray-700'
-                      }`}>
-                        {b.paymentStatus === 'paid' ? 'Paid' : b.paymentStatus === 'pending' ? 'Pending' : 'Complimentary'}
-                      </span>
-                    </td>
-                    <td className="px-6 py-3.5 font-semibold text-gray-900">
-                      ₹{b.paymentAmount || 0}
-                    </td>
-                    <td className="px-6 py-3.5 text-xs text-gray-600">
-                      <span className="px-2 py-0.5 rounded bg-gray-100 font-mono text-[11px]">
-                        {b.paymentMode?.replace('_', ' ') || (b.cashfreeOrderId ? 'Cashfree' : 'Direct')}
-                      </span>
-                    </td>
-                    <td className="px-6 py-3.5 font-mono text-xs text-gray-500">
-                      {b.cashfreeOrderId || (b.source === 'Admin Portal (Manual Entry)' ? 'Manual Entry' : '—')}
-                    </td>
-                    <td className="px-6 py-3.5 text-xs text-gray-500">
-                      {b.createdAt ? new Date(b.createdAt).toLocaleDateString('en-IN') : '—'}
-                    </td>
-                  </tr>
-                ))
+                gatewayLedger.map((tx) => {
+                  const rawStatus = String(tx.status || tx.orderStatus || '').toUpperCase();
+                  const badgeClass =
+                    rawStatus === 'PAID' || rawStatus === 'SUCCESS'
+                      ? 'bg-green-100 text-green-800'
+                      : rawStatus === 'FAILED' || rawStatus === 'REFUNDED' || rawStatus === 'DUPLICATE_PAID_NEEDS_REFUND'
+                      ? 'bg-rose-100 text-rose-800'
+                      : rawStatus === 'CREDIT_REDEEMED'
+                      ? 'bg-indigo-100 text-indigo-800'
+                      : rawStatus === 'PENDING' || rawStatus === 'AMOUNT_MISMATCH_HOLD'
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-gray-100 text-gray-700';
+                  const amount = tx.paidAmount ?? tx.expectedAmount ?? tx.paymentOrder?.paidAmount ?? tx.paymentOrder?.expectedAmount ?? 0;
+                  return (
+                    <tr key={tx._id || tx.id} className="hover:bg-gray-50/70 transition-colors">
+                      <td className="px-6 py-3.5 font-medium text-gray-900">
+                        <div>{tx.customerName || tx.paymentOrder?.customerName || '—'}</div>
+                        <div className="text-[11px] font-mono text-gray-400">{tx.customerPhone || tx.customerEmail || ''}</div>
+                      </td>
+                      <td className="px-6 py-3.5 font-mono text-xs text-gray-700">
+                        {tx.cashfreeOrderId || tx.orderId || '—'}
+                      </td>
+                      <td className="px-6 py-3.5 text-xs text-gray-600 capitalize">
+                        {(tx.purpose || tx.paymentOrder?.purpose || 'payment').replace(/_/g, ' ')} ({tx.planCode || tx.paymentOrder?.planCode || 'Session'})
+                      </td>
+                      <td className="px-6 py-3.5">
+                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${badgeClass}`}>
+                          {rawStatus.replace(/_/g, ' ') || 'RECORDED'}
+                        </span>
+                      </td>
+                      <td className="px-6 py-3.5 font-semibold text-gray-900">
+                        ₹{amount}
+                      </td>
+                      <td className="px-6 py-3.5 text-xs text-gray-500 whitespace-nowrap">
+                        {tx.createdAt ? new Date(tx.createdAt).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—'}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -1039,7 +1044,7 @@ export default function AdminPaymentsPage() {
               type="button"
               onClick={handleManualSubmit}
               disabled={recordingManual}
-              className="px-5 py-2.5 bg-[#D97724] hover:bg-[#c4681d] text-white text-xs font-bold rounded-xl shadow-xs transition-all disabled:opacity-50 cursor-pointer"
+              className="px-5 py-2.5 bg-[#D97724] hover:bg-[#c4681d] text-white text-xs font-bold rounded-xl shadow-sm transition-all disabled:opacity-50 cursor-pointer"
             >
               {recordingManual ? 'Recording...' : 'Save & Record Booking'}
             </button>

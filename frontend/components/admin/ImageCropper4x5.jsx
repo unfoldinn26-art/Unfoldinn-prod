@@ -86,6 +86,7 @@ export default function ImageCropper4x5({ value, onChange }) {
     canvas.width = EXPORT_W;
     canvas.height = EXPORT_H;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
     const baseScale = computeBaseScale(imgMeta);
     const totalScale = baseScale * zoom;
@@ -106,10 +107,11 @@ export default function ImageCropper4x5({ value, onChange }) {
     ctx.fillRect(0, 0, EXPORT_W, EXPORT_H);
     ctx.drawImage(imgRef.current, sx, sy, sw, sh, 0, 0, EXPORT_W, EXPORT_H);
 
-    // Export as compressed WebP (auto-adjust quality if needed to stay under 240KB)
-    let webp = canvas.toDataURL('image/webp', 0.84);
-    if (webp.length > 240000) {
-      webp = canvas.toDataURL('image/webp', 0.72);
+    // Export as compressed WebP (step down quality to stay under 260KB)
+    const qualities = [0.84, 0.72, 0.6, 0.48];
+    let webp = canvas.toDataURL('image/webp', qualities[0]);
+    for (let i = 1; i < qualities.length && webp.length > 260000; i += 1) {
+      webp = canvas.toDataURL('image/webp', qualities[i]);
     }
     onChange(webp);
     setRawSrc(null);

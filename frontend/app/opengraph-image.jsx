@@ -1,6 +1,4 @@
 import { ImageResponse } from 'next/og';
-import fs from 'fs';
-import path from 'path';
 
 export const alt = 'Unfoldinn | Young Minds. New Perspectives. Wider Possibilities.';
 export const size = {
@@ -10,15 +8,6 @@ export const size = {
 export const contentType = 'image/png';
 
 export default async function Image() {
-  let photoDataUri = '';
-  try {
-    const photoPath = path.join(process.cwd(), 'public', 'deepaksogani.jpeg');
-    const photoBuffer = fs.readFileSync(photoPath);
-    photoDataUri = `data:image/jpeg;base64,${photoBuffer.toString('base64')}`;
-  } catch (e) {
-    console.warn('Could not read deepaksogani.jpeg for OG image:', e.message);
-  }
-
   return new ImageResponse(
     (
       <div
@@ -28,18 +17,18 @@ export default async function Image() {
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          backgroundColor: '#FAF6EE',
+          backgroundColor: '#FAF8FF',
+          backgroundImage: 'linear-gradient(153deg, #EEE6FF 0%, #FAF8FF 58%, #FCE7D6 100%)',
           padding: '48px 56px',
           fontFamily: 'serif',
           position: 'relative',
         }}
       >
-        {/* Editorial double hairline frame */}
         <div
           style={{
             position: 'absolute',
             inset: '20px',
-            border: '1px solid rgba(91, 70, 50, 0.18)',
+            border: '1px solid rgba(41, 37, 58, 0.14)',
             borderRadius: '20px',
             pointerEvents: 'none',
           }}
@@ -48,35 +37,33 @@ export default async function Image() {
           style={{
             position: 'absolute',
             inset: '26px',
-            border: '1px solid rgba(200, 121, 44, 0.22)',
+            border: '1px solid rgba(217, 119, 36, 0.24)',
             borderRadius: '14px',
             pointerEvents: 'none',
           }}
         />
 
-        {/* Top bar: Brand Wordmark + Tagline + Location Pill */}
+        {/* Top bar */}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             width: '100%',
-            zIndex: 10,
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-            {/* Ensō brush mark symbol */}
             <svg width="44" height="44" viewBox="0 0 44 44" fill="none">
               <circle
                 cx="22"
                 cy="22"
                 r="18"
-                stroke="#23180F"
+                stroke="#29253A"
                 strokeWidth="4"
                 strokeLinecap="round"
                 strokeDasharray="95 20"
               />
-              <circle cx="34" cy="14" r="3.5" fill="#C8792C" />
+              <circle cx="34" cy="14" r="3.5" fill="#D97724" />
             </svg>
 
             <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -85,7 +72,7 @@ export default async function Image() {
                   fontSize: '32px',
                   fontWeight: 800,
                   letterSpacing: '-0.02em',
-                  color: '#23180F',
+                  color: '#29253A',
                   lineHeight: 1,
                   fontFamily: 'serif',
                 }}
@@ -96,7 +83,7 @@ export default async function Image() {
                 style={{
                   fontSize: '11px',
                   letterSpacing: '0.14em',
-                  color: '#786653',
+                  color: '#765C9C',
                   fontWeight: 700,
                   textTransform: 'uppercase',
                   marginTop: '5px',
@@ -114,9 +101,9 @@ export default async function Image() {
               alignItems: 'center',
               padding: '8px 18px',
               borderRadius: '999px',
-              backgroundColor: '#FAF0E1',
-              border: '1px solid rgba(200, 121, 44, 0.35)',
-              color: '#9B5113',
+              backgroundColor: '#FFFFFF',
+              border: '1px solid rgba(217, 119, 36, 0.35)',
+              color: '#B45309',
               fontSize: '12px',
               fontWeight: 700,
               letterSpacing: '0.12em',
@@ -128,7 +115,7 @@ export default async function Image() {
           </div>
         </div>
 
-        {/* Center: Main Headline with Burnt Amber Emphasis */}
+        {/* Center */}
         <div
           style={{
             display: 'flex',
@@ -137,7 +124,6 @@ export default async function Image() {
             gap: '16px',
             marginTop: '12px',
             marginBottom: '12px',
-            zIndex: 10,
           }}
         >
           <span
@@ -145,7 +131,7 @@ export default async function Image() {
               fontSize: '13px',
               letterSpacing: '0.18em',
               textTransform: 'uppercase',
-              color: '#C8792C',
+              color: '#D97724',
               fontWeight: 700,
               fontFamily: 'sans-serif',
             }}
@@ -158,14 +144,14 @@ export default async function Image() {
               fontSize: '52px',
               fontWeight: 400,
               lineHeight: 1.15,
-              color: '#23180F',
+              color: '#29253A',
               letterSpacing: '-0.02em',
               margin: 0,
               fontFamily: 'serif',
             }}
           >
             Somewhere between ‘I don’t know’ and ‘What comes next?’{' '}
-            <span style={{ color: '#C8792C', fontStyle: 'italic' }}>
+            <span style={{ color: '#D97724', fontStyle: 'italic' }}>
               there is a conversation.
             </span>
           </h1>
@@ -174,7 +160,7 @@ export default async function Image() {
             style={{
               fontSize: '20px',
               lineHeight: 1.45,
-              color: '#5B4632',
+              color: '#4C465D',
               margin: 0,
               maxWidth: '960px',
               fontFamily: 'sans-serif',
@@ -185,60 +171,42 @@ export default async function Image() {
           </p>
         </div>
 
-        {/* Bottom bar: Deepak Sir's Photo + Credentials + 5 Pillars */}
+        {/* Bottom bar */}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             width: '100%',
-            borderTop: '1px solid rgba(91, 70, 50, 0.15)',
+            borderTop: '1px solid rgba(41, 37, 58, 0.14)',
             paddingTop: '20px',
-            zIndex: 10,
           }}
         >
-          {/* Founder Identity Card with Actual Photo */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-            {photoDataUri ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={photoDataUri}
-                alt="Deepak Sogani"
-                width="60"
-                height="60"
-                style={{
-                  borderRadius: '50%',
-                  objectFit: 'cover',
-                  border: '2px solid #C8792C',
-                  boxShadow: '0 2px 8px rgba(35, 24, 15, 0.1)',
-                }}
-              />
-            ) : (
-              <div
-                style={{
-                  width: '60px',
-                  height: '60px',
-                  borderRadius: '50%',
-                  backgroundColor: '#FAF0E1',
-                  border: '2px solid #C8792C',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#9B5113',
-                  fontWeight: 700,
-                  fontSize: '20px',
-                  fontFamily: 'sans-serif',
-                }}
-              >
-                DS
-              </div>
-            )}
+            <div
+              style={{
+                width: '60px',
+                height: '60px',
+                borderRadius: '50%',
+                backgroundColor: '#29253A',
+                border: '2px solid #D97724',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#FAF8FF',
+                fontWeight: 700,
+                fontSize: '20px',
+                fontFamily: 'sans-serif',
+              }}
+            >
+              DS
+            </div>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               <span
                 style={{
                   fontSize: '20px',
                   fontWeight: 700,
-                  color: '#23180F',
+                  color: '#29253A',
                   fontFamily: 'serif',
                 }}
               >
@@ -247,7 +215,7 @@ export default async function Image() {
               <span
                 style={{
                   fontSize: '13px',
-                  color: '#786653',
+                  color: '#4C465D',
                   fontFamily: 'sans-serif',
                 }}
               >
@@ -256,7 +224,6 @@ export default async function Image() {
             </div>
           </div>
 
-          {/* 5 Growth Pillars Capsule */}
           <div
             style={{
               display: 'flex',
@@ -265,8 +232,8 @@ export default async function Image() {
               padding: '10px 22px',
               borderRadius: '999px',
               backgroundColor: '#FFFFFF',
-              border: '1px solid rgba(91, 70, 50, 0.16)',
-              boxShadow: '0 2px 6px rgba(35, 24, 15, 0.04)',
+              border: '1px solid rgba(41, 37, 58, 0.14)',
+              boxShadow: '0 2px 6px rgba(41, 37, 58, 0.05)',
             }}
           >
             {['Clarity', 'Confidence', 'Exposure', 'Action', 'Ownership'].map(
@@ -279,14 +246,14 @@ export default async function Image() {
                     style={{
                       fontSize: '13px',
                       fontWeight: 600,
-                      color: '#23180F',
+                      color: '#29253A',
                       fontFamily: 'sans-serif',
                     }}
                   >
                     {pillar}
                   </span>
                   {index < 4 && (
-                    <span style={{ color: '#C8792C', fontSize: '10px' }}>•</span>
+                    <span style={{ color: '#D97724', fontSize: '10px' }}>•</span>
                   )}
                 </div>
               )

@@ -2,8 +2,6 @@
 
 import { useState, useRef } from 'react';
 import Link from 'next/link';
-import Button from '../../components/ui/Button';
-import Arrow from '../../components/ui/Arrow';
 import PageHero from '../../components/ui/PageHero';
 import Captcha from '../../components/Captcha';
 import HoneypotField from '../../components/HoneypotField';
@@ -32,10 +30,19 @@ export default function Contact() {
 
   // Institutional Form State
   const [instForm, setInstForm] = useState({
-    institutionName: '', institutionType: 'School', contactPerson: '',
+    institutionName: '', institutionType: 'school', contactPerson: '',
     designation: '', email: '', phone: '', city: '', state: '',
     studentStrength: '', enquiryNature: '', interestedIn: []
   });
+
+  const handleTabSwitch = (nextTab) => {
+    setActiveTab(nextTab);
+    setStatus({ type: '', message: '' });
+    setHpWebsite('');
+    setCaptchaToken('');
+    generalCaptchaRef.current?.reset();
+    instCaptchaRef.current?.reset();
+  };
 
   const handleGeneralSubmit = async (e) => {
     e.preventDefault();
@@ -75,7 +82,7 @@ export default function Contact() {
       await submitInstitutionalEnquiry({ ...instForm, captchaToken, _hp_website: hpWebsite });
       setStatus({ type: 'success', message: 'Institutional enquiry submitted successfully. Mr. Deepak Sogani will reach out for a discovery conversation.' });
       setInstForm({
-        institutionName: '', institutionType: 'School', contactPerson: '',
+        institutionName: '', institutionType: 'school', contactPerson: '',
         designation: '', email: '', phone: '', city: '', state: '',
         studentStrength: '', enquiryNature: '', interestedIn: []
       });
@@ -164,10 +171,14 @@ export default function Contact() {
       <section className="border-t border-[#e5dfef] bg-[#f5f0ff]">
         <div className="page-x py-14 sm:py-20 md:py-24 max-w-4xl">
           {/* Tab Switcher */}
-          <div className="flex flex-wrap items-center gap-2 mb-6 sm:mb-8">
+          <div role="tablist" aria-label="Contact enquiry type" className="flex flex-wrap items-center gap-2 mb-6 sm:mb-8">
             <button
+              id="contact-tab-general"
               type="button"
-              onClick={() => { setActiveTab('general'); setCaptchaToken(''); generalCaptchaRef.current?.reset(); }}
+              role="tab"
+              aria-selected={activeTab === 'general'}
+              aria-controls="contact-panel-general"
+              onClick={() => handleTabSwitch('general')}
               className={`rounded-full px-5 py-2.5 min-h-[44px] text-xs font-wix-text font-semibold uppercase tracking-[0.05em] transition-colors duration-300 inline-flex items-center justify-center ${
                 activeTab === 'general'
                   ? 'bg-[#29253a] text-white'
@@ -177,8 +188,12 @@ export default function Contact() {
               General Message
             </button>
             <button
+              id="contact-tab-institutional"
               type="button"
-              onClick={() => { setActiveTab('institutional'); setCaptchaToken(''); instCaptchaRef.current?.reset(); }}
+              role="tab"
+              aria-selected={activeTab === 'institutional'}
+              aria-controls="contact-panel-institutional"
+              onClick={() => handleTabSwitch('institutional')}
               className={`rounded-full px-5 py-2.5 min-h-[44px] text-xs font-wix-text font-semibold uppercase tracking-[0.05em] transition-colors duration-300 inline-flex items-center justify-center ${
                 activeTab === 'institutional'
                   ? 'bg-[#29253a] text-white'
@@ -192,23 +207,27 @@ export default function Contact() {
           {/* Form Card */}
           <div className="rounded-[28px] border border-[#e5dfef] bg-white p-6 sm:p-8 md:p-12 shadow-[0_14px_40px_rgba(41,37,58,0.05)]">
             {status.message && (
-              <div className={`mb-6 sm:mb-8 p-4 rounded-xl text-sm ${
-                status.type === 'success' 
-                  ? 'bg-paper-2 border border-line text-ink' 
-                  : 'bg-signal-soft border border-signal/30 text-signal'
-              }`}>
+              <div
+                role={status.type === 'error' ? 'alert' : 'status'}
+                className={`mb-6 sm:mb-8 p-4 rounded-xl text-sm ${
+                  status.type === 'success' 
+                    ? 'bg-paper-2 border border-line text-ink' 
+                    : 'bg-signal-soft border border-signal/30 text-signal'
+                }`}
+              >
                 {status.message}
               </div>
             )}
 
             {/* General Form */}
             {activeTab === 'general' && (
-              <form onSubmit={handleGeneralSubmit} className="space-y-5 sm:space-y-6">
-                <HoneypotField value={hpWebsite} onChange={(e) => setHpWebsite(e.target.value)} />
+              <form id="contact-panel-general" role="tabpanel" aria-labelledby="contact-tab-general" onSubmit={handleGeneralSubmit} className="space-y-5 sm:space-y-6">
+                <HoneypotField value={hpWebsite} onChange={(val) => setHpWebsite(val)} />
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
                   <div>
-                    <label className="field-label">Name <span className="text-signal">*</span></label>
+                    <label htmlFor="contact-general-name" className="field-label">Name <span className="text-signal">*</span></label>
                     <input 
+                      id="contact-general-name"
                       type="text" 
                       required 
                       value={generalForm.name}
@@ -218,8 +237,9 @@ export default function Contact() {
                     />
                   </div>
                   <div>
-                    <label className="field-label">Email <span className="text-signal">*</span></label>
+                    <label htmlFor="contact-general-email" className="field-label">Email <span className="text-signal">*</span></label>
                     <input 
+                      id="contact-general-email"
                       type="email" 
                       required 
                       value={generalForm.email}
@@ -232,8 +252,9 @@ export default function Contact() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
                   <div>
-                    <label className="field-label">Phone <span className="text-muted font-normal">(Optional)</span></label>
+                    <label htmlFor="contact-general-phone" className="field-label">Phone <span className="text-muted font-normal">(Optional)</span></label>
                     <input 
+                      id="contact-general-phone"
                       type="tel" 
                       value={generalForm.phone}
                       onChange={(e) => setGeneralForm({ ...generalForm, phone: e.target.value })}
@@ -242,9 +263,11 @@ export default function Contact() {
                     />
                   </div>
                   <div>
-                    <label className="field-label">Subject</label>
+                    <label htmlFor="contact-general-subject" className="field-label">Subject <span className="text-signal">*</span></label>
                     <input 
+                      id="contact-general-subject"
                       type="text" 
+                      required
                       value={generalForm.subject}
                       onChange={(e) => setGeneralForm({ ...generalForm, subject: e.target.value })}
                       placeholder="e.g. Conversation inquiry"
@@ -254,8 +277,9 @@ export default function Contact() {
                 </div>
 
                 <div>
-                  <label className="field-label">Message <span className="text-signal">*</span></label>
+                  <label htmlFor="contact-general-message" className="field-label">Message <span className="text-signal">*</span></label>
                   <textarea 
+                    id="contact-general-message"
                     rows="4" 
                     required 
                     value={generalForm.message}
@@ -281,8 +305,8 @@ export default function Contact() {
 
             {/* Institutional Form */}
             {activeTab === 'institutional' && (
-              <form onSubmit={handleInstitutionalSubmit} className="space-y-5 sm:space-y-6">
-                <HoneypotField value={hpWebsite} onChange={(e) => setHpWebsite(e.target.value)} />
+              <form id="contact-panel-institutional" role="tabpanel" aria-labelledby="contact-tab-institutional" onSubmit={handleInstitutionalSubmit} className="space-y-5 sm:space-y-6">
+                <HoneypotField value={hpWebsite} onChange={(val) => setHpWebsite(val)} />
                 <div className="mb-6 sm:mb-8 border-b border-line pb-5 sm:pb-6">
                   <h2 className="font-serif text-[1.5rem] sm:text-[1.75rem] text-ink mb-2">Institutional Partnership Enquiry</h2>
                   <p className="text-xs sm:text-sm text-muted">For schools, colleges and universities interested in our 90-day pilot framework.</p>
@@ -290,8 +314,9 @@ export default function Contact() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
                   <div>
-                    <label className="field-label">Institution Name <span className="text-signal">*</span></label>
+                    <label htmlFor="contact-inst-name" className="field-label">Institution Name <span className="text-signal">*</span></label>
                     <input 
+                      id="contact-inst-name"
                       type="text" 
                       required 
                       value={instForm.institutionName}
@@ -301,8 +326,9 @@ export default function Contact() {
                     />
                   </div>
                   <div>
-                    <label className="field-label">Institution Type</label>
+                    <label htmlFor="contact-inst-type" className="field-label">Institution Type</label>
                     <select 
+                      id="contact-inst-type"
                       value={instForm.institutionType}
                       onChange={(e) => setInstForm({ ...instForm, institutionType: e.target.value })}
                       className="field bg-paper"
@@ -317,8 +343,9 @@ export default function Contact() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
                   <div>
-                    <label className="field-label">Contact Person <span className="text-signal">*</span></label>
+                    <label htmlFor="contact-inst-person" className="field-label">Contact Person <span className="text-signal">*</span></label>
                     <input 
+                      id="contact-inst-person"
                       type="text" 
                       required 
                       value={instForm.contactPerson}
@@ -328,8 +355,9 @@ export default function Contact() {
                     />
                   </div>
                   <div>
-                    <label className="field-label">Designation</label>
+                    <label htmlFor="contact-inst-designation" className="field-label">Designation</label>
                     <input 
+                      id="contact-inst-designation"
                       type="text" 
                       value={instForm.designation}
                       onChange={(e) => setInstForm({ ...instForm, designation: e.target.value })}
@@ -341,8 +369,9 @@ export default function Contact() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
                   <div>
-                    <label className="field-label">Email <span className="text-signal">*</span></label>
+                    <label htmlFor="contact-inst-email" className="field-label">Email <span className="text-signal">*</span></label>
                     <input 
+                      id="contact-inst-email"
                       type="email" 
                       required 
                       value={instForm.email}
@@ -352,8 +381,9 @@ export default function Contact() {
                     />
                   </div>
                   <div>
-                    <label className="field-label">Phone <span className="text-signal">*</span></label>
+                    <label htmlFor="contact-inst-phone" className="field-label">Phone <span className="text-signal">*</span></label>
                     <input 
+                      id="contact-inst-phone"
                       type="tel" 
                       required 
                       value={instForm.phone}
@@ -366,8 +396,9 @@ export default function Contact() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
                   <div>
-                    <label className="field-label">City, State</label>
+                    <label htmlFor="contact-inst-city" className="field-label">City, State</label>
                     <input 
+                      id="contact-inst-city"
                       type="text" 
                       value={instForm.city}
                       onChange={(e) => setInstForm({ ...instForm, city: e.target.value })}
@@ -376,8 +407,9 @@ export default function Contact() {
                     />
                   </div>
                   <div>
-                    <label className="field-label">Approximate Student Strength</label>
+                    <label htmlFor="contact-inst-strength" className="field-label">Approximate Student Strength</label>
                     <input 
+                      id="contact-inst-strength"
                       type="text" 
                       value={instForm.studentStrength}
                       onChange={(e) => setInstForm({ ...instForm, studentStrength: e.target.value })}
@@ -388,24 +420,29 @@ export default function Contact() {
                 </div>
 
                 <div>
-                  <label className="field-label mb-3">Interested In (Select all that apply)</label>
+                  <span className="field-label mb-3 block">Interested In (Select all that apply)</span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
-                    {INTEREST_OPTIONS.map((item, i) => (
-                      <label key={i} className="flex items-center gap-3 text-xs md:text-sm text-ink-2 bg-paper-2 p-3 rounded-xl border border-line cursor-pointer hover:border-ink">
-                        <input 
-                          type="checkbox" 
-                          onChange={() => toggleInterest(item)}
-                          className="accent-[#5B4632] h-4 w-4" 
-                        />
-                        <span>{item}</span>
-                      </label>
-                    ))}
+                    {INTEREST_OPTIONS.map((item) => {
+                      const slug = item.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                      return (
+                        <label key={slug} className="flex items-center gap-3 text-xs md:text-sm text-ink-2 bg-paper-2 p-3 rounded-xl border border-line cursor-pointer hover:border-ink">
+                          <input 
+                            type="checkbox"
+                            checked={instForm.interestedIn.includes(slug)}
+                            onChange={() => toggleInterest(item)}
+                            className="accent-[#5B4632] h-4 w-4" 
+                          />
+                          <span>{item}</span>
+                        </label>
+                      );
+                    })}
                   </div>
                 </div>
 
                 <div>
-                  <label className="field-label">Nature of Enquiry <span className="text-signal">*</span></label>
+                  <label htmlFor="contact-inst-nature" className="field-label">Nature of Enquiry <span className="text-signal">*</span></label>
                   <textarea 
+                    id="contact-inst-nature"
                     rows="4" 
                     required 
                     value={instForm.enquiryNature}

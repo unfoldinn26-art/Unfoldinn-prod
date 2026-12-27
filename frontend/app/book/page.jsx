@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useEffect, useRef, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   submitBooking,
@@ -17,7 +17,7 @@ import { openCashfreeCheckout } from '../../lib/cashfreeClient';
 import { useUserAuth } from '../../context/UserAuthContext';
 import InteractiveAuthCards from '../../components/InteractiveAuthCards';
 import AppleSlotPicker from '../../components/AppleSlotPicker';
-import { getIstTodayIso, formatIstDateDisplay, STANDARD_TIME_SLOTS } from '../../lib/istDate';
+import { formatIstDateDisplay, STANDARD_TIME_SLOTS } from '../../lib/istDate';
 import {
   ArrowRight,
   ArrowLeft,
@@ -26,15 +26,12 @@ import {
   ShieldCheck,
   CreditCard,
   Calendar,
-  Clock,
   Sparkles,
   Tag,
   Check,
   Edit3,
-  RefreshCw,
   Video,
   Mail,
-  Phone,
   UserCheck
 } from 'lucide-react';
 
@@ -48,21 +45,21 @@ const TOPIC_PROMPTS = [
   'Finding direction when feeling stuck'
 ];
 
+const TOPIC_SLUG_MAP = {
+  setbacks: 'Finding direction after setbacks or feeling behind',
+  family: 'Handling family expectations',
+  stuck: 'Finding direction when feeling stuck',
+  confidence: 'Confidence or communication',
+  exposure: 'How to make better use of college life',
+  decisions: 'Confusion about stream, course or career',
+  transition: 'Preparing for work or interviews'
+};
+
 const FOLLOWUP_PROMPTS = [
   'Review progress on my last 7-day step',
   'Hit a roadblock since our last conversation',
   'Go deeper on the same goal',
   'New decision or opportunity came up'
-];
-
-const TIME_SLOTS = [
-  '10:00 AM – 10:45 AM (Morning)',
-  '11:00 AM – 11:45 AM (Late Morning)',
-  '02:00 PM – 02:45 PM (Afternoon)',
-  '03:30 PM – 04:15 PM (Late Afternoon)',
-  '05:00 PM – 05:45 PM (Evening)',
-  '06:15 PM – 07:00 PM (Evening)',
-  '07:30 PM – 08:15 PM (Night)'
 ];
 
 const BOOKING_STEPS = [
@@ -72,8 +69,10 @@ const BOOKING_STEPS = [
   { id: 'confirm', label: 'Confirm', title: 'Review & confirm your conversation' }
 ];
 
-export default function BookPage() {
+function BookPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const topicParam = (searchParams.get('topic') || '').trim();
   const {
     user,
     loading: authLoading,
@@ -82,32 +81,12 @@ export default function BookPage() {
     remainingCredits,
     activeSubscription,
     sessionCount,
-    loginWithGoogle,
-    loginWithEmail,
-    registerWithEmail,
-    requestEmailOtp,
-    verifyEmailOtpAndLogin,
     refreshUser
   } = useUserAuth();
 
   const isSubmittingRef = useRef(false);
   const currentIdempotencyKeyRef = useRef(null);
-
-  // Auth gate state (when user is not signed in)
-  const [authMode, setAuthMode] = useState('login');
-  const [authName, setAuthName] = useState('');
-  const [authEmail, setAuthEmail] = useState('');
-  const [authPassword, setAuthPassword] = useState('');
-  const [authOtpStep, setAuthOtpStep] = useState(false);
-  const [authOtpCode, setAuthOtpCode] = useState('');
-  const [authOtpPurpose, setAuthOtpPurpose] = useState('register');
-  const [authOtpInfoMsg, setAuthOtpInfoMsg] = useState('');
-  const [authResendCooldown, setAuthResendCooldown] = useState(0);
-  const [authSubmitting, setAuthSubmitting] = useState(false);
-  const [authError, setAuthError] = useState('');
-  const [captchaToken, setCaptchaToken] = useState('');
-  const [captchaResetKey, setCaptchaResetKey] = useState(0);
-  const [hpWebsite, setHpWebsite] = useState('');
+  const topicPrefilledRef = useRef(false);
 
   // Interactive step-by-step booking state (ONLY session-specific questions!)
   const [stepIdx, setStepIdx] = useState(0);
@@ -117,6 +96,7 @@ export default function BookPage() {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, [stepIdx]);
+
   const [sessionForm, setSessionForm] = useState({
     topic: '',
     usefulGoal: '',
@@ -125,6 +105,14 @@ export default function BookPage() {
     aiNotesConsent: false,
     bookingPolicyConsent: false
   });
+
+  // Pre-fill topic from ?topic= homepage Clarity Prompt links once
+  useEffect(() => {
+    if (!topicParam || topicPrefilledRef.current) return;
+    topicPrefilledRef.current = true;
+    const mapped = TOPIC_SLUG_MAP[topicParam.toLowerCase()] || topicParam.slice(0, 200);
+    setSessionForm((prev) => (prev.topic ? prev : { ...prev, topic: mapped }));
+  }, [topicParam]);
 
   const [selectedBookingFactor, setSelectedBookingFactor] = useState('SINGLE_SESSION');
   const [paymentConfig, setPaymentConfig] = useState({
@@ -140,6 +128,8 @@ export default function BookPage() {
   // Live slot availability
   const [slotStatusMap, setSlotStatusMap] = useState({});
   const [slotsLoading, setSlotsLoading] = useState(false);
+  const [slotsError, setSlotsError] = useState('');
+  const [slotsRetryKey, setSlotsRetryKey] = useState(0);
   const [lastSession, setLastSession] = useState(null);
 
   // Coupon state
@@ -157,6 +147,11 @@ export default function BookPage() {
     confirmedBooking: null
   });
 
+  // Clear idempotency key when booking inputs affecting order/slot change
+  useEffect(() => {
+    currentIdempotencyKeyRef.current = null;
+  }, [sessionForm.preferredDate, sessionForm.preferredTime, selectedBookingFactor, appliedCoupon?.code]);
+
   // Redirect logged-in users who haven't completed 1-time onboarding
   useEffect(() => {
     if (!authLoading && isAuthenticated && !isOnboarded) {
@@ -164,16 +159,7 @@ export default function BookPage() {
     }
   }, [authLoading, isAuthenticated, isOnboarded, router]);
 
-  // Cooldown timer for OTP resend
-  useEffect(() => {
-    if (authResendCooldown <= 0) return;
-    const t = setInterval(() => setAuthResendCooldown((c) => Math.max(0, c - 1)), 1000);
-    return () => clearInterval(t);
-  }, [authResendCooldown]);
-
-  // Load payment config & plans (+ previous session context for returning mentees)
-  useEffect(() => {
-    if (!isAuthenticated) return;
+  const loadPaymentConfig = () => {
     getPaymentConfig()
       .then((res) => {
         if (res?.data) {
@@ -188,107 +174,67 @@ export default function BookPage() {
         }
       })
       .catch(() => null);
+  };
+
+  // Load payment config & plans (+ previous session context for returning mentees)
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    getPaymentConfig()
+      .then((res) => {
+        if (cancelled || !res?.data) return;
+        setPaymentConfig(res.data);
+        if (remainingCredits > 0) {
+          setSelectedBookingFactor('CREDIT');
+        } else if (res.data.canBookFreeSession) {
+          setSelectedBookingFactor('FREE_INTRO');
+        } else {
+          setSelectedBookingFactor('SINGLE_SESSION');
+        }
+      })
+      .catch(() => null);
 
     if ((sessionCount || 0) > 0) {
       getMySessionsAndSubscriptions()
         .then((res) => {
+          if (cancelled) return;
           const prev = (res?.sessions || []).find((s) => s.status !== 'cancelled');
           if (prev) setLastSession(prev);
         })
         .catch(() => null);
     }
+    return () => {
+      cancelled = true;
+    };
   }, [isAuthenticated, remainingCredits, sessionCount]);
 
   // Fetch live available slots whenever preferredDate changes
   useEffect(() => {
     if (!sessionForm.preferredDate) return;
+    let cancelled = false;
     setSlotsLoading(true);
+    setSlotsError('');
     getAvailableBookingSlots(sessionForm.preferredDate)
       .then((res) => {
+        if (cancelled) return;
         const map = {};
         for (const item of res?.data?.slots || []) {
           map[item.slot] = item;
         }
         setSlotStatusMap(map);
       })
-      .catch(() => setSlotStatusMap({}))
-      .finally(() => setSlotsLoading(false));
-  }, [sessionForm.preferredDate]);
-
-  // Auth Handlers
-  const handleGoogleSuccess = async (credential) => {
-    setAuthError('');
-    setAuthSubmitting(true);
-    try {
-      const res = await loginWithGoogle(credential);
-      if (!res?.user?.onboardingCompleted) {
-        router.push('/onboarding?next=/book');
-      }
-    } catch (err) {
-      setAuthError(err.message || 'Google sign-in failed');
-    } finally {
-      setAuthSubmitting(false);
-    }
-  };
-
-  const handleAuthSubmit = async (e) => {
-    e.preventDefault();
-    setAuthError('');
-    setAuthSubmitting(true);
-    try {
-      let res;
-      if (authMode === 'register') {
-        res = await registerWithEmail({
-          name: authName,
-          email: authEmail,
-          password: authPassword,
-          captchaToken,
-          _hp_website: hpWebsite
-        });
-      } else {
-        res = await loginWithEmail({
-          email: authEmail,
-          password: authPassword,
-          _hp_website: hpWebsite
-        });
-      }
-      if (res?.requiresOtp) {
-        setAuthOtpStep(true);
-        setAuthOtpPurpose(res.purpose || (authMode === 'register' ? 'register' : 'login_2fa'));
-        setAuthOtpInfoMsg(res.message || `Enter the 6-digit code sent to ${authEmail}`);
-        setAuthResendCooldown(res.retryAfterSeconds || 45);
-        setCaptchaResetKey((k) => k + 1);
-      } else if (!res?.user?.onboardingCompleted) {
-        router.push('/onboarding?next=/book');
-      }
-    } catch (err) {
-      setAuthError(err.message || 'Authentication failed');
-      setCaptchaResetKey((k) => k + 1);
-    } finally {
-      setAuthSubmitting(false);
-    }
-  };
-
-  const handleVerifyOtp = async (e) => {
-    e.preventDefault();
-    setAuthError('');
-    setAuthSubmitting(true);
-    try {
-      const res = await verifyEmailOtpAndLogin({
-        email: authEmail,
-        otp: authOtpCode,
-        name: authName,
-        password: authPassword
+      .catch((err) => {
+        if (cancelled) return;
+        setSlotStatusMap({});
+        setSlotsError(err?.message || 'Could not load live slot availability. Please retry.');
+      })
+      .finally(() => {
+        if (!cancelled) setSlotsLoading(false);
       });
-      if (!res?.user?.onboardingCompleted) {
-        router.push('/onboarding?next=/book');
-      }
-    } catch (err) {
-      setAuthError(err.message || 'Invalid verification code');
-    } finally {
-      setAuthSubmitting(false);
-    }
-  };
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionForm.preferredDate, slotsRetryKey]);
 
   // Coupon handler
   const handleApplyCoupon = async () => {
@@ -442,10 +388,9 @@ export default function BookPage() {
       });
     } finally {
       isSubmittingRef.current = false;
+      setStatus((s) => (s.success || s.error ? s : { ...s, loading: false }));
     }
   };
-
-  const todayIso = getIstTodayIso();
 
   if (authLoading) {
     return (
@@ -521,10 +466,10 @@ export default function BookPage() {
                 <MessageCircle size={14} className="text-[#D97724]" /> +91 77372 20724
               </a>
               <a
-                href="mailto:secondinnings136@gmail.com"
+                href="mailto:unfoldinn26@gmail.com"
                 className="inline-flex items-center gap-1.5 font-medium text-[#29253a] dark:text-slate-200 hover:text-[#D97724] transition-colors"
               >
-                <Mail size={14} className="text-[#765c9c]" /> secondinnings136@gmail.com
+                <Mail size={14} className="text-[#765c9c]" /> unfoldinn26@gmail.com
               </a>
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck size={14} className="text-emerald-600" /> DPDP Act 2023 Compliant
@@ -576,7 +521,13 @@ export default function BookPage() {
               <div className="flex items-center gap-2 text-slate-700 dark:text-slate-200">
                 <Calendar size={14} className="text-[#D97724]" />
                 <span>
-                  {b.preferredDate ? new Date(b.preferredDate).toLocaleDateString('en-IN', { dateStyle: 'medium' }) : sessionForm.preferredDate}
+                  {b.preferredDate
+                    ? formatIstDateDisplay(String(b.preferredDate).slice(0, 10), {
+                        weekday: 'short',
+                        month: 'short',
+                        includeYear: true
+                      })
+                    : sessionForm.preferredDate}
                   {' · '}
                   {b.preferredTime || sessionForm.preferredTime}
                 </span>
@@ -585,7 +536,7 @@ export default function BookPage() {
                 <a
                   href={b.meetingLink}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 text-[#2E2A45] dark:text-amber-300 font-semibold underline"
                 >
                   <Video size={14} /> Join Google Meet Link
@@ -605,9 +556,21 @@ export default function BookPage() {
               type="button"
               onClick={() => {
                 setStatus({ loading: false, success: false, error: null, confirmedBooking: null });
-                setSessionForm({ topic: '', usefulGoal: '', preferredDate: '', preferredTime: '', aiNotesConsent: false });
+                setSessionForm({
+                  topic: '',
+                  usefulGoal: '',
+                  preferredDate: '',
+                  preferredTime: '',
+                  aiNotesConsent: false,
+                  bookingPolicyConsent: false
+                });
+                setAppliedCoupon(null);
+                setCouponInput('');
+                setCouponError('');
+                setShowCouponBox(false);
                 setStepIdx(0);
                 currentIdempotencyKeyRef.current = null;
+                loadPaymentConfig();
               }}
               className="flex-1 py-3 rounded-2xl border border-slate-200 dark:border-white/15 text-slate-700 dark:text-slate-200 text-sm font-semibold"
             >
@@ -627,7 +590,7 @@ export default function BookPage() {
       <div className="mx-auto max-w-[1180px] grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
         {/* Left Sidebar: Saved 1-Time Profile + Session Info */}
         <aside className="lg:col-span-5 space-y-5">
-          <div className="rounded-3xl bg-white dark:bg-[#1B182C] border border-[#e8e2f2] dark:border-white/10 p-6 space-y-4 shadow-xs">
+          <div className="rounded-3xl bg-white dark:bg-[#1B182C] border border-[#e8e2f2] dark:border-white/10 p-6 space-y-4 shadow-sm">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-emerald-700 dark:text-emerald-400 font-bold">
                 <UserCheck size={14} /> 1-Time Profile Verified
@@ -699,10 +662,10 @@ export default function BookPage() {
                 <MessageCircle size={13} className="text-[#D97724]" /> +91 77372 20724
               </a>
               <a
-                href="mailto:secondinnings136@gmail.com"
+                href="mailto:unfoldinn26@gmail.com"
                 className="inline-flex items-center gap-1.5 hover:text-[#D97724] transition-colors"
               >
-                <Mail size={13} className="text-[#765c9c]" /> secondinnings136@gmail.com
+                <Mail size={13} className="text-[#765c9c]" /> unfoldinn26@gmail.com
               </a>
             </div>
           </div>
@@ -733,12 +696,6 @@ export default function BookPage() {
           <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#1E1B2E] dark:text-white leading-snug">
             {dynamicTitle}
           </h1>
-
-          {status.error && (
-            <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-medium">
-              {status.error}
-            </div>
-          )}
 
           {/* CARD 1: TOPIC (Includes previous-session continuity for Session #2+) */}
           {currentStep.id === 'topic' && (
@@ -798,7 +755,7 @@ export default function BookPage() {
                       }}
                       className={`p-3.5 rounded-2xl border-2 text-left text-xs sm:text-sm font-medium transition-all flex items-start justify-between gap-2 ${
                         active
-                          ? 'border-[#D97724] bg-amber-50/70 dark:bg-[#D97724]/15 text-[#1E1B2E] dark:text-white shadow-xs'
+                          ? 'border-[#D97724] bg-amber-50/70 dark:bg-[#D97724]/15 text-[#1E1B2E] dark:text-white shadow-sm'
                           : 'border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:border-[#2E2A45]/40'
                       }`}
                     >
@@ -856,6 +813,8 @@ export default function BookPage() {
               slotStatusMap={slotStatusMap}
               slots={STANDARD_TIME_SLOTS}
               loading={slotsLoading}
+              error={slotsError}
+              onRetry={() => setSlotsRetryKey((k) => k + 1)}
             />
           )}
 
@@ -1114,5 +1073,19 @@ export default function BookPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function BookPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-[70vh] flex items-center justify-center">
+          <div className="w-8 h-8 border-2 border-[#2E2A45] border-t-transparent rounded-full animate-spin" />
+        </div>
+      }
+    >
+      <BookPageContent />
+    </Suspense>
   );
 }

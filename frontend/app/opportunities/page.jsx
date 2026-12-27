@@ -3,10 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Button from '../../components/ui/Button';
-import Arrow from '../../components/ui/Arrow';
 import PageHero from '../../components/ui/PageHero';
-import SectionHead from '../../components/ui/SectionHead';
-import { Reveal, RevealGroup, RevealItem } from '../../components/ui/Reveal';
+import { RevealGroup, RevealItem } from '../../components/ui/Reveal';
 import { getOpportunities } from '../../lib/api';
 
 const categories = [
@@ -204,31 +202,34 @@ export default function OpportunitiesPage() {
   const [expandedId, setExpandedId] = useState(null);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const catQuery = activeCategory === 'All' ? undefined : activeCategory.toLowerCase().replace(/ /g, '-');
+
     async function fetchOpps() {
       try {
-        const catQuery = activeCategory === 'All' ? undefined : activeCategory.toLowerCase().replace(/ /g, '-');
-        const data = await getOpportunities({ category: catQuery });
-        if (Array.isArray(data) && data.length > 0) {
-          setOpportunities(data);
+        const res = await getOpportunities({ category: catQuery }, { signal: controller.signal });
+        const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
+        if (controller.signal.aborted) return;
+        if (list.length > 0) {
+          setOpportunities(list);
+        } else if (activeCategory === 'All') {
+          setOpportunities(CURATED_OPPORTUNITIES);
         } else {
-          if (activeCategory === 'All') {
-            setOpportunities(CURATED_OPPORTUNITIES);
-          } else {
-            const slug = activeCategory.toLowerCase().replace(/ /g, '-');
-            const filtered = CURATED_OPPORTUNITIES.filter(o => o.category === slug);
-            setOpportunities(filtered.length > 0 ? filtered : CURATED_OPPORTUNITIES);
-          }
+          const filtered = CURATED_OPPORTUNITIES.filter((o) => o.category === catQuery);
+          setOpportunities(filtered.length > 0 ? filtered : CURATED_OPPORTUNITIES);
         }
       } catch (error) {
+        if (error?.name === 'AbortError' || controller.signal.aborted) return;
         if (activeCategory === 'All') {
           setOpportunities(CURATED_OPPORTUNITIES);
         } else {
-          const slug = activeCategory.toLowerCase().replace(/ /g, '-');
-          setOpportunities(CURATED_OPPORTUNITIES.filter(o => o.category === slug));
+          setOpportunities(CURATED_OPPORTUNITIES.filter((o) => o.category === catQuery));
         }
       }
     }
+
     fetchOpps();
+    return () => controller.abort();
   }, [activeCategory]);
 
   return (

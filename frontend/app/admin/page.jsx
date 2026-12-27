@@ -3,22 +3,19 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { 
-  Calendar, 
-  Briefcase, 
-  FileText, 
-  Mail, 
-  Building2, 
-  MessageSquareQuote, 
-  Users, 
-  Clock, 
+import {
+  Calendar,
+  Briefcase,
+  FileText,
+  Mail,
+  Building2,
+  Clock,
   AlertCircle,
   CreditCard,
   ArrowRight,
   ArrowUpRight,
   PlusCircle,
   CheckCircle,
-  
   ShieldCheck,
   Video,
   Link2,
@@ -33,10 +30,13 @@ import {
   getGoogleConnectUrl,
   disconnectGoogleIntegration
 } from '../../lib/adminApi';
+import { useAdminContext } from '../../components/admin/AdminShell';
 import StatsCard from '../../components/admin/StatsCard';
 import StatusBadge from '../../components/admin/StatusBadge';
 
 export default function AdminDashboard() {
+  const { admin } = useAdminContext();
+  const isSuperadmin = admin?.role === 'superadmin';
   const [data, setData] = useState(null);
   const [paymentConfig, setPaymentConfig] = useState(null);
   const [googleStatus, setGoogleStatus] = useState(null);
@@ -105,15 +105,8 @@ export default function AdminDashboard() {
     setGoogleActionLoading(true);
     setGoogleNotice(null);
     try {
-      let preferredRedirectUri = '';
-      if (typeof window !== 'undefined') {
-        const host = window.location.hostname;
-        if (host === 'localhost' || host === '127.0.0.1') {
-          preferredRedirectUri = 'http://localhost:5000/api/admin/google/callback';
-        } else {
-          preferredRedirectUri = 'https://www.unfoldinn.com/api/admin/google/callback';
-        }
-      }
+      const preferredRedirectUri =
+        typeof window !== 'undefined' ? `${window.location.origin}/api/admin/google/callback` : '';
       const res = await getGoogleConnectUrl(preferredRedirectUri);
       const authUrl = res?.authUrl || res?.data?.authUrl;
       if (authUrl) {
@@ -232,7 +225,7 @@ export default function AdminDashboard() {
               <span>Founder&apos;s Console • Live Overview</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-serif font-bold text-white tracking-tight">
-              Welcome, Mr. Deepak Sogani
+              Welcome, {admin?.name || 'Admin'}
             </h1>
             <p className="text-sm text-slate-300 mt-1.5 max-w-2xl leading-relaxed">
               Manage 1-on-1 mentoring bookings, Google Meet sessions, post-session continuity summaries, fee rules, and discount coupons from one unified workspace.
@@ -311,6 +304,7 @@ export default function AdminDashboard() {
         >
           <span>{googleNotice.message}</span>
           <button
+            type="button"
             onClick={() => setGoogleNotice(null)}
             className="text-xs font-mono uppercase font-semibold underline shrink-0"
           >
@@ -319,7 +313,7 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+      <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-5">
         <div className="flex items-start gap-4">
           <div
             className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
@@ -362,7 +356,11 @@ export default function AdminDashboard() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {googleStatus?.connected ? (
+          {!isSuperadmin ? (
+            <span className="px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-[11px] font-mono text-slate-600">
+              Superadmin required to connect/disconnect
+            </span>
+          ) : googleStatus?.connected ? (
             <>
               <button
                 type="button"
@@ -388,7 +386,7 @@ export default function AdminDashboard() {
               type="button"
               disabled={googleActionLoading}
               onClick={handleConnectGoogle}
-              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-2 shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-2 shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
             >
               <Video className="w-4 h-4" />
               <span>
@@ -403,89 +401,88 @@ export default function AdminDashboard() {
 
       {/* Primary KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        <StatsCard 
-          icon={Calendar} 
-          title="Total Bookings" 
-          value={stats.totalBookings} 
+        <StatsCard
+          icon={Calendar}
+          title="Total Bookings"
+          value={stats.totalBookings}
           badge={`${stats.confirmedBookings} Confirmed`}
           subtitle="Click to manage sessions & Meet links"
-          variant="navy" 
+          variant="navy"
           onClick={() => router.push('/admin/bookings')}
         />
-        <StatsCard 
-          icon={Clock} 
-          title="Pending Sessions" 
-          value={stats.pendingBookings} 
+        <StatsCard
+          icon={Clock}
+          title="Pending Sessions"
+          value={stats.pendingBookings}
           subtitle={stats.pendingBookings > 0 ? 'Requires slot confirmation' : 'All sessions confirmed!'}
-          variant="amber" 
+          variant="amber"
           onClick={() => router.push('/admin/bookings')}
         />
-        <StatsCard 
-          icon={CreditCard} 
-          title="Session Fee & Rules" 
-          value={isFeeActive ? `₹${currentFee}` : firstSessionFree ? '1st Free' : `₹${currentFee}`} 
+        <StatsCard
+          icon={CreditCard}
+          title="Session Fee & Rules"
+          value={isFeeActive ? `₹${currentFee}` : firstSessionFree ? '1st Free' : `₹${currentFee}`}
           badge={limitOneFree ? 'Max 1 Free/User' : 'Unlimited Free'}
           subtitle={
             isFeeActive
               ? `Paid mode ON • Session #2+ ₹${currentFee}`
               : `1st Intro Free • Session #2+ ₹${currentFee} or Coupon`
           }
-          variant="teal" 
+          variant="teal"
           onClick={() => router.push('/admin/payments')}
         />
-        <StatsCard 
-          icon={AlertCircle} 
-          title="Support & Bug Desk" 
-          value={stats.openSupport || stats.totalSupport || 0} 
+        <StatsCard
+          icon={AlertCircle}
+          title="Support & Bug Desk"
+          value={stats.openSupport || stats.totalSupport || 0}
           badge={stats.openSupport > 0 ? `${stats.openSupport} Open` : '0 Open'}
           subtitle="Website issue & support tickets"
-          variant={stats.openSupport > 0 ? 'coral' : 'white'} 
+          variant={stats.openSupport > 0 ? 'coral' : 'white'}
           onClick={() => router.push('/admin/support')}
         />
       </div>
 
       {/* Secondary Metric Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatsCard 
-          icon={Mail} 
-          title="Mentoring Inquiries" 
-          value={stats.totalContacts} 
+        <StatsCard
+          icon={Mail}
+          title="Mentoring Inquiries"
+          value={stats.totalContacts}
           badge={stats.newContacts > 0 ? `${stats.newContacts} New` : undefined}
           subtitle="Contact form messages"
-          variant="white" 
+          variant="white"
           onClick={() => router.push('/admin/contacts')}
         />
-        <StatsCard 
-          icon={Building2} 
-          title="Institutional Enquiries" 
-          value={stats.institutionalEnquiries} 
+        <StatsCard
+          icon={Building2}
+          title="Institutional Enquiries"
+          value={stats.institutionalEnquiries}
           subtitle="Schools, colleges & orgs"
-          variant="white" 
+          variant="white"
           onClick={() => router.push('/admin/institutions')}
         />
-        <StatsCard 
-          icon={Briefcase} 
-          title="Curated Opportunities" 
-          value={stats.activeOpportunities} 
+        <StatsCard
+          icon={Briefcase}
+          title="Curated Opportunities"
+          value={stats.activeOpportunities}
           subtitle="Live fellowships & programs"
-          variant="white" 
+          variant="white"
           onClick={() => router.push('/admin/opportunities')}
         />
-        <StatsCard 
-          icon={FileText} 
-          title="Framework Articles" 
-          value={stats.publishedResources} 
+        <StatsCard
+          icon={FileText}
+          title="Framework Articles"
+          value={stats.publishedResources}
           subtitle="Published mentoring guides"
-          variant="white" 
+          variant="white"
           onClick={() => router.push('/admin/resources')}
         />
       </div>
 
       {/* Main Tables Row: Recent Bookings (7 cols) & Inquiries/Support (5 cols) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-7">
-        
         {/* Recent Bookings (7 cols) */}
-        <div className="xl:col-span-7 bg-white rounded-2xl shadow-xs border border-slate-200/90 overflow-hidden flex flex-col">
+        <div className="xl:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200/90 overflow-hidden flex flex-col">
           <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/60">
             <div>
               <div className="flex items-center gap-2">
@@ -498,8 +495,9 @@ export default function AdminDashboard() {
                 Click any booking to open intake details, Google Meet link, or 9-part session summary
               </p>
             </div>
-            <button 
-              onClick={() => router.push('/admin/bookings')} 
+            <button
+              type="button"
+              onClick={() => router.push('/admin/bookings')}
               className="text-xs font-mono font-bold text-[#B45309] hover:text-[#92400E] flex items-center gap-1 shrink-0 cursor-pointer"
             >
               <span>View All</span>
@@ -522,9 +520,9 @@ export default function AdminDashboard() {
                   recentBookings.map((b) => {
                     const bookingRef = b._id ? `#${String(b._id).slice(-6).toUpperCase()}` : '';
                     return (
-                      <tr 
-                        key={b._id} 
-                        className="hover:bg-amber-50/30 cursor-pointer transition-colors" 
+                      <tr
+                        key={b._id}
+                        className="hover:bg-amber-50/30 cursor-pointer transition-colors"
                         onClick={() => router.push('/admin/bookings')}
                       >
                         <td className="px-5 py-3.5">
@@ -554,10 +552,11 @@ export default function AdminDashboard() {
                             {b.preferredDate
                               ? `${new Date(b.preferredDate).toLocaleDateString('en-IN', {
                                   day: 'numeric',
-                                  month: 'short'
+                                  month: 'short',
+                                  timeZone: 'Asia/Kolkata'
                                 })}${b.preferredTime ? ` • ${b.preferredTime.split(' (')[0]}` : ''}`
                               : b.createdAt
-                              ? `Booked ${new Date(b.createdAt).toLocaleDateString('en-IN')}`
+                              ? `Booked ${new Date(b.createdAt).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}`
                               : '—'}
                           </div>
                         </td>
@@ -573,7 +572,7 @@ export default function AdminDashboard() {
                             </span>
                           ) : b.paymentStatus === 'paid' ? (
                             <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800">
-                              Paid ₹{b.paymentAmount || 0}
+                              {Number(b.paymentAmount) > 0 ? `Paid ₹${b.paymentAmount}` : 'Paid'}
                             </span>
                           ) : b.paymentStatus === 'pending' ? (
                             <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800">
@@ -595,7 +594,7 @@ export default function AdminDashboard() {
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-md bg-emerald-600 text-white font-semibold hover:bg-emerald-700 shadow-2xs"
+                                className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-md bg-emerald-600 text-white font-semibold hover:bg-emerald-700 shadow-sm"
                               >
                                 <Video className="w-3 h-3" />
                                 <span>Join Meet</span>
@@ -620,7 +619,7 @@ export default function AdminDashboard() {
         </div>
 
         {/* Right Column (5 cols): Tabbed Inquiries, Institutions & Support Desk */}
-        <div className="xl:col-span-5 bg-white rounded-2xl shadow-xs border border-slate-200/90 overflow-hidden flex flex-col">
+        <div className="xl:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200/90 overflow-hidden flex flex-col">
           <div className="px-5 pt-3.5 pb-0 border-b border-slate-100 bg-slate-50/60">
             <div className="flex items-center justify-between mb-2">
               <h2 className="font-bold text-slate-900 text-sm">Inquiries &amp; Support Feed</h2>
@@ -782,11 +781,10 @@ export default function AdminDashboard() {
             )}
           </div>
         </div>
-
       </div>
 
       {/* Quick Administrative Actions Bar */}
-      <div className="p-6 bg-white rounded-2xl border border-slate-200/90 shadow-xs">
+      <div className="p-6 bg-white rounded-2xl border border-slate-200/90 shadow-sm">
         <h3 className="text-xs font-mono uppercase tracking-wider text-slate-400 font-bold mb-4">
           Quick Administrative Actions
         </h3>

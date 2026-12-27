@@ -6,11 +6,11 @@ export default function StatsCard({ icon: Icon, title, value, subtitle, badge, v
   const variants = {
     navy: 'bg-gradient-to-br from-[#141E2B] to-[#1D2B3D] text-white border-[#2A3B52] shadow-sm',
     charcoal: 'bg-gradient-to-br from-[#141E2B] to-[#1D2B3D] text-white border-[#2A3B52] shadow-sm',
-    amber: 'bg-gradient-to-br from-amber-50/90 to-orange-50/50 border-amber-200/90 text-slate-900 shadow-xs',
-    teal: 'bg-gradient-to-br from-emerald-50/90 to-teal-50/50 border-emerald-200/90 text-slate-900 shadow-xs',
-    blue: 'bg-gradient-to-br from-blue-50/90 to-indigo-50/50 border-blue-200/90 text-slate-900 shadow-xs',
-    coral: 'bg-gradient-to-br from-rose-50/90 to-red-50/50 border-rose-200/90 text-slate-900 shadow-xs',
-    white: 'bg-white border-slate-200/90 text-slate-900 shadow-xs'
+    amber: 'bg-gradient-to-br from-amber-50/90 to-orange-50/50 border-amber-200/90 text-slate-900 shadow-sm',
+    teal: 'bg-gradient-to-br from-emerald-50/90 to-teal-50/50 border-emerald-200/90 text-slate-900 shadow-sm',
+    blue: 'bg-gradient-to-br from-blue-50/90 to-indigo-50/50 border-blue-200/90 text-slate-900 shadow-sm',
+    coral: 'bg-gradient-to-br from-rose-50/90 to-red-50/50 border-rose-200/90 text-slate-900 shadow-sm',
+    white: 'bg-white border-slate-200/90 text-slate-900 shadow-sm'
   };
 
   const iconStyles = {

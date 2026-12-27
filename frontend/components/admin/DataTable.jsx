@@ -1,39 +1,70 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Search, ChevronLeft, ChevronRight } from 'lucide-react';
 
-export default function DataTable({ 
-  columns, 
-  data, 
-  isLoading, 
-  emptyMessage = "No records found.",
+export default function DataTable({
+  columns,
+  data = [],
+  isLoading,
+  emptyMessage = 'No records found.',
   onRowClick,
   searchable = true,
-  searchPlaceholder = "Search...",
-  searchKey = "name",
-  itemsPerPage = 10
+  searchPlaceholder = 'Search...',
+  searchKey = 'name',
+  searchKeys,
+  itemsPerPage = 10,
+  serverPagination = null
 }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
 
-  // Filter data
-  const filteredData = searchable 
-    ? data.filter(item => {
-        const val = item[searchKey];
-        if (typeof val === 'string') return val.toLowerCase().includes(searchTerm.toLowerCase());
-        return true;
-      })
-    : data;
+  const safeData = Array.isArray(data) ? data : [];
+  const keys = Array.isArray(searchKeys) && searchKeys.length > 0 ? searchKeys : [searchKey];
+  const normalizedQuery = searchTerm.trim().toLowerCase();
 
-  // Pagination
-  const totalPages = Math.ceil(filteredData.length / itemsPerPage);
-  const startIndex = (currentPage - 1) * itemsPerPage;
-  const currentData = filteredData.slice(startIndex, startIndex + itemsPerPage);
+  const filteredData =
+    searchable && normalizedQuery && !serverPagination
+      ? safeData.filter((item) =>
+          keys.some((k) => {
+            const val = item?.[k];
+            if (val === null || val === undefined) return false;
+            return String(val).toLowerCase().includes(normalizedQuery);
+          })
+        )
+      : safeData;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [safeData.length, normalizedQuery]);
+
+  const isServer = Boolean(serverPagination);
+  const effectivePage = isServer ? serverPagination.page || 1 : currentPage;
+  const effectiveLimit = isServer ? serverPagination.limit || itemsPerPage : itemsPerPage;
+  const totalCount = isServer ? serverPagination.total ?? safeData.length : filteredData.length;
+  const totalPages = isServer
+    ? Math.max(1, serverPagination.pages || Math.ceil(totalCount / effectiveLimit))
+    : Math.max(1, Math.ceil(filteredData.length / effectiveLimit));
+  const clampedPage = Math.min(effectivePage, totalPages);
+  const startIndex = (clampedPage - 1) * effectiveLimit;
+  const currentData = isServer ? safeData : filteredData.slice(startIndex, startIndex + effectiveLimit);
 
   const handleSearch = (e) => {
-    setSearchTerm(e.target.value);
+    const nextVal = e.target.value;
+    setSearchTerm(nextVal);
     setCurrentPage(1);
+    if (isServer && serverPagination.onSearchChange) {
+      serverPagination.onSearchChange(nextVal);
+    }
+  };
+
+  const handlePageChange = (nextPage) => {
+    const target = Math.max(1, Math.min(totalPages, nextPage));
+    if (isServer && serverPagination.onPageChange) {
+      serverPagination.onPageChange(target);
+    } else {
+      setCurrentPage(target);
+    }
   };
 
   return (
@@ -53,7 +84,7 @@ export default function DataTable({
             />
           </div>
           <div className="text-xs font-medium text-slate-500">
-            {filteredData.length} records found
+            {totalCount} record{totalCount === 1 ? '' : 's'} found
           </div>
         </div>
       )}
@@ -63,7 +94,7 @@ export default function DataTable({
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200/80 text-slate-500 text-xs font-semibold uppercase tracking-wider">
               {columns.map((col, i) => (
-                <th key={i} className="px-6 py-3.5 whitespace-nowrap">
+                <th key={col.key || i} className="px-6 py-3.5 whitespace-nowrap">
                   {col.label}
                 </th>
               ))}
@@ -75,20 +106,20 @@ export default function DataTable({
                 <tr key={i}>
                   {columns.map((_, j) => (
                     <td key={j} className="px-6 py-4">
-                      <div className="h-4 bg-slate-100 rounded-md animate-pulse w-3/4"></div>
+                      <div className="h-4 bg-slate-100 rounded-md animate-pulse w-3/4" />
                     </td>
                   ))}
                 </tr>
               ))
             ) : currentData.length > 0 ? (
               currentData.map((row, i) => (
-                <tr 
-                  key={i} 
+                <tr
+                  key={row._id || row.id || i}
                   onClick={() => onRowClick && onRowClick(row)}
                   className={`hover:bg-[#FAF7F0]/60 transition-colors ${onRowClick ? 'cursor-pointer' : ''}`}
                 >
                   {columns.map((col, j) => (
-                    <td key={j} className="px-6 py-4 text-slate-800">
+                    <td key={col.key || j} className="px-6 py-4 text-slate-800">
                       {col.render ? col.render(row[col.key], row) : row[col.key]}
                     </td>
                   ))}
@@ -108,20 +139,29 @@ export default function DataTable({
       {totalPages > 1 && (
         <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-between bg-slate-50/50">
           <p className="text-xs font-medium text-slate-500">
-            Showing <span className="font-semibold text-slate-700">{startIndex + 1}</span> to <span className="font-semibold text-slate-700">{Math.min(startIndex + itemsPerPage, filteredData.length)}</span> of <span className="font-semibold text-slate-700">{filteredData.length}</span>
+            Showing <span className="font-semibold text-slate-700">{totalCount === 0 ? 0 : startIndex + 1}</span> to{' '}
+            <span className="font-semibold text-slate-700">{Math.min(startIndex + effectiveLimit, totalCount)}</span> of{' '}
+            <span className="font-semibold text-slate-700">{totalCount}</span>
           </p>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-slate-500 mr-1">
+              Page {clampedPage} / {totalPages}
+            </span>
             <button
-              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
-              className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40 hover:bg-slate-50 transition-colors shadow-2xs"
+              type="button"
+              onClick={() => handlePageChange(clampedPage - 1)}
+              disabled={clampedPage <= 1}
+              aria-label="Previous page"
+              className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40 hover:bg-slate-50 transition-colors shadow-sm"
             >
               <ChevronLeft size={16} />
             </button>
             <button
-              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
-              className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40 hover:bg-slate-50 transition-colors shadow-2xs"
+              type="button"
+              onClick={() => handlePageChange(clampedPage + 1)}
+              disabled={clampedPage >= totalPages}
+              aria-label="Next page"
+              className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40 hover:bg-slate-50 transition-colors shadow-sm"
             >
               <ChevronRight size={16} />
             </button>

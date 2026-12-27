@@ -36,13 +36,13 @@ const FLOW_NODES = [
     step: '01',
     label: 'Cloudflare Edge',
     metric: '< 12ms TLS',
-    subtitle: 'WAF, Turnstile & DNSSEC',
+    subtitle: 'WAF, reCAPTCHA v2 & DNSSEC',
     icon: Globe,
     telemetry:
-      'Terminates TLS 1.3 at the nearest PoP, enforces WAF rules, and validates Turnstile challenge tokens before a single byte reaches origin compute.',
+      'Terminates TLS 1.3 at the nearest PoP, enforces WAF rules, and pairs with Google reCAPTCHA v2 verification before sensitive mutations reach core handlers.',
     trace: [
       'TLSv1.3 / HSTS-Preload · Verified',
-      'CF-Turnstile-Token · Challenge Passed',
+      'reCAPTCHA-v2-Token · Challenge Passed',
       'WAF Ruleset · 0 Anomalies · Forward → Origin',
     ],
   },
@@ -50,13 +50,13 @@ const FLOW_NODES = [
     id: 'api',
     step: '02',
     label: 'Next.js + Express',
-    metric: 'Zod Strict',
+    metric: 'Strict Rules',
     subtitle: 'SSR, Fail-Closed Auth & RBAC',
     icon: Server,
     telemetry:
-      'Next.js 14 App Router pairs with a stateless Express REST API. Every mutation is validated via Zod schemas with fail-closed JWT/OTP verification.',
+      'Next.js 16 App Router pairs with a stateless Express REST API. Every mutation is validated via express-validator and strict parser rules with fail-closed JWT/OTP verification.',
     trace: [
-      'POST /api/bookings/checkout · Schema Validated',
+      'POST /api/bookings/checkout · Payload Validated',
       'Auth Middleware · HTTP-Only Session Verified',
       'Idempotency-Key · Checked · Dispatch → Goldfish',
     ],
@@ -84,7 +84,7 @@ const FLOW_NODES = [
     subtitle: 'Neon PostgreSQL + Prisma ORM',
     icon: Database,
     telemetry:
-      'Neon PostgreSQL 18 via Prisma ORM persists ACID-compliant bookings, Razorpay payment ledgers, messages, reviews, and immutable audit logs.',
+      'Neon PostgreSQL 18 via Prisma ORM persists ACID-compliant bookings, Cashfree payment ledgers, messages, reviews, and immutable audit logs.',
     trace: [
       'BEGIN TRANSACTION ISOLATION LEVEL SERIALIZABLE',
       'INSERT INTO bookings (...) ON CONFLICT DO NOTHING',
@@ -156,11 +156,11 @@ const TECHNICAL_LAYERS = [
     summary:
       'Bot-resistant signup, login, and booking flows paired with strict origin allowlists blocking automated abuse.',
     bullets: [
-      'Cloudflare Turnstile verification on public forms',
+      'Google reCAPTCHA v2 verification on public forms',
       'Strict CORS allowlists and security response headers',
     ],
     invariant: 'Unverified origins and bot bursts drop at the edge.',
-    stack: ['Cloudflare WAF', 'Turnstile', 'CORS'],
+    stack: ['Cloudflare WAF', 'reCAPTCHA v2', 'CORS'],
   },
   {
     id: '04',
@@ -169,13 +169,13 @@ const TECHNICAL_LAYERS = [
     icon: Sparkles,
     title: 'Editorial User Interface',
     summary:
-      'Warm, human-first mentoring interface engineered for calm clarity, AAA contrast, and reduced-motion aware interaction.',
+      'Warm, human-first mentoring interface engineered for calm clarity, accessible contrast, and reduced-motion aware interaction.',
     bullets: [
-      'Mocha, champagne, and burnt-amber tokens calibrated for AAA legibility',
+      'Mocha, champagne, and burnt-amber tokens calibrated for clear legibility',
       'Accessible keyboard navigation and responsive mobile-first layouts',
     ],
     invariant: 'Zero layout shift during auth or booking state updates.',
-    stack: ['Next.js 14', 'Tailwind', 'Framer Motion'],
+    stack: ['Next.js 16', 'Tailwind', 'Framer Motion'],
   },
   {
     id: '05',
@@ -186,11 +186,11 @@ const TECHNICAL_LAYERS = [
     summary:
       'Stateless REST API engineered for predictable latency, strict boundary validation, and clean failure isolation.',
     bullets: [
-      'Zod request validation rejecting malformed payloads early',
+      'express-validator and strict input rules rejecting malformed payloads early',
       'Structured JSON logging and deterministic error codes',
     ],
-    invariant: 'All external inputs are untrusted until schema-parsed.',
-    stack: ['Node.js', 'Express', 'Zod'],
+    invariant: 'All external inputs are untrusted until validated.',
+    stack: ['Node.js', 'Express', 'express-validator'],
   },
   {
     id: '06',
@@ -229,13 +229,13 @@ const TECHNICAL_LAYERS = [
     icon: Layers,
     title: 'Payments & Session Ledger',
     summary:
-      'Idempotent Razorpay checkout supporting single sessions, multi-packs, and monthly subscriptions with HMAC-SHA256 verified webhooks and admin refunds.',
+      'Idempotent Cashfree checkout supporting single sessions, multi-packs, and monthly subscriptions with HMAC-SHA256 verified webhooks and admin refunds.',
     bullets: [
       'Cryptographic HMAC-SHA256 signature verification on all webhooks',
       'Atomic credit allocation and admin-audited refund workflows',
     ],
     invariant: 'Duplicate webhook deliveries never double-credit an account.',
-    stack: ['Razorpay', 'HMAC-SHA256', 'Webhooks'],
+    stack: ['Cashfree', 'HMAC-SHA256', 'Webhooks'],
   },
   {
     id: '09',
@@ -492,7 +492,7 @@ export default function AnimatedShowcase() {
                         Aman Pratap Singh
                       </h2>
                       <p className="mt-1.5 text-sm leading-relaxed text-ink-2">
-                        Founder &amp; Full-Stack Systems Architect responsible for infrastructure,
+                        Full-Stack Systems Architect responsible for infrastructure,
                         security, payments, and product engineering.
                       </p>
                       <div className="mt-4 space-y-1.5 border-t border-line pt-3 font-mono text-[11px] text-muted">

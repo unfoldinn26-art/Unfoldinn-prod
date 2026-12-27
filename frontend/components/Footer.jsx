@@ -8,6 +8,8 @@ const exploreLinks = [
   { name: 'For Parents', href: '/for-parents' },
   { name: 'For Institutions', href: '/for-institutions' },
   { name: 'How It Works', href: '/how-it-works' },
+  { name: 'Opportunities', href: '/opportunities' },
+  { name: 'Resources', href: '/resources' },
   { name: 'Student Voices', href: '/voices' },
   { name: 'About Deepak', href: '/about' },
 ];
@@ -61,10 +63,10 @@ export default function Footer() {
             <ul className="mt-4 space-y-3 font-wix-text text-[12px] leading-[18px] text-[#c9c3d5]">
               <li>
                 <a
-                  href="mailto:secondinnings136@gmail.com"
+                  href="mailto:unfoldinn26@gmail.com"
                   className="transition-colors hover:text-[#f6b47d]"
                 >
-                  secondinnings136@gmail.com
+                  unfoldinn26@gmail.com
                 </a>
               </li>
               <li>
@@ -74,6 +76,14 @@ export default function Footer() {
                 >
                   +91 77372 20724
                 </a>
+              </li>
+              <li>
+                <Link
+                  href="/contact"
+                  className="transition-colors hover:text-[#f6b47d]"
+                >
+                  Contact us
+                </Link>
               </li>
               <li>Jaipur, India</li>
             </ul>

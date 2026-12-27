@@ -3,14 +3,16 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { changePassword, getMe } from '../../../lib/adminApi';
+import { useAdminContext } from '../../../components/admin/AdminShell';
 import { KeyRound, User, Shield, CreditCard, ArrowRight, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export default function SettingsPage() {
-  const [admin, setAdmin] = useState(null);
+  const ctx = useAdminContext();
+  const [admin, setAdmin] = useState(ctx?.admin || null);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  
+
   const [passwords, setPasswords] = useState({
     currentPassword: '',
     newPassword: '',
@@ -18,8 +20,14 @@ export default function SettingsPage() {
   });
 
   useEffect(() => {
-    getMe().then(data => setAdmin(data.admin || data)).catch(console.error);
-  }, []);
+    if (ctx?.admin) {
+      setAdmin(ctx.admin);
+      return;
+    }
+    getMe()
+      .then((res) => setAdmin(res?.data || res?.admin || null))
+      .catch(console.error);
+  }, [ctx?.admin]);
 
   const handleChangePassword = async (e) => {
     e.preventDefault();
@@ -31,16 +39,16 @@ export default function SettingsPage() {
       return;
     }
 
-    if (passwords.newPassword.length < 6) {
-      setError('New password must be at least 6 characters');
+    if (passwords.newPassword.length < 8) {
+      setError('New password must be at least 8 characters');
       return;
     }
 
     setLoading(true);
     try {
-      await changePassword({ 
-        currentPassword: passwords.currentPassword, 
-        newPassword: passwords.newPassword 
+      await changePassword({
+        currentPassword: passwords.currentPassword,
+        newPassword: passwords.newPassword
       });
       setMessage('Password updated successfully');
       setPasswords({ currentPassword: '', newPassword: '', confirmPassword: '' });
@@ -53,9 +61,7 @@ export default function SettingsPage() {
 
   return (
     <div className="max-w-4xl space-y-6">
-      
-      {/* Profile Info */}
-      <div className="bg-white rounded-2xl shadow-xs border border-slate-200/80 overflow-hidden">
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
         <div className="px-6 py-4.5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-[#D97724]/10 text-[#D97724] flex items-center justify-center font-bold">
@@ -67,7 +73,7 @@ export default function SettingsPage() {
             </div>
           </div>
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
             Active Session
           </span>
         </div>
@@ -90,100 +96,113 @@ export default function SettingsPage() {
               </div>
             </div>
           ) : (
-            <div className="animate-pulse flex space-x-4"><div className="flex-1 space-y-4 py-1"><div className="h-4 bg-slate-100 rounded w-3/4"></div></div></div>
+            <div className="animate-pulse flex space-x-4">
+              <div className="flex-1 space-y-4 py-1">
+                <div className="h-4 bg-slate-100 rounded w-3/4" />
+              </div>
+            </div>
           )}
         </div>
       </div>
 
-      {/* Quick link to Fee Control */}
       <div className="bg-gradient-to-r from-[#111720] to-[#1E293B] rounded-2xl p-6 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
         <div className="flex items-center gap-4">
           <div className="w-12 h-12 rounded-xl bg-white/10 flex items-center justify-center text-[#E07A28]">
             <CreditCard size={24} />
           </div>
           <div>
-            <h3 className="font-bold text-base text-white">Payment & Session Fee Controls</h3>
+            <h3 className="font-bold text-base text-white">Payment &amp; Session Fee Controls</h3>
             <p className="text-xs text-slate-300 mt-0.5">Toggle live fees ON/OFF, adjust consultation pricing, and manage Cashfree settings.</p>
           </div>
         </div>
-        <Link 
-          href="/admin/payments" 
-          className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#D97724] hover:bg-[#c4681d] text-white text-xs font-bold rounded-xl transition-all shadow-xs shrink-0"
+        <Link
+          href="/admin/payments"
+          className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#D97724] hover:bg-[#c4681d] text-white text-xs font-bold rounded-xl transition-all shadow-sm shrink-0"
         >
           Fee Dashboard <ArrowRight size={14} />
         </Link>
       </div>
 
-      {/* Change Password */}
-      <div className="bg-white rounded-2xl shadow-xs border border-slate-200/80 overflow-hidden">
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
         <div className="px-6 py-4.5 border-b border-slate-100 bg-slate-50/50 flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center font-bold">
             <KeyRound size={18} />
           </div>
           <div>
-            <h2 className="font-bold text-slate-900 text-sm">Security & Password</h2>
+            <h2 className="font-bold text-slate-900 text-sm">Security &amp; Password</h2>
             <p className="text-xs text-slate-500">Update your administrative credentials securely</p>
           </div>
         </div>
         <div className="p-6">
           {message && (
-            <div className="mb-5 p-3.5 bg-emerald-50 text-emerald-700 rounded-xl border border-emerald-200 text-sm flex items-center gap-2 font-medium">
+            <div role="status" className="mb-5 p-3.5 bg-emerald-50 text-emerald-700 rounded-xl border border-emerald-200 text-sm flex items-center gap-2 font-medium">
               <CheckCircle2 size={16} /> {message}
             </div>
           )}
           {error && (
-            <div className="mb-5 p-3.5 bg-rose-50 text-rose-700 rounded-xl border border-rose-200 text-sm flex items-center gap-2 font-medium">
+            <div role="alert" className="mb-5 p-3.5 bg-rose-50 text-rose-700 rounded-xl border border-rose-200 text-sm flex items-center gap-2 font-medium">
               <AlertCircle size={16} /> {error}
             </div>
           )}
-          
-          <form onSubmit={handleChangePassword} className="space-y-4.5 max-w-md">
+
+          <form onSubmit={handleChangePassword} className="space-y-4 max-w-md">
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Current Password</label>
-              <input 
-                type="password" 
-                required 
+              <label htmlFor="admin-current-password" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                Current Password
+              </label>
+              <input
+                id="admin-current-password"
+                type="password"
+                required
                 autoComplete="current-password"
-                value={passwords.currentPassword} 
-                onChange={e => setPasswords({...passwords, currentPassword: e.target.value})} 
-                className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#D97724]/20 focus:border-[#D97724] transition-all" 
+                value={passwords.currentPassword}
+                onChange={(e) => setPasswords({ ...passwords, currentPassword: e.target.value })}
+                className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#D97724]/20 focus:border-[#D97724] transition-all"
                 placeholder="Enter current password"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">New Password</label>
-              <input 
-                type="password" 
-                required 
+              <label htmlFor="admin-new-password" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                New Password
+              </label>
+              <input
+                id="admin-new-password"
+                type="password"
+                required
+                minLength={8}
                 autoComplete="new-password"
-                value={passwords.newPassword} 
-                onChange={e => setPasswords({...passwords, newPassword: e.target.value})} 
-                className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#D97724]/20 focus:border-[#D97724] transition-all" 
-                placeholder="Minimum 6 characters"
+                value={passwords.newPassword}
+                onChange={(e) => setPasswords({ ...passwords, newPassword: e.target.value })}
+                className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#D97724]/20 focus:border-[#D97724] transition-all"
+                placeholder="Minimum 8 characters"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Confirm New Password</label>
-              <input 
-                type="password" 
-                required 
-                value={passwords.confirmPassword} 
-                onChange={e => setPasswords({...passwords, confirmPassword: e.target.value})} 
-                className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#D97724]/20 focus:border-[#D97724] transition-all" 
+              <label htmlFor="admin-confirm-password" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                Confirm New Password
+              </label>
+              <input
+                id="admin-confirm-password"
+                type="password"
+                required
+                minLength={8}
+                autoComplete="new-password"
+                value={passwords.confirmPassword}
+                onChange={(e) => setPasswords({ ...passwords, confirmPassword: e.target.value })}
+                className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#D97724]/20 focus:border-[#D97724] transition-all"
                 placeholder="Re-type new password"
               />
             </div>
-            <button 
-              type="submit" 
-              disabled={loading} 
-              className="px-6 py-2.5 bg-[#111720] hover:bg-[#1E293B] text-white font-semibold rounded-xl shadow-xs transition-all disabled:opacity-50 text-sm inline-flex items-center gap-2"
+            <button
+              type="submit"
+              disabled={loading}
+              className="px-6 py-2.5 bg-[#111720] hover:bg-[#1E293B] text-white font-semibold rounded-xl shadow-sm transition-all disabled:opacity-50 text-sm inline-flex items-center gap-2"
             >
               {loading ? 'Updating Password...' : 'Save New Password'}
             </button>
           </form>
         </div>
       </div>
-      
     </div>
   );
 }

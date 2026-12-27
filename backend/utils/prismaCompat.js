@@ -50,6 +50,10 @@ function sanitizeUser(user) {
   if (!user) return null;
   const copy = { ...user, _id: user.id };
   delete copy.passwordHash;
+  if (typeof copy.avatar === 'string' && copy.avatar.startsWith('r2-private://')) {
+    const version = copy.avatarAssetId ? `?v=${encodeURIComponent(copy.avatarAssetId)}` : '';
+    copy.avatar = `/api/proxy/auth/avatar/me${version}`;
+  }
   return copy;
 }
 

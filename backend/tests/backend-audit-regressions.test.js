@@ -338,10 +338,16 @@ test('validators block XSS URLs, sanitize HTML, parse strict numbers/dates, and 
   assert.equal(isSafeUrlOrRelativePath('//evil.com/phish'), false);
   assert.equal(isSafeUrlOrRelativePath('javascript:alert(1)'), false);
 
-  const cleaned = sanitizeHtmlContent('<p>Hello</p><script>alert(1)</script><img src=x onerror="evil()">');
+  const cleaned = sanitizeHtmlContent('<p>Hello</p><script>alert(1)</script><img src=x onerror="evil()"><img/onerror=alert(1) src=x><a href="&#106;avascript:alert(1)">click</a>');
   assert.ok(cleaned.includes('<p>Hello</p>'));
   assert.ok(!cleaned.toLowerCase().includes('<script'));
   assert.ok(!cleaned.toLowerCase().includes('onerror'));
+  assert.ok(!cleaned.toLowerCase().includes('javascript:'));
+
+  const { sanitizeUser } = require('../utils/prismaCompat');
+  const rewritten = sanitizeUser({ id: 'u1', passwordHash: 'secret', avatar: 'r2-private://avatars/private/u1.webp', avatarAssetId: 'asset-9' });
+  assert.equal(rewritten.passwordHash, undefined);
+  assert.equal(rewritten.avatar, '/api/proxy/auth/avatar/me?v=asset-9');
 
   assert.deepEqual(parsePagination({ page: '2', limit: '25' }), { page: 2, limit: 25, skip: 25 });
   assert.equal(parsePagination({ page: '-5', limit: '9999' }, { maxLimit: 100 }).limit, 100);

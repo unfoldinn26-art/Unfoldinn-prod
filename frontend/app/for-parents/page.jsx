@@ -4,7 +4,7 @@ import SectionHead from '../../components/ui/SectionHead';
 import { ShieldCheck } from 'lucide-react';
 
 export const metadata = {
-  title: 'For Parents | Guidance, Perspective & Support for Your Child — Unfoldinn',
+  title: 'For Parents | Guidance, Perspective & Support for Your Child',
   description:
     'Supporting your child through career uncertainty and life decisions. Thoughtful guidance that complements parenting while respecting young people’s independence.',
   keywords: [

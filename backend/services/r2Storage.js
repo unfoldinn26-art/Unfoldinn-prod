@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { S3Client, PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command } = require('@aws-sdk/client-s3');
+const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command } = require('@aws-sdk/client-s3');
 const { prisma } = require('../config/prisma');
 
 let r2Client = null;
@@ -190,6 +190,32 @@ async function deleteObjectFromR2(objectKey, { bucket = null, visibility = 'PUBL
 }
 
 /**
+ * Fetch an object from Cloudflare R2 as a Buffer (used to serve private user avatars securely).
+ */
+async function getObjectFromR2(objectKey, { bucket = null, visibility = 'PRIVATE' } = {}) {
+  const client = getR2Client();
+  if (!client || !objectKey) return null;
+  const targetBucket = bucket || resolveBucketForVisibility(visibility);
+  try {
+    const res = await client.send(
+      new GetObjectCommand({
+        Bucket: targetBucket,
+        Key: objectKey
+      })
+    );
+    if (!res?.Body) return null;
+    const bytes = await res.Body.transformToByteArray();
+    return {
+      buffer: Buffer.from(bytes),
+      contentType: res.ContentType || 'application/octet-stream'
+    };
+  } catch (err) {
+    console.warn(`[R2Storage] Failed to fetch ${objectKey}:`, err.message);
+    return null;
+  }
+}
+
+/**
  * List objects in R2 under a prefix (used by DR backup retention pruning).
  */
 async function listObjectsInR2(prefix, { bucket = null, visibility = 'PRIVATE', maxKeys = 200 } = {}) {
@@ -309,6 +335,7 @@ module.exports = {
   verifyMagicBytes,
   resolveBucketForVisibility,
   uploadBufferToR2,
+  getObjectFromR2,
   deleteObjectFromR2,
   listObjectsInR2,
   uploadBase64FileToR2,

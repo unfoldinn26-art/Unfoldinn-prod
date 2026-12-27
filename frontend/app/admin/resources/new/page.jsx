@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { createResource } from '../../../../lib/adminApi';
@@ -8,6 +8,7 @@ import AdminMediaUploader from '../../../../components/admin/AdminMediaUploader'
 
 export default function NewResourcePage() {
   const router = useRouter();
+  const slugTouchedRef = useRef(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -29,16 +30,21 @@ export default function NewResourcePage() {
 
   const handleTitleChange = (e) => {
     const title = e.target.value;
-    setFormData(prev => ({
+    setFormData((prev) => ({
       ...prev,
       title,
-      slug: generateSlug(title)
+      ...(slugTouchedRef.current ? {} : { slug: generateSlug(title) })
     }));
+  };
+
+  const handleSlugChange = (e) => {
+    slugTouchedRef.current = true;
+    setFormData((prev) => ({ ...prev, slug: e.target.value }));
   };
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
-    setFormData(prev => ({
+    setFormData((prev) => ({
       ...prev,
       [name]: type === 'checkbox' ? checked : value
     }));
@@ -50,9 +56,11 @@ export default function NewResourcePage() {
     setError('');
 
     try {
+      const readMinutes = Math.max(1, Math.min(600, Number.parseInt(formData.readTime, 10) || 5));
       const dataToSubmit = {
         ...formData,
-        tags: formData.tags.split(',').map(t => t.trim()).filter(Boolean)
+        readTime: readMinutes,
+        tags: formData.tags.split(',').map((t) => t.trim()).filter(Boolean)
       };
       await createResource(dataToSubmit);
       router.push('/admin/resources');
@@ -65,57 +73,57 @@ export default function NewResourcePage() {
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="flex items-center gap-4">
-        <button onClick={() => router.back()} className="p-2 bg-white rounded-full shadow-sm hover:bg-gray-50 border border-gray-200">
+        <button type="button" onClick={() => router.back()} aria-label="Go back" className="p-2 bg-white rounded-full shadow-sm hover:bg-gray-50 border border-gray-200">
           <ArrowLeft size={20} className="text-gray-600" />
         </button>
         <h1 className="text-2xl font-bold text-gray-800">Create New Resource</h1>
       </div>
 
-      {error && <div className="bg-red-50 text-red-600 p-4 rounded-lg">{error}</div>}
+      {error && <div role="alert" className="bg-red-50 text-red-600 p-4 rounded-lg border border-red-200">{error}</div>}
 
       <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 sm:p-8 space-y-6">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="md:col-span-2">
-            <label className="block text-sm font-medium text-gray-700 mb-1">Title *</label>
-            <input required type="text" name="title" value={formData.title} onChange={handleTitleChange} className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none" />
+            <label htmlFor="res-title" className="block text-sm font-medium text-gray-700 mb-1">Title *</label>
+            <input id="res-title" required type="text" name="title" value={formData.title} onChange={handleTitleChange} className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none" />
           </div>
 
           <div className="md:col-span-2">
-            <label className="block text-sm font-medium text-gray-700 mb-1">Slug *</label>
-            <input required type="text" name="slug" value={formData.slug} onChange={handleChange} className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none" />
+            <label htmlFor="res-slug" className="block text-sm font-medium text-gray-700 mb-1">Slug *</label>
+            <input id="res-slug" required type="text" name="slug" value={formData.slug} onChange={handleSlugChange} className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none" />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Category *</label>
-            <select name="category" value={formData.category} onChange={handleChange} className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none">
+            <label htmlFor="res-category" className="block text-sm font-medium text-gray-700 mb-1">Category *</label>
+            <select id="res-category" name="category" value={formData.category} onChange={handleChange} className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none">
               <option value="for-students">For Students</option>
               <option value="for-parents">For Parents</option>
-              <option value="frameworks-tools">Frameworks & Tools</option>
+              <option value="frameworks-tools">Frameworks &amp; Tools</option>
             </select>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Read Time (minutes)</label>
-            <input type="number" name="readTime" value={formData.readTime} onChange={handleChange} className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none" />
+            <label htmlFor="res-readtime" className="block text-sm font-medium text-gray-700 mb-1">Read Time (minutes)</label>
+            <input id="res-readtime" type="number" min={1} max={600} name="readTime" value={formData.readTime} onChange={handleChange} className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none" />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Author</label>
-            <input type="text" name="author" value={formData.author} onChange={handleChange} className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none" />
+            <label htmlFor="res-author" className="block text-sm font-medium text-gray-700 mb-1">Author</label>
+            <input id="res-author" type="text" name="author" value={formData.author} onChange={handleChange} className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none" />
           </div>
-          
+
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Tags (comma separated)</label>
-            <input type="text" name="tags" value={formData.tags} onChange={handleChange} className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none" placeholder="education, career, future" />
+            <label htmlFor="res-tags" className="block text-sm font-medium text-gray-700 mb-1">Tags (comma separated)</label>
+            <input id="res-tags" type="text" name="tags" value={formData.tags} onChange={handleChange} className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none" placeholder="education, career, future" />
           </div>
 
           <div className="md:col-span-2">
-            <label className="block text-sm font-medium text-gray-700 mb-1">Excerpt * (Short summary)</label>
-            <textarea required name="excerpt" value={formData.excerpt} onChange={handleChange} rows="3" maxLength={300} className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none"></textarea>
+            <label htmlFor="res-excerpt" className="block text-sm font-medium text-gray-700 mb-1">Excerpt * (Short summary)</label>
+            <textarea id="res-excerpt" required name="excerpt" value={formData.excerpt} onChange={handleChange} rows={3} maxLength={300} className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none" />
           </div>
 
           <div className="md:col-span-2 space-y-3">
-            <label className="block text-sm font-medium text-gray-700 mb-1">Content * (Markdown supported)</label>
+            <label htmlFor="res-content" className="block text-sm font-medium text-gray-700 mb-1">Content * (Markdown supported)</label>
             <AdminMediaUploader
               onInsert={(snippet) =>
                 setFormData((prev) => ({
@@ -124,7 +132,7 @@ export default function NewResourcePage() {
                 }))
               }
             />
-            <textarea required name="content" value={formData.content} onChange={handleChange} rows="15" className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none font-mono text-sm"></textarea>
+            <textarea id="res-content" required name="content" value={formData.content} onChange={handleChange} rows={15} className="w-full p-2 border border-gray-300 rounded-md focus:border-[#2E4052] outline-none font-mono text-sm" />
           </div>
         </div>
 

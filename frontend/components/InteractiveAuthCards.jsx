@@ -1,38 +1,46 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { ArrowRight, Mail, User, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Mail, User, ShieldCheck, Lock } from 'lucide-react';
 import GoogleSignInButton from './GoogleSignInButton';
 import Captcha from './Captcha';
 import HoneypotField from './HoneypotField';
 import { useUserAuth } from '../context/UserAuthContext';
 
 /**
- * Editorial Passwordless Auth Card (Sign-In & Sign-Up)
- * 2-step flow: Google Sign-In OR Email (+ Name on Create Account) -> 6-digit Email OTP.
- * Zero password required.
+ * Editorial Auth Card (Sign-In & Sign-Up)
+ * Supports Google Sign-In, Passwordless 6-digit Email OTP, AND Password Sign-In (so legacy password accounts are never locked out).
  */
 export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'login' }) {
   const {
     loginWithGoogle,
+    loginWithEmail,
     requestEmailOtp,
     verifyEmailOtpAndLogin
   } = useUserAuth();
 
   const [mode, setMode] = useState(defaultMode); // 'login' | 'register'
   const [step, setStep] = useState('choose'); // 'choose' | 'otp'
+  const [usePasswordLogin, setUsePasswordLogin] = useState(false);
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpInfoMsg, setOtpInfoMsg] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [resending, setResending] = useState(false);
 
   const [captchaToken, setCaptchaToken] = useState('');
   const [hpWebsite, setHpWebsite] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const captchaRef = useRef(null);
+  const emailInputRef = useRef(null);
+
+  useEffect(() => {
+    setMode(defaultMode);
+  }, [defaultMode]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -48,6 +56,29 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
       onAuthenticated?.(res);
     } catch (err) {
       setError(err.message || 'Failed to sign in with Google');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePasswordSignIn = async (e) => {
+    e?.preventDefault();
+    setError('');
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    if (!password) {
+      setError('Please enter your password.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await loginWithEmail({ email: cleanEmail, password });
+      onAuthenticated?.(res);
+    } catch (err) {
+      setError(err.message || 'Invalid email or password.');
     } finally {
       setSubmitting(false);
     }
@@ -79,17 +110,39 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
         _hp_website: hpWebsite
       });
       setOtpInfoMsg(
-        res?.message || `We sent a 6-digit verification code to ${cleanEmail}.`
+        res?.message || `If eligible, a 6-digit verification code has been sent to ${cleanEmail}.`
       );
       setResendCooldown(res?.retryAfterSeconds || 45);
       setOtpCode('');
       setStep('otp');
+      setCaptchaToken('');
       captchaRef.current?.reset?.();
     } catch (err) {
       setError(err.message || 'Could not send verification code. Please try again.');
+      setCaptchaToken('');
       captchaRef.current?.reset?.();
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (resendCooldown > 0 || resending) return;
+    setError('');
+    setResending(true);
+    try {
+      const res = await requestEmailOtp({
+        email: email.trim().toLowerCase(),
+        name: name.trim() || undefined,
+        _hp_website: hpWebsite
+      });
+      setResendCooldown(res?.retryAfterSeconds || 45);
+      if (res?.message) setOtpInfoMsg(res.message);
+    } catch (err) {
+      if (err?.retryAfterSeconds) setResendCooldown(err.retryAfterSeconds);
+      setError(err.message || 'Could not resend code');
+    } finally {
+      setResending(false);
     }
   };
 
@@ -117,10 +170,9 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
 
   return (
     <div className="max-w-lg w-full mx-auto space-y-5">
-      <HoneypotField value={hpWebsite} onChange={setHpWebsite} />
+      <HoneypotField value={hpWebsite} onChange={(val) => setHpWebsite(val)} />
 
       <div className="rounded-3xl bg-white dark:bg-[#1d192b] border border-line p-8 sm:p-10 space-y-6">
-        {/* STEP 0: GOOGLE OR INLINE EMAIL (PASSWORDLESS) */}
         {step === 'choose' && (
           <div className="space-y-6">
             <div className="space-y-1.5">
@@ -133,11 +185,12 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
               <p className="font-wix-text text-sm text-ink-2 dark:text-[#c9c3d5]">
                 {mode === 'register'
                   ? 'Quick 6-digit email verification — no password needed.'
-                  : 'Sign in with Google or a 6-digit email code.'}
+                  : usePasswordLogin
+                  ? 'Sign in using your email and account password.'
+                  : 'Sign in with Google, a 6-digit email code, or your password.'}
               </p>
             </div>
 
-            {/* Mode Switcher */}
             <div
               role="tablist"
               aria-label="Authentication mode"
@@ -165,6 +218,7 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
                 type="button"
                 onClick={() => {
                   setMode('register');
+                  setUsePasswordLogin(false);
                   setError('');
                 }}
                 className={`min-h-[42px] rounded-full transition-colors ${
@@ -177,18 +231,28 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
               </button>
             </div>
 
-            <GoogleSignInButton onSuccess={handleGoogleSuccess} onError={(msg) => setError(msg)} />
+            <GoogleSignInButton
+              onSuccess={handleGoogleSuccess}
+              onError={(msg) => setError(msg)}
+              onFallbackClick={() => {
+                setError('Google sign-in is unavailable right now — please use your email below.');
+                emailInputRef.current?.focus();
+              }}
+            />
 
             <div className="relative flex items-center justify-center">
               <div className="w-full h-px bg-line" />
               <span className="bg-white dark:bg-[#1d192b] px-3.5 text-[11px] font-mono uppercase tracking-wider text-muted dark:text-[#b4acc6] shrink-0">
-                or with email code
+                {usePasswordLogin && mode === 'login' ? 'or with password' : 'or with email code'}
               </span>
               <div className="w-full h-px bg-line" />
             </div>
 
-            {/* Inline Email (+ Name on Register) Form */}
-            <form onSubmit={handleSendOtp} className="space-y-4" noValidate>
+            <form
+              onSubmit={usePasswordLogin && mode === 'login' ? handlePasswordSignIn : handleSendOtp}
+              className="space-y-4"
+              noValidate
+            >
               {mode === 'register' && (
                 <div>
                   <label htmlFor="auth-name" className="field-label dark:text-white">
@@ -216,6 +280,7 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
                 <div className="relative">
                   <Mail size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-muted dark:text-[#b4acc6]" aria-hidden="true" />
                   <input
+                    ref={emailInputRef}
                     id="auth-email"
                     type="email"
                     autoComplete="email"
@@ -227,14 +292,38 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
                 </div>
               </div>
 
+              {mode === 'login' && usePasswordLogin && (
+                <div>
+                  <label htmlFor="auth-password" className="field-label dark:text-white">
+                    Password
+                  </label>
+                  <div className="relative">
+                    <Lock size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-muted dark:text-[#b4acc6]" aria-hidden="true" />
+                    <input
+                      id="auth-password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter your password"
+                      className="field pl-11"
+                    />
+                  </div>
+                </div>
+              )}
+
               {mode === 'register' && (
                 <div className="pt-1">
-                  <Captcha ref={captchaRef} onVerify={(tok) => setCaptchaToken(tok)} />
+                  <Captcha
+                    ref={captchaRef}
+                    onVerify={(tok) => setCaptchaToken(tok)}
+                    onExpired={() => setCaptchaToken('')}
+                  />
                 </div>
               )}
 
               {error && (
-                <div role="alert" className="p-3.5 rounded-xl bg-signal-soft border border-signal/40 text-signal-deep text-xs font-medium">
+                <div role="alert" className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 text-xs font-medium">
                   {error}
                 </div>
               )}
@@ -242,16 +331,40 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
               <button
                 type="submit"
                 disabled={submitting}
-                className="btn-editorial w-full justify-center py-3.5"
+                className="btn-editorial w-full justify-center py-3.5 disabled:opacity-60"
               >
-                <span>{submitting ? 'Sending 6-Digit Code...' : 'Send 6-Digit Verification Code'}</span>
+                <span>
+                  {mode === 'login' && usePasswordLogin
+                    ? submitting
+                      ? 'Signing In...'
+                      : 'Sign In with Password'
+                    : submitting
+                    ? 'Sending 6-Digit Code...'
+                    : 'Send 6-Digit Verification Code'}
+                </span>
                 <ArrowRight size={15} aria-hidden="true" />
               </button>
+
+              {mode === 'login' && (
+                <div className="text-center pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUsePasswordLogin((prev) => !prev);
+                      setError('');
+                    }}
+                    className="text-xs font-medium text-ink-2 dark:text-[#c9c3d5] hover:text-ink dark:hover:text-white underline underline-offset-2"
+                  >
+                    {usePasswordLogin
+                      ? 'Use a 6-digit email code instead'
+                      : 'Have a password account? Sign in with password'}
+                  </button>
+                </div>
+              )}
             </form>
           </div>
         )}
 
-        {/* STEP 1: 6-DIGIT EMAIL OTP */}
         {step === 'otp' && (
           <form onSubmit={handleOtpSubmit} className="space-y-5">
             <div className="space-y-1.5">
@@ -264,6 +377,21 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
               </h2>
               <p className="font-wix-text text-sm text-ink-2 dark:text-[#c9c3d5] leading-relaxed">
                 {otpInfoMsg}
+              </p>
+              <p className="text-xs text-muted dark:text-[#b4acc6]">
+                Registered with a password?{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep('choose');
+                    setMode('login');
+                    setUsePasswordLogin(true);
+                    setError('');
+                  }}
+                  className="text-signal-deep dark:text-[#f6b47d] font-semibold underline"
+                >
+                  Sign in with password
+                </button>
               </p>
             </div>
 
@@ -287,7 +415,7 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
             </div>
 
             {error && (
-              <div role="alert" className="p-3.5 rounded-xl bg-signal-soft border border-signal/40 text-signal-deep text-xs font-medium">
+              <div role="alert" className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 text-xs font-medium">
                 {error}
               </div>
             )}
@@ -313,18 +441,15 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
               </button>
               <button
                 type="button"
-                disabled={resendCooldown > 0}
-                onClick={async () => {
-                  try {
-                    await requestEmailOtp({ email: email.trim().toLowerCase(), name: name.trim() || undefined });
-                    setResendCooldown(45);
-                  } catch (e) {
-                    setError(e.message || 'Could not resend code');
-                  }
-                }}
+                disabled={resendCooldown > 0 || resending}
+                onClick={handleResendOtp}
                 className="min-h-[44px] px-2 font-wix-text text-signal-deep dark:text-[#f6b47d] font-semibold hover:underline disabled:opacity-40"
               >
-                {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Code'}
+                {resendCooldown > 0
+                  ? `Resend in ${resendCooldown}s`
+                  : resending
+                  ? 'Sending...'
+                  : 'Resend Code'}
               </button>
             </div>
           </form>

@@ -3,17 +3,7 @@ const API_URL =
     ? '/api/proxy'
     : (process.env.BACKEND_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api');
 
-export function getUserToken() {
-  return null;
-}
-
-export function setUserToken() {
-  // Handled via HttpOnly cookie in /api/proxy
-}
-
-export function removeUserToken() {
-  // Handled via HttpOnly cookie in /api/proxy
-}
+const DEFAULT_TIMEOUT_MS = 20000;
 
 /**
  * Generate or reuse a deterministic idempotency key for a payment/booking action
@@ -38,19 +28,33 @@ export async function fetchAPI(endpoint, options = {}, _retryCount = 0) {
   const isSafeToRetry =
     method === 'GET' || Boolean(headers['X-Idempotency-Key'] || headers['x-idempotency-key']);
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+
   let res;
   try {
     res = await fetch(`${API_URL}${endpoint}`, {
       ...options,
       credentials: 'same-origin',
-      headers
+      headers,
+      signal: options.signal || controller.signal
     });
   } catch (networkErr) {
+    clearTimeout(timer);
+    if (networkErr?.name === 'AbortError' && options.signal?.aborted) {
+      throw networkErr;
+    }
     if (_retryCount < 1 && isSafeToRetry) {
       await new Promise((r) => setTimeout(r, 1200));
       return fetchAPI(endpoint, options, _retryCount + 1);
     }
-    throw new Error('Network connection error. Please check your internet connection and try again.');
+    throw new Error(
+      networkErr?.name === 'AbortError'
+        ? 'Request timed out. Please check your connection and try again.'
+        : 'Network connection error. Please check your internet connection and try again.'
+    );
+  } finally {
+    clearTimeout(timer);
   }
 
   // Automatically retry once on transient 502/503/504 serverless cold-start or DB reconnect blips
@@ -62,14 +66,18 @@ export async function fetchAPI(endpoint, options = {}, _retryCount = 0) {
   const data = await res.json().catch(() => ({}));
 
   if (!res.ok) {
+    const firstValidationMsg = Array.isArray(data?.errors) ? data.errors[0]?.msg : null;
     const error = new Error(
       data.error ||
+        firstValidationMsg ||
         data.message ||
         (res.status === 503
           ? 'Service is warming up. Please try again in a moment.'
           : 'Something went wrong')
     );
     error.statusCode = res.status;
+    error.code = data.code || null;
+    error.retryAfterSeconds = data.retryAfterSeconds || null;
     throw error;
   }
 
@@ -86,21 +94,14 @@ export async function googleAuthLogin({ credential, accessToken }) {
   });
 }
 
-export async function directEmailLogin({ email, name }) {
-  return fetchAPI('/auth/email/direct-login', {
-    method: 'POST',
-    body: JSON.stringify({ email, name })
-  });
-}
-
 export async function logoutUserAccount() {
   return fetchAPI('/auth/logout', { method: 'POST' });
 }
 
-export async function sendEmailVerificationOtp({ email, name }) {
+export async function sendEmailVerificationOtp({ email, name, captchaToken, _hp_website }) {
   return fetchAPI('/auth/email/send-otp', {
     method: 'POST',
-    body: JSON.stringify({ email, name })
+    body: JSON.stringify({ email, name, captchaToken, _hp_website })
   });
 }
 
@@ -155,7 +156,7 @@ export async function getMySessionsAndSubscriptions() {
 }
 
 export async function updateMySessionReflection(bookingId, data) {
-  return fetchAPI(`/auth/my-sessions/${bookingId}/reflection`, {
+  return fetchAPI(`/auth/my-sessions/${encodeURIComponent(bookingId)}/reflection`, {
     method: 'PATCH',
     body: JSON.stringify(data)
   });
@@ -165,9 +166,10 @@ export async function exportMyDpdpData() {
   return fetchAPI('/auth/dpdp/my-data');
 }
 
-export async function eraseMyDpdpAccount() {
+export async function eraseMyDpdpAccount({ confirmEmail, confirmErasure = true } = {}) {
   return fetchAPI('/auth/dpdp/erase-account', {
-    method: 'DELETE'
+    method: 'DELETE',
+    body: JSON.stringify({ confirmEmail, confirmErasure })
   });
 }
 
@@ -179,7 +181,7 @@ export async function getSubscriptionPlans() {
 }
 
 export async function bookWithSubscriptionCredit(data, idempotencyKey) {
-  const key = idempotencyKey || generateIdempotencyKey('credit_book');
+  const key = idempotencyKey || data?.idempotencyKey || generateIdempotencyKey('credit_book');
   return fetchAPI('/subscriptions/book-with-credit', {
     method: 'POST',
     headers: { 'X-Idempotency-Key': key },
@@ -190,34 +192,26 @@ export async function bookWithSubscriptionCredit(data, idempotencyKey) {
 // ============================================================================
 // PUBLIC CONTENT & FORMS
 // ============================================================================
-export async function getOpportunities(filters = {}) {
+export async function getOpportunities(filters = {}, fetchOptions = {}) {
   const params = new URLSearchParams();
   if (filters.category && filters.category !== 'all') params.append('category', filters.category);
   if (filters.locationMode) params.append('locationMode', filters.locationMode);
   if (filters.search) params.append('search', filters.search);
   const queryString = params.toString();
-  return fetchAPI(`/opportunities${queryString ? `?${queryString}` : ''}`);
+  return fetchAPI(`/opportunities${queryString ? `?${queryString}` : ''}`, fetchOptions);
 }
 
-export async function getFeaturedOpportunities() {
-  return fetchAPI('/opportunities/featured');
-}
-
-export async function getResources(category = '') {
-  const params = category && category !== 'all' ? `?category=${category}` : '';
-  return fetchAPI(`/resources${params}`);
+export async function getResources(category = '', fetchOptions = {}) {
+  const params = category && category !== 'all' ? `?category=${encodeURIComponent(category)}` : '';
+  return fetchAPI(`/resources${params}`, fetchOptions);
 }
 
 export async function getResourceBySlug(slug) {
-  return fetchAPI(`/resources/${slug}`);
+  return fetchAPI(`/resources/${encodeURIComponent(slug)}`);
 }
 
 export async function getTestimonials() {
   return fetchAPI('/testimonials');
-}
-
-export async function getFeaturedTestimonials() {
-  return fetchAPI('/testimonials/featured');
 }
 
 export async function getAvailableBookingSlots(date, excludeBookingId = '') {
@@ -229,7 +223,7 @@ export async function getAvailableBookingSlots(date, excludeBookingId = '') {
 }
 
 export async function submitBooking(data, idempotencyKey) {
-  const key = idempotencyKey || generateIdempotencyKey('free_book');
+  const key = idempotencyKey || data?.idempotencyKey || generateIdempotencyKey('free_book');
   return fetchAPI('/bookings', {
     method: 'POST',
     headers: { 'X-Idempotency-Key': key },
@@ -265,7 +259,7 @@ export async function verifyPaymentOrder(payload) {
 }
 
 export async function savePostPaymentSlotPreference(bookingId, payload) {
-  return fetchAPI(`/payment/slot-preference/${bookingId}`, {
+  return fetchAPI(`/payment/slot-preference/${encodeURIComponent(bookingId)}`, {
     method: 'PATCH',
     body: JSON.stringify(payload)
   });
@@ -285,6 +279,13 @@ export async function submitInstitutionalEnquiry(data) {
   });
 }
 
+export async function submitTestimonial(data) {
+  return fetchAPI('/testimonials', {
+    method: 'POST',
+    body: JSON.stringify(data)
+  });
+}
+
 export async function subscribeNewsletter(data) {
   return fetchAPI('/newsletter', {
     method: 'POST',
@@ -299,6 +300,13 @@ export async function manageNewsletterSubscription(token) {
   });
 }
 
+export async function requestNewsletterUnsubscribe({ email, _hp_website }) {
+  return fetchAPI('/newsletter/unsubscribe-request', {
+    method: 'POST',
+    body: JSON.stringify({ email, _hp_website })
+  });
+}
+
 export async function submitSupportTicket(data) {
   return fetchAPI('/support', {
     method: 'POST',
@@ -307,7 +315,7 @@ export async function submitSupportTicket(data) {
 }
 
 // ============================================================================
-// PLATFORM FEATURES: MESSAGES, NOTIFICATIONS, REVIEWS & MENTOR AVAILABILITY
+// PLATFORM FEATURES: MESSAGES, NOTIFICATIONS, REVIEWS
 // ============================================================================
 export async function getMyMessageThreads() {
   return fetchAPI('/platform/messages/threads');
@@ -321,7 +329,7 @@ export async function startMessageThread({ subject, message }) {
 }
 
 export async function sendMessageInThread(threadId, body) {
-  return fetchAPI(`/platform/messages/threads/${threadId}/messages`, {
+  return fetchAPI(`/platform/messages/threads/${encodeURIComponent(threadId)}/messages`, {
     method: 'POST',
     body: JSON.stringify({ body })
   });
@@ -332,15 +340,11 @@ export async function getMyNotifications() {
 }
 
 export async function markNotificationRead(id) {
-  return fetchAPI(`/platform/notifications/${id}/read`, { method: 'PATCH' });
+  return fetchAPI(`/platform/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' });
 }
 
 export async function markAllNotificationsRead() {
   return fetchAPI('/platform/notifications/read-all', { method: 'POST' });
-}
-
-export async function getPublicReviews() {
-  return fetchAPI('/platform/reviews');
 }
 
 export async function getMyReviews() {
@@ -352,8 +356,4 @@ export async function submitSessionReview({ bookingId, rating, comment, isPublic
     method: 'POST',
     body: JSON.stringify({ bookingId, rating, comment, isPublic })
   });
-}
-
-export async function getMentorAvailabilityPublic() {
-  return fetchAPI('/platform/mentor/availability');
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, Suspense } from 'react';
+import { useEffect, useState, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -11,8 +11,9 @@ import {
   ArrowUpRight,
   RefreshCw,
   Calendar,
-  Clock,
-  } from 'lucide-react';
+  AlertTriangle,
+  LogIn
+} from 'lucide-react';
 import {
   verifyPaymentOrder,
   createPaymentOrder,
@@ -39,6 +40,7 @@ function PaymentStatusContent() {
   const [state, setState] = useState({
     loading: true,
     isPaid: false,
+    isAuthError: false,
     orderStatus: null,
     booking: null,
     subscription: null,
@@ -48,38 +50,67 @@ function PaymentStatusContent() {
     retrying: false,
   });
 
-  // Post-payment Slot Selection State
   const [slotForm, setSlotForm] = useState({
-    preferredDate: getIstTodayIso(),
+    preferredDate: '',
     preferredTime: '',
-    topic: '',
     saving: false,
     saved: false,
     error: null,
   });
   const [slotStatusMap, setSlotStatusMap] = useState({});
   const [slotsLoading, setSlotsLoading] = useState(false);
+  const [slotsError, setSlotsError] = useState(null);
+  const [slotsReloadKey, setSlotsReloadKey] = useState(0);
 
+  const isVerificationHold = state.orderStatus === 'AMOUNT_MISMATCH_HOLD';
+
+  const loadSlots = useCallback(() => {
+    setSlotsReloadKey((k) => k + 1);
+  }, []);
+
+  // Only fetch live slots AFTER payment verification confirms a booking needing slot scheduling
   useEffect(() => {
-    if (!slotForm.preferredDate || slotForm.saved) return;
+    if (
+      state.loading ||
+      !state.isPaid ||
+      isVerificationHold ||
+      !state.booking ||
+      slotForm.saved ||
+      !slotForm.preferredDate
+    ) {
+      return;
+    }
+    let cancelled = false;
     setSlotsLoading(true);
-    getAvailableBookingSlots(slotForm.preferredDate, state.booking?._id || bookingId || null)
+    setSlotsError(null);
+    getAvailableBookingSlots(slotForm.preferredDate, state.booking?._id || bookingId || '')
       .then((res) => {
+        if (cancelled) return;
         const map = {};
         for (const item of res?.data?.slots || []) {
           map[item.slot] = item;
         }
         setSlotStatusMap(map);
       })
-      .catch(() => setSlotStatusMap({}))
-      .finally(() => setSlotsLoading(false));
-  }, [slotForm.preferredDate, slotForm.saved, state.booking?._id, bookingId]);
+      .catch((err) => {
+        if (cancelled) return;
+        setSlotStatusMap({});
+        setSlotsError(err.message || 'Could not load live slot availability.');
+      })
+      .finally(() => {
+        if (!cancelled) setSlotsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [state.loading, state.isPaid, isVerificationHold, state.booking, slotForm.saved, slotForm.preferredDate, bookingId, slotsReloadKey]);
 
   useEffect(() => {
     if (!orderId && !bookingId) {
       setState({
         loading: false,
         isPaid: false,
+        isAuthError: false,
         orderStatus: 'INVALID',
         booking: null,
         subscription: null,
@@ -91,11 +122,14 @@ function PaymentStatusContent() {
       return;
     }
 
+    let cancelled = false;
     verifyPaymentOrder({ orderId, bookingId })
       .then((res) => {
+        if (cancelled) return;
         setState({
           loading: false,
           isPaid: Boolean(res.isPaid),
+          isAuthError: false,
           orderStatus: res.orderStatus,
           booking: res.data || null,
           subscription: res.subscription || null,
@@ -114,13 +148,20 @@ function PaymentStatusContent() {
             preferredTime: res.data.preferredTime || '',
             saved: true,
           }));
+        } else {
+          setSlotForm((prev) => ({
+            ...prev,
+            preferredDate: prev.preferredDate || getIstTodayIso(),
+          }));
         }
       })
       .catch((err) => {
+        if (cancelled) return;
         setState({
           loading: false,
           isPaid: false,
-          orderStatus: 'ERROR',
+          isAuthError: err?.statusCode === 401,
+          orderStatus: err?.statusCode === 401 ? 'UNAUTHENTICATED' : 'ERROR',
           booking: null,
           subscription: null,
           slotUpdateToken: null,
@@ -129,6 +170,10 @@ function PaymentStatusContent() {
           retrying: false,
         });
       });
+
+    return () => {
+      cancelled = true;
+    };
   }, [orderId, bookingId, refreshUser]);
 
   const handleSaveSlot = async (e) => {
@@ -146,7 +191,6 @@ function PaymentStatusContent() {
       const res = await savePostPaymentSlotPreference(targetId, {
         preferredDate: slotForm.preferredDate,
         preferredTime: slotForm.preferredTime,
-        topic: slotForm.topic || undefined,
         slotUpdateToken: state.slotUpdateToken
       });
       setState((prev) => ({ ...prev, booking: res.data }));
@@ -172,16 +216,22 @@ function PaymentStatusContent() {
       );
       const { paymentSessionId, environment, alreadyPaid, orderId: confirmedOrder } = orderRes.data;
       if (alreadyPaid) {
-        window.location.href = `/book/status?order_id=${confirmedOrder}`;
+        window.location.href = `/book/status?order_id=${encodeURIComponent(confirmedOrder)}`;
         return;
       }
-      await openCashfreeCheckout(paymentSessionId, environment);
+      await openCashfreeCheckout({
+        paymentSessionId,
+        environment,
+        returnUrl: `${window.location.origin}/book/status?order_id=${encodeURIComponent(confirmedOrder)}&booking_id=${encodeURIComponent(targetBookingId)}`
+      });
     } catch (err) {
       setState((prev) => ({
         ...prev,
         retrying: false,
         error: err.message || 'Could not re-initiate payment. Please try again.',
       }));
+    } finally {
+      setState((prev) => ({ ...prev, retrying: false }));
     }
   };
 
@@ -199,11 +249,80 @@ function PaymentStatusContent() {
     );
   }
 
+  const loginReturnUrl = `/book/status?${new URLSearchParams({
+    ...(orderId ? { order_id: orderId } : {}),
+    ...(bookingId ? { booking_id: bookingId } : {})
+  }).toString()}`;
+
   return (
     <div className="min-h-screen bg-paper pt-32 pb-24 md:pt-40">
       <div className="container-editorial max-w-2xl">
         <div className="card-editorial bg-white p-8 md:p-12 text-center">
-          {state.isPaid ? (
+          {state.isAuthError ? (
+            <>
+              <div className="w-16 h-16 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto mb-6">
+                <LogIn className="w-8 h-8" />
+              </div>
+              <p className="font-mono text-xs uppercase tracking-widest text-amber-700 mb-2">
+                Sign In Required
+              </p>
+              <h1 className="font-serif text-3xl md:text-4xl text-ink mb-4">
+                Please Sign In to Check Your Payment
+              </h1>
+              <p className="text-charcoal leading-relaxed mb-8">
+                For your privacy, payment receipts and booking confirmations are only shown when signed into your account.
+              </p>
+              <Link href={`/login?next=${encodeURIComponent(loginReturnUrl)}`} className="btn-editorial">
+                <span>Sign In to View Status</span>
+                <ArrowUpRight className="w-4 h-4" />
+              </Link>
+            </>
+          ) : isVerificationHold ? (
+            <>
+              <div className="w-16 h-16 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto mb-6">
+                <AlertTriangle className="w-9 h-9" />
+              </div>
+              <p className="font-mono text-xs uppercase tracking-widest text-amber-700 mb-2">
+                Verification Hold
+              </p>
+              <h1 className="font-serif text-3xl md:text-4xl text-ink mb-4">
+                Payment Received — Under Manual Review
+              </h1>
+              <p className="text-charcoal leading-relaxed mb-6">
+                {state.paymentDetails?.holdReason ||
+                  'Your payment was received, but our team needs to quickly verify an order or slot conflict before confirming. We will reach out shortly or resolve it via refund.'}
+              </p>
+              <div className="p-5 rounded-xl bg-amber-50 border border-amber-200 text-left mb-8 space-y-2 text-sm">
+                <div className="flex justify-between py-1 border-b border-amber-200/70">
+                  <span className="text-amber-800">Order Reference</span>
+                  <span className="font-mono text-ink font-medium">
+                    {state.paymentDetails?.orderId || orderId}
+                  </span>
+                </div>
+                {state.paymentDetails?.amount != null && (
+                  <div className="flex justify-between py-1 border-b border-amber-200/70">
+                    <span className="text-amber-800">Amount Recorded</span>
+                    <span className="font-semibold text-ink">₹{state.paymentDetails.amount}</span>
+                  </div>
+                )}
+                <div className="flex justify-between py-1">
+                  <span className="text-amber-800">Status</span>
+                  <span className="text-amber-800 font-semibold">Pending Manual Verification</span>
+                </div>
+              </div>
+              <a
+                href={`https://wa.me/917737220724?text=${encodeURIComponent(
+                  `Hi Deepak Sir, my payment order (${state.paymentDetails?.orderId || orderId}) is showing Verification Hold. Could you please help confirm?`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-editorial"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>Contact Support on WhatsApp</span>
+              </a>
+            </>
+          ) : state.isPaid ? (
             <>
               <div className="w-16 h-16 rounded-full bg-sage/15 text-sage flex items-center justify-center mx-auto mb-6">
                 <CheckCircle2 className="w-9 h-9" />
@@ -235,7 +354,7 @@ function PaymentStatusContent() {
                 <div className="flex justify-between py-1 border-b border-stone/40">
                   <span className="text-ash">Order Reference</span>
                   <span className="font-mono text-ink font-medium">
-                    {state.paymentDetails?.orderId || state.booking?.cashfreeOrderId || orderId}
+                    {state.paymentDetails?.orderId || orderId}
                   </span>
                 </div>
                 {state.paymentDetails?.cfPaymentId && (
@@ -246,12 +365,14 @@ function PaymentStatusContent() {
                     </span>
                   </div>
                 )}
-                <div className="flex justify-between py-1 border-b border-stone/40">
-                  <span className="text-ash">Amount Paid</span>
-                  <span className="font-semibold text-ink">
-                    ₹{state.paymentDetails?.amount || state.booking?.paymentAmount || state.subscription?.amountPaid || ''}
-                  </span>
-                </div>
+                {(state.paymentDetails?.amount != null || state.subscription?.amountPaid != null) && (
+                  <div className="flex justify-between py-1 border-b border-stone/40">
+                    <span className="text-ash">Amount Paid</span>
+                    <span className="font-semibold text-ink">
+                      ₹{state.paymentDetails?.amount ?? state.subscription?.amountPaid}
+                    </span>
+                  </div>
+                )}
                 {state.subscription && (
                   <div className="flex justify-between py-1 border-b border-stone/40">
                     <span className="text-ash">Remaining Session Credits</span>
@@ -266,7 +387,6 @@ function PaymentStatusContent() {
                 </div>
               </div>
 
-              {/* Post-Payment Preferred Slot Picker (if a booking exists) */}
               {state.booking && (
                 <div className="text-left p-6 rounded-2xl border border-stone/60 bg-paper mb-8">
                   <div className="flex items-center gap-2 mb-2">
@@ -325,10 +445,12 @@ function PaymentStatusContent() {
                         slotStatusMap={slotStatusMap}
                         slots={STANDARD_TIME_SLOTS}
                         loading={slotsLoading}
+                        error={slotsError}
+                        onRetry={loadSlots}
                       />
 
                       {slotForm.error && (
-                        <p className="text-xs text-terracotta">{slotForm.error}</p>
+                        <p role="alert" className="text-xs text-red-700">{slotForm.error}</p>
                       )}
 
                       <button

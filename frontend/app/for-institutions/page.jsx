@@ -3,7 +3,7 @@ import PageHero from '../../components/ui/PageHero';
 import SectionHead from '../../components/ui/SectionHead';
 
 export const metadata = {
-  title: 'For Institutions | Schools, Colleges & Universities — Unfoldinn',
+  title: 'For Institutions | Schools, Colleges & Universities',
   description:
     'Complementing academic systems with thoughtful student conversations on choices, transitions, confidence, and real-world exposure for schools and colleges.',
   keywords: [

@@ -3,7 +3,7 @@ import PageHero from '../../components/ui/PageHero';
 import SectionHead from '../../components/ui/SectionHead';
 
 export const metadata = {
-  title: 'About Deepak Sogani | Founder & Mentor — Unfoldinn',
+  title: 'About Deepak Sogani | Founder & Mentor',
   description:
     'Meet Deepak Sogani: 35+ years across corporate leadership, entrepreneurship, and higher education in Jaipur, dedicating his second innings to mentoring young people.',
   alternates: {

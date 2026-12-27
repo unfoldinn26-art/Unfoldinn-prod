@@ -12,11 +12,12 @@ const Captcha = forwardRef(function Captcha(
 ) {
   const containerRef = useRef(null);
   const widgetIdRef = useRef(null);
-  const renderedRef = useRef(false);
+  const renderedThemeRef = useRef(null);
   const [loadError, setLoadError] = useState(false);
+  const [rendered, setRendered] = useState(false);
   const { isDark } = useTheme();
+  const targetTheme = isDark ? 'dark' : 'light';
 
-  // Stable references for callbacks to prevent keystroke re-renders from cancelling the async mount
   const onVerifyRef = useRef(onVerify);
   const onExpiredRef = useRef(onExpired);
   const onErrorRef = useRef(onError);
@@ -33,18 +34,17 @@ const Captcha = forwardRef(function Captcha(
     onErrorRef.current = onError;
   }, [onError]);
 
-  // Expose imperative reset method to parent forms
   useImperativeHandle(ref, () => ({
     reset: () => {
       if (typeof window !== 'undefined' && window.grecaptcha && widgetIdRef.current !== null) {
         try {
           window.grecaptcha.reset(widgetIdRef.current);
-          onExpiredRef.current?.();
         } catch (e) {
           console.warn('reCAPTCHA reset notice:', e);
         }
       }
-    },
+      onExpiredRef.current?.();
+    }
   }));
 
   useEffect(() => {
@@ -53,19 +53,22 @@ const Captcha = forwardRef(function Captcha(
     let cancelled = false;
 
     const tryRender = () => {
-      if (cancelled || !containerRef.current || renderedRef.current) return;
+      if (cancelled || !containerRef.current) return;
+      if (renderedThemeRef.current === targetTheme && containerRef.current.hasChildNodes()) return;
       if (!window.grecaptcha || typeof window.grecaptcha.render !== 'function') return;
 
-      try {
-        // Prevent duplicate widget rendering if already mounted
-        if (containerRef.current.hasChildNodes()) {
-          renderedRef.current = true;
-          return;
-        }
+      // Clear previous widget cleanly when switching light/dark theme
+      if (renderedThemeRef.current && renderedThemeRef.current !== targetTheme) {
+        containerRef.current.innerHTML = '';
+        widgetIdRef.current = null;
+        renderedThemeRef.current = null;
+        onExpiredRef.current?.();
+      }
 
+      try {
         widgetIdRef.current = window.grecaptcha.render(containerRef.current, {
           sitekey: RECAPTCHA_SITE_KEY,
-          theme: isDark ? 'dark' : 'light',
+          theme: targetTheme,
           callback: (token) => {
             if (!cancelled) onVerifyRef.current?.(token);
           },
@@ -74,22 +77,30 @@ const Captcha = forwardRef(function Captcha(
           },
           'error-callback': () => {
             if (!cancelled) onErrorRef.current?.('CAPTCHA error, please try again.');
-          },
+          }
         });
-        renderedRef.current = true;
+        renderedThemeRef.current = targetTheme;
+        if (!cancelled) {
+          setRendered(true);
+          setLoadError(false);
+        }
       } catch (err) {
         const msg = String(err?.message || '');
         if (msg.includes('already been rendered') || msg.includes('has already')) {
-          renderedRef.current = true;
+          renderedThemeRef.current = targetTheme;
+          if (!cancelled) setRendered(true);
         } else {
           console.warn('reCAPTCHA render notice:', err);
         }
       }
     };
 
-    // Ensure Google script is present
     const scriptId = 'google-recaptcha-v2-script';
     let script = document.getElementById(scriptId);
+    if (script && script.dataset.failed === 'true') {
+      script.remove();
+      script = null;
+    }
 
     if (!script) {
       script = document.createElement('script');
@@ -98,37 +109,34 @@ const Captcha = forwardRef(function Captcha(
       script.async = true;
       script.defer = true;
       script.onerror = () => {
+        script.dataset.failed = 'true';
+        script.remove();
         if (!cancelled) setLoadError(true);
       };
       document.head.appendChild(script);
     }
 
-    // Try immediately if already available
     if (window.grecaptcha && typeof window.grecaptcha.render === 'function') {
       tryRender();
     } else if (window.grecaptcha && typeof window.grecaptcha.ready === 'function') {
       window.grecaptcha.ready(tryRender);
     }
 
-    // Polling retry: checks every 100ms for up to 50 attempts (5 seconds)
-    // Ensures rendering completes even during fast keystroke re-renders in the parent form
     let attempts = 0;
     const interval = setInterval(() => {
       if (cancelled) {
         clearInterval(interval);
         return;
       }
-
-      attempts++;
+      attempts += 1;
       if (window.grecaptcha && typeof window.grecaptcha.render === 'function') {
         tryRender();
       }
-
-      if (renderedRef.current) {
+      if (renderedThemeRef.current === targetTheme) {
         clearInterval(interval);
       } else if (attempts >= 50) {
         clearInterval(interval);
-        if (!renderedRef.current && !containerRef.current?.hasChildNodes()) {
+        if (renderedThemeRef.current !== targetTheme && !containerRef.current?.hasChildNodes()) {
           setLoadError(true);
         }
       }
@@ -138,7 +146,7 @@ const Captcha = forwardRef(function Captcha(
       cancelled = true;
       clearInterval(interval);
     };
-  }, [isDark]);
+  }, [targetTheme]);
 
   if (!RECAPTCHA_SITE_KEY) {
     return null;
@@ -150,13 +158,13 @@ const Captcha = forwardRef(function Captcha(
         ref={containerRef}
         className="min-h-[78px] min-w-[304px] max-w-full origin-top-left scale-[0.92] sm:scale-100 transition-transform"
       />
-      {loadError && !renderedRef.current && (
-        <div className="mt-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5 flex items-start gap-2 w-full">
+      {loadError && !rendered && (
+        <div role="alert" className="mt-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5 flex items-start gap-2 w-full">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
           <div className="space-y-1">
             <p className="font-medium">reCAPTCHA could not be loaded.</p>
             <p className="text-[11px] text-amber-700 leading-relaxed">
-              If you are using Opera Private mode, Brave Shields, or an Ad Blocker, please pause protection for this page to verify.
+              If you are using Brave Shields, Opera Private mode, or an ad blocker, please pause protection for this page to verify.
             </p>
           </div>
         </div>

@@ -1,36 +1,84 @@
 import React from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { marked } from 'marked';
+import sanitizeHtml from 'sanitize-html';
 import Button from '../../../components/ui/Button';
-import Arrow from '../../../components/ui/Arrow';
 import { getResourceBySlug } from '../../../lib/api';
 import { getCuratedArticleBySlug } from '../../../lib/curatedArticles';
 
 export const dynamic = 'force-dynamic';
 
-export async function generateMetadata({ params }) {
+const SANITIZE_OPTIONS = {
+  allowedTags: [
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+    'p', 'br', 'hr', 'blockquote', 'pre', 'code',
+    'ul', 'ol', 'li',
+    'strong', 'b', 'em', 'i', 'u', 's', 'mark', 'small',
+    'a', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
+    'div', 'span'
+  ],
+  allowedAttributes: {
+    a: ['href', 'title', 'target', 'rel'],
+    code: ['class'],
+    th: ['colspan', 'rowspan'],
+    td: ['colspan', 'rowspan'],
+  },
+  allowedSchemes: ['http', 'https', 'mailto'],
+  allowProtocolRelative: false,
+  transformTags: {
+    a: (tagName, attribs) => {
+      const href = attribs.href || '';
+      const isExternal = /^https?:\/\//i.test(href) && !href.startsWith('https://www.unfoldinn.com');
+      return {
+        tagName: 'a',
+        attribs: {
+          ...attribs,
+          ...(isExternal ? { target: '_blank', rel: 'noopener noreferrer' } : { rel: 'noopener noreferrer' }),
+        },
+      };
+    },
+  },
+};
+
+function renderSafeArticleHtml(rawContent) {
+  const raw = String(rawContent || '').trim();
+  if (!raw) return '';
+  const html = raw.startsWith('<') ? raw : marked.parse(raw, { gfm: true, breaks: true });
+  return sanitizeHtml(String(html), SANITIZE_OPTIONS);
+}
+
+async function loadResource(slug) {
   let resource = null;
   try {
-    resource = await getResourceBySlug(params.slug);
+    const res = await getResourceBySlug(slug);
+    resource = res?.data || (res?.slug ? res : null);
   } catch (e) {
-    // ignore
+    // fallback to curated articles
   }
   if (!resource) {
-    resource = getCuratedArticleBySlug(params.slug);
+    resource = getCuratedArticleBySlug(slug);
   }
+  return resource;
+}
+
+export async function generateMetadata({ params }) {
+  const { slug } = await params;
+  const resource = await loadResource(slug);
 
   if (!resource) {
-    return { title: 'Resource Not Found | Unfoldinn' };
+    return { title: 'Resource Not Found' };
   }
-  const url = `https://www.unfoldinn.com/resources/${params.slug}`;
+  const url = `https://www.unfoldinn.com/resources/${slug}`;
+  const cleanTitle = String(resource.title || '').replace(/\s*[|—-]\s*Unfoldinn(?:\s+Guidance)?$/i, '').trim();
   return {
-    title: `${resource.title} | Unfoldinn Guidance`,
+    title: cleanTitle || resource.title,
     description: resource.excerpt || 'Thoughtful perspective and mentoring insights by Deepak Sogani.',
     alternates: {
       canonical: url,
     },
     openGraph: {
-      title: resource.title,
+      title: cleanTitle || resource.title,
       description: resource.excerpt,
       url,
       type: 'article',
@@ -39,27 +87,21 @@ export async function generateMetadata({ params }) {
     },
     twitter: {
       card: 'summary_large_image',
-      title: resource.title,
+      title: cleanTitle || resource.title,
       description: resource.excerpt,
     },
   };
 }
 
 export default async function ResourceDetailPage({ params }) {
-  let resource = null;
-  try {
-    resource = await getResourceBySlug(params.slug);
-  } catch (e) {
-    // fallback
-  }
-
-  if (!resource) {
-    resource = getCuratedArticleBySlug(params.slug);
-  }
+  const { slug } = await params;
+  const resource = await loadResource(slug);
 
   if (!resource) {
     notFound();
   }
+
+  const safeHtml = renderSafeArticleHtml(resource.content);
 
   return (
     <div className="w-full">
@@ -106,8 +148,8 @@ export default async function ResourceDetailPage({ params }) {
 
         {/* Article Body */}
         <div 
-          className="mt-12 md:mt-16 max-w-[68ch] space-y-6 text-[1.125rem] leading-[1.75] text-ink-2 font-sans [&>p]:leading-relaxed [&>h2]:font-serif [&>h2]:text-[2rem] [&>h2]:text-ink [&>h2]:mt-12 [&>h2]:mb-4 [&>h3]:font-serif [&>h3]:text-[1.5rem] [&>h3]:text-ink [&>h3]:mt-8 [&>h3]:mb-3 [&>ul]:list-disc [&>ul]:pl-6 [&>ul]:space-y-2 [&>ol]:list-decimal [&>ol]:pl-6 [&>ol]:space-y-2 [&>blockquote]:border-l-2 [&>blockquote]:border-signal [&>blockquote]:pl-6 [&>blockquote]:italic [&>blockquote]:my-8 [&>blockquote]:text-ink"
-          dangerouslySetInnerHTML={{ __html: resource.content }}
+          className="mt-12 md:mt-16 max-w-[68ch] space-y-6 text-[1.125rem] leading-[1.75] text-ink-2 font-sans [&>p]:leading-relaxed [&>h2]:font-serif [&>h2]:text-[2rem] [&>h2]:text-ink [&>h2]:mt-12 [&>h2]:mb-4 [&>h3]:font-serif [&>h3]:text-[1.5rem] [&>h3]:text-ink [&>h3]:mt-8 [&>h3]:mb-3 [&>ul]:list-disc [&>ul]:pl-6 [&>ul]:space-y-2 [&>ol]:list-decimal [&>ol]:pl-6 [&>ol]:space-y-2 [&>blockquote]:border-l-2 [&>blockquote]:border-signal [&>blockquote]:pl-6 [&>blockquote]:italic [&>blockquote]:my-8 [&>blockquote]:text-ink [&_a]:text-signal [&_a]:underline"
+          dangerouslySetInnerHTML={{ __html: safeHtml }}
         />
 
         {/* Footer CTA */}

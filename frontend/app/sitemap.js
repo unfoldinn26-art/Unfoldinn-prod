@@ -1,3 +1,5 @@
+import { CURATED_ARTICLES } from '../lib/curatedArticles';
+
 export default async function sitemap() {
   const baseUrl = 'https://www.unfoldinn.com';
   const currentDate = new Date().toISOString();
@@ -108,25 +110,48 @@ export default async function sitemap() {
     },
   ];
 
+  const seenSlugs = new Set();
+  const dynamicResourceRoutes = [];
+
   // Dynamically include published blog/guide articles if backend is reachable
-  let dynamicResourceRoutes = [];
   try {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
-    const res = await fetch(`${apiUrl}/resources`, { next: { revalidate: 3600 } });
+    const apiUrl = process.env.BACKEND_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const headers = process.env.INTERNAL_API_SECRET
+      ? { 'x-unfoldinn-internal-key': process.env.INTERNAL_API_SECRET.trim() }
+      : {};
+    const res = await fetch(`${apiUrl}/resources`, { headers, next: { revalidate: 3600 } });
     if (res.ok) {
       const data = await res.json();
-      const resources = Array.isArray(data) ? data : data.resources || [];
-      dynamicResourceRoutes = resources
-        .filter((r) => r.slug && r.isPublished !== false)
-        .map((r) => ({
-          url: `${baseUrl}/resources/${r.slug}`,
-          lastModified: r.updatedAt || currentDate,
-          changeFrequency: 'weekly',
-          priority: 0.75,
-        }));
+      const resources = Array.isArray(data)
+        ? data
+        : (Array.isArray(data?.data) ? data.data : (Array.isArray(data?.resources) ? data.resources : []));
+      for (const r of resources) {
+        if (r?.slug && r.isPublished !== false && !seenSlugs.has(r.slug)) {
+          seenSlugs.add(r.slug);
+          dynamicResourceRoutes.push({
+            url: `${baseUrl}/resources/${r.slug}`,
+            lastModified: r.updatedAt || currentDate,
+            changeFrequency: 'weekly',
+            priority: 0.75,
+          });
+        }
+      }
     }
   } catch (err) {
-    // If backend is unreachable during build, fallback gracefully to static routes
+    // If backend is unreachable during build, fallback gracefully to static + curated routes
+  }
+
+  // Merge curated fallback article slugs
+  for (const article of CURATED_ARTICLES) {
+    if (article?.slug && !seenSlugs.has(article.slug)) {
+      seenSlugs.add(article.slug);
+      dynamicResourceRoutes.push({
+        url: `${baseUrl}/resources/${article.slug}`,
+        lastModified: article.updatedAt || article.createdAt || currentDate,
+        changeFrequency: 'monthly',
+        priority: 0.7,
+      });
+    }
   }
 
   return [...staticRoutes, ...dynamicResourceRoutes];

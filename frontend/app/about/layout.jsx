@@ -1,5 +1,5 @@
 export const metadata = {
-  title: 'About Deepak Sogani | Founder, Unfoldinn',
+  title: 'About Deepak Sogani | Founder',
   description:
     'Meet Deepak Sogani: 35+ years across corporate leadership, entrepreneurship, and higher education. Dedicated to listening, perspective, and youth development.',
   keywords: [
@@ -34,7 +34,7 @@ export const metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'About Deepak Sogani | Unfoldinn',
+    title: 'About Deepak Sogani — Unfoldinn',
     description:
       '35+ years across corporate life, entrepreneurship and higher education. Dedicated to bringing perspective to the next generation.',
     images: ['https://www.unfoldinn.com/opengraph-image'],
@@ -55,7 +55,7 @@ export default function AboutLayout({ children }) {
         name: 'Unfoldinn',
         url: 'https://www.unfoldinn.com',
       },
-      image: 'https://www.unfoldinn.com/deepaksogani.jpeg',
+      image: 'https://www.unfoldinn.com/images/founder/deepak-sogani.webp',
       description:
         '35+ Years Across Corporate Life, Entrepreneurship & Higher Education. Dedicated to helping young people aged 16–25 explore possibilities and choose their own next step.',
       email: 'unfoldinn26@gmail.com',
@@ -84,7 +84,7 @@ export default function AboutLayout({ children }) {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(authorSchema) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(authorSchema).replace(/</g, '\\u003c') }}
       />
       {children}
     </>
