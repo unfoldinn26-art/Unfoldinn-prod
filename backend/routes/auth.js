@@ -21,7 +21,14 @@ const {
 const { acquireAtomicSlotLock, releaseSlotLock } = require('../services/slotLockService');
 const { normalizePhone10, sendPhoneOtpSms, isSmsGatewayConfigured } = require('../services/phoneOtp');
 const { protectUser, protectAdmin } = require('../middleware/auth');
-const { authLimiter, honeypotMiddleware, getClientIp, createTargetRateLimiter } = require('../middleware/security');
+const { authLimiter, honeypotMiddleware, getClientIp, createRateLimiter, createTargetRateLimiter } = require('../middleware/security');
+
+const otpSendIpLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 6,
+  keyPrefix: 'otp_send_ip',
+  message: 'Too many verification code requests from this network. Please wait 15 minutes and try again.'
+});
 
 const emailOtpHourlyLimiter = createTargetRateLimiter({
   windowMs: 60 * 60 * 1000,
@@ -233,7 +240,7 @@ router.post('/google', authLimiter, async (req, res) => {
 // @route   POST /api/auth/email/send-otp
 // @desc    Send 6-digit Email OTP verification code for email login/signup (anti-enumeration safe)
 // @access  Public (Rate-limited)
-router.post('/email/send-otp', authLimiter, honeypotMiddleware(), emailOtpHourlyLimiter, async (req, res, next) => {
+router.post('/email/send-otp', authLimiter, otpSendIpLimiter, honeypotMiddleware(), emailOtpHourlyLimiter, verifyCaptcha, async (req, res, next) => {
   try {
     const { email, name } = req.body;
     const normalizedEmail = String(email || '').trim().toLowerCase();

@@ -32,10 +32,12 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
   const [resending, setResending] = useState(false);
 
   const [captchaToken, setCaptchaToken] = useState('');
+  const [resendCaptchaToken, setResendCaptchaToken] = useState('');
   const [hpWebsite, setHpWebsite] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const captchaRef = useRef(null);
+  const resendCaptchaRef = useRef(null);
   const emailInputRef = useRef(null);
 
   useEffect(() => {
@@ -96,7 +98,7 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
       setError('Please enter a valid email address.');
       return;
     }
-    if (mode === 'register' && process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY && !captchaToken) {
+    if (process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY && !captchaToken) {
       setError('Please complete the "I am not a robot" verification.');
       return;
     }
@@ -116,6 +118,7 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
       setOtpCode('');
       setStep('otp');
       setCaptchaToken('');
+      setResendCaptchaToken('');
       captchaRef.current?.reset?.();
     } catch (err) {
       setError(err.message || 'Could not send verification code. Please try again.');
@@ -128,18 +131,27 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
 
   const handleResendOtp = async () => {
     if (resendCooldown > 0 || resending) return;
+    if (process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY && !resendCaptchaToken) {
+      setError('Please complete the "I am not a robot" verification before resending.');
+      return;
+    }
     setError('');
     setResending(true);
     try {
       const res = await requestEmailOtp({
         email: email.trim().toLowerCase(),
         name: name.trim() || undefined,
+        captchaToken: resendCaptchaToken,
         _hp_website: hpWebsite
       });
       setResendCooldown(res?.retryAfterSeconds || 45);
+      setResendCaptchaToken('');
+      resendCaptchaRef.current?.reset?.();
       if (res?.message) setOtpInfoMsg(res.message);
     } catch (err) {
       if (err?.retryAfterSeconds) setResendCooldown(err.retryAfterSeconds);
+      setResendCaptchaToken('');
+      resendCaptchaRef.current?.reset?.();
       setError(err.message || 'Could not resend code');
     } finally {
       setResending(false);
@@ -312,7 +324,7 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
                 </div>
               )}
 
-              {mode === 'register' && (
+              {!(mode === 'login' && usePasswordLogin) && (
                 <div className="pt-1">
                   <Captcha
                     ref={captchaRef}
@@ -413,6 +425,16 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
                 className="field text-center tracking-[0.45em] text-xl font-bold font-mono py-3.5"
               />
             </div>
+
+            {resendCooldown === 0 && (
+              <div className="pt-1">
+                <Captcha
+                  ref={resendCaptchaRef}
+                  onVerify={(tok) => setResendCaptchaToken(tok)}
+                  onExpired={() => setResendCaptchaToken('')}
+                />
+              </div>
+            )}
 
             {error && (
               <div role="alert" className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 text-xs font-medium">
