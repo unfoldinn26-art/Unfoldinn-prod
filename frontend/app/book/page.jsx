@@ -16,6 +16,8 @@ import {
 import { openCashfreeCheckout } from '../../lib/cashfreeClient';
 import { useUserAuth } from '../../context/UserAuthContext';
 import InteractiveAuthCards from '../../components/InteractiveAuthCards';
+import AppleSlotPicker from '../../components/AppleSlotPicker';
+import { getIstTodayIso, formatIstDateDisplay, STANDARD_TIME_SLOTS } from '../../lib/istDate';
 import {
   ArrowRight,
   ArrowLeft,
@@ -443,7 +445,7 @@ export default function BookPage() {
     }
   };
 
-  const todayIso = new Date().toISOString().split('T')[0];
+  const todayIso = getIstTodayIso();
 
   if (authLoading) {
     return (
@@ -838,67 +840,23 @@ export default function BookPage() {
             </div>
           )}
 
-          {/* CARD 3: DATE & LIVE TIME SLOTS */}
+          {/* CARD 3: APPLE-STYLE DATE & LIVE TIME SLOTS (IST) */}
           {currentStep.id === 'slot' && (
-            <div className="space-y-5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5 flex items-center gap-1.5">
-                  <Calendar size={14} className="text-[#D97724]" /> Choose Date
-                </label>
-                <input
-                  type="date"
-                  min={todayIso}
-                  value={sessionForm.preferredDate}
-                  onChange={(e) =>
-                    setSessionForm((p) => ({ ...p, preferredDate: e.target.value, preferredTime: '' }))
-                  }
-                  className="w-full sm:w-64 px-4 py-3 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#D97724]/30"
-                />
-              </div>
-
-              {sessionForm.preferredDate && (
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Clock size={14} className="text-[#D97724]" /> Available Slots (IST)
-                    </span>
-                    {slotsLoading && (
-                      <span className="inline-flex items-center gap-1 text-[#D97724]">
-                        <RefreshCw size={12} className="animate-spin" /> Checking live...
-                      </span>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {TIME_SLOTS.map((slot) => {
-                      const info = slotStatusMap[slot];
-                      const unavailable = info && info.available === false;
-                      const selected = sessionForm.preferredTime === slot;
-                      return (
-                        <button
-                          key={slot}
-                          type="button"
-                          disabled={unavailable}
-                          onClick={() => {
-                            setSessionForm((p) => ({ ...p, preferredTime: slot }));
-                            setStatus((s) => ({ ...s, error: null }));
-                          }}
-                          className={`px-3.5 py-3 rounded-2xl border-2 text-left text-xs font-semibold transition-all flex items-center justify-between ${
-                            unavailable
-                              ? 'border-slate-100 dark:border-white/5 bg-slate-100/80 dark:bg-white/5 text-slate-400 line-through cursor-not-allowed'
-                              : selected
-                              ? 'border-[#D97724] bg-amber-50/80 dark:bg-[#D97724]/15 text-[#1E1B2E] dark:text-white'
-                              : 'border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:border-[#2E2A45]/50'
-                          }`}
-                        >
-                          <span>{slot}</span>
-                          {selected && <Check size={15} className="text-[#D97724] shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
+            <AppleSlotPicker
+              selectedDate={sessionForm.preferredDate}
+              selectedTime={sessionForm.preferredTime}
+              onDateChange={(nextDate) => {
+                setSessionForm((p) => ({ ...p, preferredDate: nextDate, preferredTime: '' }));
+                setStatus((s) => ({ ...s, error: null }));
+              }}
+              onTimeChange={(slot) => {
+                setSessionForm((p) => ({ ...p, preferredTime: slot }));
+                setStatus((s) => ({ ...s, error: null }));
+              }}
+              slotStatusMap={slotStatusMap}
+              slots={STANDARD_TIME_SLOTS}
+              loading={slotsLoading}
+            />
           )}
 
           {/* CARD 4: PLAN, COUPON & INLINE PAYMENT */}
@@ -909,7 +867,14 @@ export default function BookPage() {
                 <div className="font-bold text-[#1E1B2E] dark:text-white line-clamp-2">{sessionForm.topic}</div>
                 <div className="text-slate-600 dark:text-slate-300 flex items-center gap-2">
                   <Calendar size={13} className="text-[#D97724]" />
-                  <span>{sessionForm.preferredDate} · {sessionForm.preferredTime}</span>
+                  <span>
+                    {formatIstDateDisplay(sessionForm.preferredDate, {
+                      weekday: 'short',
+                      month: 'short',
+                      includeYear: true
+                    })}{' '}
+                    · {sessionForm.preferredTime} (IST)
+                  </span>
                 </div>
               </div>
 

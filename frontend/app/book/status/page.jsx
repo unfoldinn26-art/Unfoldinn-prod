@@ -17,17 +17,18 @@ import {
   verifyPaymentOrder,
   createPaymentOrder,
   savePostPaymentSlotPreference,
+  getAvailableBookingSlots,
   generateIdempotencyKey
 } from '../../../lib/api';
 import { openCashfreeCheckout } from '../../../lib/cashfreeClient';
 import { useUserAuth } from '../../../context/UserAuthContext';
-
-const TIME_SLOTS = [
-  'Morning (10:00 AM – 12:00 PM)',
-  'Afternoon (2:00 PM – 5:00 PM)',
-  'Evening (5:00 PM – 8:00 PM)',
-  'Weekend Slot (Flexible)',
-];
+import AppleSlotPicker from '../../../components/AppleSlotPicker';
+import {
+  STANDARD_TIME_SLOTS,
+  getIstTodayIso,
+  toIstDateIso,
+  formatIstDateDisplay
+} from '../../../lib/istDate';
 
 function PaymentStatusContent() {
   const searchParams = useSearchParams();
@@ -49,13 +50,30 @@ function PaymentStatusContent() {
 
   // Post-payment Slot Selection State
   const [slotForm, setSlotForm] = useState({
-    preferredDate: '',
-    preferredTime: TIME_SLOTS[2],
+    preferredDate: getIstTodayIso(),
+    preferredTime: '',
     topic: '',
     saving: false,
     saved: false,
     error: null,
   });
+  const [slotStatusMap, setSlotStatusMap] = useState({});
+  const [slotsLoading, setSlotsLoading] = useState(false);
+
+  useEffect(() => {
+    if (!slotForm.preferredDate || slotForm.saved) return;
+    setSlotsLoading(true);
+    getAvailableBookingSlots(slotForm.preferredDate, state.booking?._id || bookingId || null)
+      .then((res) => {
+        const map = {};
+        for (const item of res?.data?.slots || []) {
+          map[item.slot] = item;
+        }
+        setSlotStatusMap(map);
+      })
+      .catch(() => setSlotStatusMap({}))
+      .finally(() => setSlotsLoading(false));
+  }, [slotForm.preferredDate, slotForm.saved, state.booking?._id, bookingId]);
 
   useEffect(() => {
     if (!orderId && !bookingId) {
@@ -92,8 +110,8 @@ function PaymentStatusContent() {
         if (res.data?.preferredDate) {
           setSlotForm((prev) => ({
             ...prev,
-            preferredDate: new Date(res.data.preferredDate).toISOString().split('T')[0],
-            preferredTime: res.data.preferredTime || TIME_SLOTS[2],
+            preferredDate: toIstDateIso(res.data.preferredDate) || getIstTodayIso(),
+            preferredTime: res.data.preferredTime || '',
             saved: true,
           }));
         }
@@ -166,8 +184,6 @@ function PaymentStatusContent() {
       }));
     }
   };
-
-  const todayStr = new Date().toISOString().split('T')[0];
 
   if (state.loading) {
     return (
@@ -252,32 +268,31 @@ function PaymentStatusContent() {
 
               {/* Post-Payment Preferred Slot Picker (if a booking exists) */}
               {state.booking && (
-                <div className="text-left p-6 rounded-xl border-2 border-terracotta/30 bg-paper mb-8">
+                <div className="text-left p-6 rounded-2xl border border-stone/60 bg-paper mb-8">
                   <div className="flex items-center gap-2 mb-2">
                     <Calendar className="w-4 h-4 text-terracotta" />
                     <span className="font-mono text-xs uppercase tracking-widest text-terracotta">
                       Schedule Your Session Slot
                     </span>
                   </div>
-                  <h3 className="font-serif text-2xl text-ink mb-2">
+                  <h3 className="font-serif text-2xl text-ink mb-4">
                     {slotForm.saved
                       ? 'Your Preferred Slot is Saved!'
                       : 'When Would You Like to Have Your Conversation?'}
                   </h3>
 
                   {slotForm.saved ? (
-                    <div className="p-4 rounded-lg bg-sage/10 border border-sage/30 text-sm text-ink space-y-1">
+                    <div className="p-4 rounded-xl bg-sage/10 border border-sage/30 text-sm text-ink space-y-1">
                       <p>
                         <strong>Preferred Date:</strong>{' '}
-                        {new Date(slotForm.preferredDate).toLocaleDateString('en-IN', {
+                        {formatIstDateDisplay(slotForm.preferredDate, {
                           weekday: 'long',
-                          day: 'numeric',
                           month: 'long',
-                          year: 'numeric',
+                          includeYear: true
                         })}
                       </p>
                       <p>
-                        <strong>Preferred Time Window:</strong> {slotForm.preferredTime}
+                        <strong>Preferred Time Window:</strong> {slotForm.preferredTime} (IST)
                       </p>
                       <button
                         type="button"
@@ -289,44 +304,28 @@ function PaymentStatusContent() {
                     </div>
                   ) : (
                     <form onSubmit={handleSaveSlot} className="space-y-4">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                          <label className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-1.5">
-                            <Calendar className="w-3.5 h-3.5 inline mr-1 text-terracotta" />
-                            Preferred Date <span className="text-terracotta">*</span>
-                          </label>
-                          <input
-                            type="date"
-                            min={todayStr}
-                            required
-                            value={slotForm.preferredDate}
-                            onChange={(e) =>
-                              setSlotForm((prev) => ({ ...prev, preferredDate: e.target.value }))
-                            }
-                            className="w-full px-3.5 py-2.5 rounded-lg border border-stone bg-white text-ink text-sm focus:outline-none focus:border-ink"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-mono uppercase tracking-wider text-charcoal mb-1.5">
-                            <Clock className="w-3.5 h-3.5 inline mr-1 text-terracotta" />
-                            Preferred Time Slot <span className="text-terracotta">*</span>
-                          </label>
-                          <select
-                            value={slotForm.preferredTime}
-                            onChange={(e) =>
-                              setSlotForm((prev) => ({ ...prev, preferredTime: e.target.value }))
-                            }
-                            className="w-full px-3.5 py-2.5 rounded-lg border border-stone bg-white text-ink text-sm focus:outline-none focus:border-ink"
-                          >
-                            {TIME_SLOTS.map((slot) => (
-                              <option key={slot} value={slot}>
-                                {slot}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
+                      <AppleSlotPicker
+                        selectedDate={slotForm.preferredDate}
+                        selectedTime={slotForm.preferredTime}
+                        onDateChange={(nextDate) =>
+                          setSlotForm((prev) => ({
+                            ...prev,
+                            preferredDate: nextDate,
+                            preferredTime: '',
+                            error: null
+                          }))
+                        }
+                        onTimeChange={(slot) =>
+                          setSlotForm((prev) => ({
+                            ...prev,
+                            preferredTime: slot,
+                            error: null
+                          }))
+                        }
+                        slotStatusMap={slotStatusMap}
+                        slots={STANDARD_TIME_SLOTS}
+                        loading={slotsLoading}
+                      />
 
                       {slotForm.error && (
                         <p className="text-xs text-terracotta">{slotForm.error}</p>
