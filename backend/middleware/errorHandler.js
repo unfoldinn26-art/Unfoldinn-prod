@@ -1,40 +1,75 @@
 const errorHandler = (err, req, res, next) => {
-  console.error(err.stack || err.message);
+  const isDev = process.env.NODE_ENV === 'development';
+  if (isDev) {
+    console.error(err.stack || err.message);
+  } else {
+    console.error(
+      JSON.stringify({
+        ts: new Date().toISOString(),
+        level: 'error',
+        requestId: req?.requestId || null,
+        code: err.code || err.name || 'ERR',
+        message: err.message
+      })
+    );
+  }
 
-  let statusCode = err.statusCode || (res.statusCode === 200 ? 500 : res.statusCode);
-  let message = err.message || 'Server Error';
+  let statusCode = err.statusCode || err.status || (res.statusCode && res.statusCode !== 200 ? res.statusCode : 500);
+  let message = err.message || 'Internal server error';
 
-  // 1. Mongoose bad ObjectId (CastError) -> 404 Not Found (prevents leaking schema/model paths)
-  if (err.name === 'CastError') {
+  // 1. CORS rejection -> 403 Forbidden
+  if (err.code === 'CORS_FORBIDDEN' || err.message === 'Not allowed by CORS') {
+    statusCode = 403;
+    message = 'Origin not allowed by CORS policy.';
+  }
+
+  // 2. Prisma Unique Constraint Violation (P2002) -> 409 Conflict
+  if (err.code === 'P2002') {
+    statusCode = 409;
+    const target = Array.isArray(err.meta?.target) ? err.meta.target.join(', ') : err.meta?.target || 'record';
+    message = `A record with this ${target} already exists.`;
+  }
+
+  // 3. Prisma Record Not Found (P2025) -> 404 Not Found
+  if (err.code === 'P2025') {
     statusCode = 404;
     message = 'Requested resource not found.';
   }
 
-  // 2. MongoDB duplicate key (E11000) -> 409 Conflict (prevents leaking db/collection/index names)
-  if (err.code === 11000) {
+  // 4. Prisma Foreign Key Constraint Violation (P2003) -> 409 Conflict
+  if (err.code === 'P2003') {
     statusCode = 409;
-    const dupField = err.keyValue ? Object.keys(err.keyValue)[0] : 'record';
-    message = `A record with this ${dupField} already exists.`;
+    message = 'Operation violates a related record constraint.';
   }
 
-  // 3. Mongoose validation error -> 400 Bad Request
-  if (err.name === 'ValidationError' && err.errors) {
+  // 5. Prisma Invalid ID / Validation Error (P2023 or PrismaClientValidationError) -> 400 Bad Request
+  if (err.code === 'P2023' || err.name === 'PrismaClientValidationError') {
     statusCode = 400;
-    message = Object.values(err.errors)
-      .map((val) => val.message)
-      .join(', ');
+    message = 'Invalid request parameters.';
   }
 
-  // 4. Malformed JSON payload -> 400 Bad Request
+  // 6. Malformed JSON payload -> 400 Bad Request
   if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
     statusCode = 400;
     message = 'Invalid JSON request payload.';
   }
 
+  // 7. Payload Too Large -> 413
+  if (err.type === 'entity.too.large' || err.name === 'PayloadTooLargeError') {
+    statusCode = 413;
+    message = 'Request payload exceeds the maximum allowed size.';
+  }
+
+  // 8. Never leak raw internal 500 errors or SQL/stack traces outside development
+  if (statusCode >= 500 && !isDev) {
+    message = 'Internal server error.';
+  }
+
   res.status(statusCode).json({
     success: false,
     error: message,
-    stack: process.env.NODE_ENV === 'development' ? err.stack : undefined
+    requestId: req?.requestId || undefined,
+    stack: isDev ? err.stack : undefined
   });
 };
 

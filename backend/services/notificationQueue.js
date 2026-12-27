@@ -3,13 +3,18 @@ const { prisma } = require('../config/prisma');
 const {
   sendBookingConfirmationEmails,
   sendPaymentSuccessEmails,
-  sendPaymentFailedEmail
+  sendPaymentFailedEmail,
+  sendContactEmails,
+  sendInstitutionEnquiryEmails,
+  sendSupportTicketEmails
 } = require('./emailService');
 
 const LEASE_DURATION_MS = 2 * 60 * 1000; // 2-minute worker lease
 
 function withTimeout(promise, ms, label) {
   let timer;
+  // Prevent unhandled rejection if the underlying promise rejects after timeout
+  Promise.resolve(promise).catch(() => {});
   const timeoutPromise = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
   });
@@ -19,6 +24,23 @@ function withTimeout(promise, ms, label) {
 function getBackoffMs(attemptNumber) {
   const schedule = [60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000];
   return schedule[Math.min(Math.max(attemptNumber - 1, 0), schedule.length - 1)];
+}
+
+/**
+ * Verify that an email handler result actually delivered (throws on { sent: false } so jobs retry).
+ */
+function assertDeliverySucceeded(result, label) {
+  if (!result || typeof result !== 'object') return result;
+  if (result.sent === false) {
+    throw new Error(result.error || `${label} returned sent=false (${result.status || 'failed'})`);
+  }
+  // Composite results like { userEmail, adminEmail } or { studentEmail, adminEmail }
+  const subResults = Object.values(result).filter((v) => v && typeof v === 'object' && 'sent' in v);
+  if (subResults.length > 0 && subResults.every((r) => r.sent === false)) {
+    const firstErr = subResults.find((r) => r.error)?.error || 'All recipients failed delivery';
+    throw new Error(`${label} failed: ${firstErr}`);
+  }
+  return result;
 }
 
 /**
@@ -55,39 +77,65 @@ async function enqueueNotificationJob({
 
 async function executeJobHandler(job) {
   const payload = job.payload || {};
+  let res;
   switch (job.jobType) {
     case 'BOOKING_CONFIRMED':
-      return withTimeout(
+      res = await withTimeout(
         sendBookingConfirmationEmails(payload.booking, { stage: payload.stage || 'confirmed' }),
         6000,
         'sendBookingConfirmationEmails'
       );
+      return assertDeliverySucceeded(res, 'BOOKING_CONFIRMED');
     case 'BOOKING_CREATED':
-      return withTimeout(
+      res = await withTimeout(
         sendBookingConfirmationEmails(payload.booking, { stage: 'created' }),
         6000,
         'sendBookingConfirmationEmails'
       );
+      return assertDeliverySucceeded(res, 'BOOKING_CREATED');
     case 'PAYMENT_SUCCESS':
-      return withTimeout(
+      res = await withTimeout(
         sendPaymentSuccessEmails(payload),
         6000,
         'sendPaymentSuccessEmails'
       );
+      return assertDeliverySucceeded(res, 'PAYMENT_SUCCESS');
     case 'PAYMENT_FAILED':
-      return withTimeout(
+      res = await withTimeout(
         sendPaymentFailedEmail(payload),
         6000,
         'sendPaymentFailedEmail'
       );
+      return assertDeliverySucceeded(res, 'PAYMENT_FAILED');
+    case 'CONTACT_RECEIVED':
+      res = await withTimeout(
+        sendContactEmails(payload.contact || payload),
+        6000,
+        'sendContactEmails'
+      );
+      return assertDeliverySucceeded(res, 'CONTACT_RECEIVED');
+    case 'INSTITUTION_ENQUIRY':
+      res = await withTimeout(
+        sendInstitutionEnquiryEmails(payload.enquiry || payload),
+        6000,
+        'sendInstitutionEnquiryEmails'
+      );
+      return assertDeliverySucceeded(res, 'INSTITUTION_ENQUIRY');
+    case 'SUPPORT_TICKET':
+      res = await withTimeout(
+        sendSupportTicketEmails(payload.ticket || payload),
+        6000,
+        'sendSupportTicketEmails'
+      );
+      return assertDeliverySucceeded(res, 'SUPPORT_TICKET');
     default:
       throw new Error(`Unsupported NotificationJob type: ${job.jobType}`);
   }
 }
 
 /**
- * Best-effort fast path: enqueue durably first, then try to deliver immediately within 3.5s.
- * If immediate delivery succeeds, mark COMPLETED; if it times out or fails, Vercel Cron retries it.
+ * Best-effort fast path: enqueue durably first, acquire PROCESSING lease inline, then try to deliver immediately.
+ * If immediate delivery succeeds, mark COMPLETED; if it times out or fails, Cron retries it.
  */
 async function enqueueAndTryDeliver({
   idempotencyKey,
@@ -104,7 +152,33 @@ async function enqueueAndTryDeliver({
     payload,
     maxAttempts
   });
-  if (!job || job.status === 'COMPLETED') return { queued: Boolean(job), deliveredNow: job?.status === 'COMPLETED' };
+  if (!job || job.status === 'COMPLETED') {
+    return { queued: Boolean(job), deliveredNow: job?.status === 'COMPLETED' };
+  }
+
+  const now = new Date();
+  const workerId = `inline-${crypto.randomBytes(4).toString('hex')}`;
+  const leaseResult = await prisma.notificationJob
+    .updateMany({
+      where: {
+        id: job.id,
+        OR: [
+          { status: { in: ['PENDING', 'FAILED'] } },
+          { status: 'PROCESSING', leaseExpiresAt: { lt: now } }
+        ]
+      },
+      data: {
+        status: 'PROCESSING',
+        lockedByWorkerId: workerId,
+        lockedAt: now,
+        leaseExpiresAt: new Date(Date.now() + LEASE_DURATION_MS)
+      }
+    })
+    .catch(() => ({ count: 0 }));
+
+  if (leaseResult.count === 0) {
+    return { queued: true, deliveredNow: false, alreadyProcessing: true };
+  }
 
   try {
     await withTimeout(executeJobHandler(job), immediateTimeoutMs, `Immediate ${jobType}`);
@@ -114,29 +188,36 @@ async function enqueueAndTryDeliver({
         status: 'COMPLETED',
         attempts: job.attempts + 1,
         completedAt: new Date(),
+        lockedByWorkerId: null,
+        leaseExpiresAt: null,
         lastError: null
       }
     });
     return { queued: true, deliveredNow: true };
   } catch (err) {
     const nextAttempt = job.attempts + 1;
-    await prisma.notificationJob.update({
-      where: { id: job.id },
-      data: {
-        status: nextAttempt >= job.maxAttempts ? 'DEAD_LETTER' : 'FAILED',
-        attempts: nextAttempt,
-        lastError: String(err.message || err).slice(0, 500),
-        nextRunAt: new Date(Date.now() + getBackoffMs(nextAttempt)),
-        deadLetteredAt: nextAttempt >= job.maxAttempts ? new Date() : null,
-        deadLetterReason: nextAttempt >= job.maxAttempts ? String(err.message || err).slice(0, 500) : null
-      }
-    }).catch(() => {});
+    const isDead = nextAttempt >= job.maxAttempts;
+    await prisma.notificationJob
+      .update({
+        where: { id: job.id },
+        data: {
+          status: isDead ? 'DEAD_LETTER' : 'FAILED',
+          attempts: nextAttempt,
+          lockedByWorkerId: null,
+          leaseExpiresAt: null,
+          lastError: String(err.message || err).slice(0, 500),
+          nextRunAt: new Date(Date.now() + getBackoffMs(nextAttempt)),
+          deadLetteredAt: isDead ? new Date() : null,
+          deadLetterReason: isDead ? String(err.message || err).slice(0, 500) : null
+        }
+      })
+      .catch(() => {});
     return { queued: true, deliveredNow: false, deferredToCron: true };
   }
 }
 
 /**
- * Drain due PENDING/FAILED NotificationJobs (called by Vercel Cron).
+ * Drain due PENDING/FAILED NotificationJobs AND recover crashed PROCESSING jobs with expired leases.
  */
 async function processPendingNotificationJobs({ limit = 15 } = {}) {
   const workerId = `cron-${crypto.randomBytes(4).toString('hex')}`;
@@ -144,9 +225,17 @@ async function processPendingNotificationJobs({ limit = 15 } = {}) {
 
   const dueJobs = await prisma.notificationJob.findMany({
     where: {
-      status: { in: ['PENDING', 'FAILED'] },
-      nextRunAt: { lte: now },
-      OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lt: now } }]
+      OR: [
+        {
+          status: { in: ['PENDING', 'FAILED'] },
+          nextRunAt: { lte: now },
+          OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lt: now } }]
+        },
+        {
+          status: 'PROCESSING',
+          leaseExpiresAt: { lt: now }
+        }
+      ]
     },
     orderBy: { nextRunAt: 'asc' },
     take: limit
@@ -164,8 +253,16 @@ async function processPendingNotificationJobs({ limit = 15 } = {}) {
     const leaseResult = await prisma.notificationJob.updateMany({
       where: {
         id: job.id,
-        status: { in: ['PENDING', 'FAILED'] },
-        OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lt: now } }]
+        OR: [
+          {
+            status: { in: ['PENDING', 'FAILED'] },
+            OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lt: now } }]
+          },
+          {
+            status: 'PROCESSING',
+            leaseExpiresAt: { lt: now }
+          }
+        ]
       },
       data: {
         status: 'PROCESSING',
@@ -217,5 +314,6 @@ async function processPendingNotificationJobs({ limit = 15 } = {}) {
 module.exports = {
   enqueueNotificationJob,
   enqueueAndTryDeliver,
-  processPendingNotificationJobs
+  processPendingNotificationJobs,
+  assertDeliverySucceeded
 };

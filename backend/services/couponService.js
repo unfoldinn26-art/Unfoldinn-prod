@@ -21,16 +21,19 @@ async function getPaymentSettings({ bypassCache = false } = {}) {
     'feeNotice'
   ];
 
+  // Do NOT swallow DB errors — failing closed prevents transient DB errors from caching paymentsEnabled: false
+  const pgDocs = await prisma.setting.findMany({ where: { key: { in: keys } } });
   const map = {};
-  const pgDocs = await prisma.setting.findMany({ where: { key: { in: keys } } }).catch(() => []);
   for (const doc of pgDocs) {
     map[doc.key] = doc.value;
   }
 
-  const rawFee = map.sessionFee !== undefined && Number(map.sessionFee) >= 0 ? Number(map.sessionFee) : 500;
+  const parsedFee = map.sessionFee !== undefined ? Number(map.sessionFee) : NaN;
+  const sessionFee = Number.isFinite(parsedFee) && parsedFee >= 0 ? parsedFee : 500;
+
   const result = {
     paymentsEnabled: map.paymentsEnabled !== undefined ? Boolean(map.paymentsEnabled) : false,
-    sessionFee: rawFee > 0 ? rawFee : 500,
+    sessionFee,
     firstSessionFreeEnabled: map.firstSessionFreeEnabled !== undefined ? Boolean(map.firstSessionFreeEnabled) : true,
     limitOneFreeSessionPerUser: map.limitOneFreeSessionPerUser !== undefined ? Boolean(map.limitOneFreeSessionPerUser) : true,
     feeNotice: typeof map.feeNotice === 'string' ? map.feeNotice : ''
@@ -61,7 +64,6 @@ async function evaluateUserFreeSessionEligibility(user, preloadedSettings = null
 
   // Case 1: User has NOT used their 1st session yet
   if (!hasAlreadyBookedFirstSession) {
-    // Eligible for free intro if either global fees are OFF or 1st session free is ON
     const canBookFree = !settings.paymentsEnabled || settings.firstSessionFreeEnabled;
     return {
       canBookFree,
@@ -193,16 +195,14 @@ async function validateAndComputeCoupon({ code, user, planCode = 'SINGLE_SESSION
 }
 
 /**
- * Record coupon redemption atomically (CP-safe against concurrent redemptions)
+ * Record coupon redemption atomically inside a Serializable transaction with P2034 retry.
+ * All eligibility checks (isActive, expiresAt, maxUses, maxUsesPerUser) execute inside the tx.
  */
 async function recordCouponRedemption({ couponCode, user, orderId = null, bookingId = null }) {
   if (!couponCode) return null;
   const normalizedCode = String(couponCode).trim().toUpperCase();
   const userId = user?.id || user?._id || null;
   const normalizedEmail = user?.email ? String(user.email).trim().toLowerCase() : null;
-
-  const coupon = await prisma.coupon.findUnique({ where: { code: normalizedCode } });
-  if (!coupon) return null;
 
   // Validate paymentOrderId FK if orderId is provided (may be a Cashfree orderId rather than PaymentOrder.id)
   let validPaymentOrderId = null;
@@ -216,87 +216,116 @@ async function recordCouponRedemption({ couponCode, user, orderId = null, bookin
   }
 
   const validBookingId = bookingId ? String(bookingId) : null;
+  const maxRetries = 3;
 
-  try {
-    const updatedCoupon = await prisma.$transaction(async (tx) => {
-      // Prevent duplicate redemption for the same paymentOrderId or bookingId
-      const dupOr = [];
-      if (validPaymentOrderId) dupOr.push({ paymentOrderId: validPaymentOrderId });
-      if (validBookingId) dupOr.push({ bookingId: validBookingId });
-
-      if (dupOr.length > 0) {
-        const existingRedemption = await tx.couponRedemption.findFirst({
-          where: {
-            couponId: coupon.id,
-            OR: dupOr
-          },
-          select: { id: true }
-        });
-        if (existingRedemption) {
-          return tx.coupon.findUnique({ where: { id: coupon.id } });
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      const updatedCoupon = await prisma.$transaction(async (tx) => {
+        const coupon = await tx.coupon.findUnique({ where: { code: normalizedCode } });
+        if (!coupon || !coupon.isActive) {
+          const err = new Error('Invalid or inactive coupon code.');
+          err.statusCode = 404;
+          throw err;
         }
-      }
+        if (coupon.expiresAt && new Date(coupon.expiresAt) <= new Date()) {
+          const err = new Error('This coupon code has expired.');
+          err.statusCode = 400;
+          throw err;
+        }
 
-      if (coupon.maxUsesPerUser > 0) {
-        const redemptionCount = await tx.couponRedemption.count({
-          where: {
+        // Prevent duplicate redemption for the same paymentOrderId or bookingId
+        const dupOr = [];
+        if (validPaymentOrderId) dupOr.push({ paymentOrderId: validPaymentOrderId });
+        if (validBookingId) dupOr.push({ bookingId: validBookingId });
+
+        if (dupOr.length > 0) {
+          const existingRedemption = await tx.couponRedemption.findFirst({
+            where: {
+              couponId: coupon.id,
+              OR: dupOr
+            },
+            select: { id: true }
+          });
+          if (existingRedemption) {
+            return coupon;
+          }
+        }
+
+        if (coupon.maxUsesPerUser && coupon.maxUsesPerUser > 0) {
+          const orClauses = [];
+          if (userId) orClauses.push({ userId: String(userId) });
+          if (normalizedEmail) {
+            orClauses.push({ email: { equals: normalizedEmail, mode: 'insensitive' } });
+          }
+          if (orClauses.length === 0) {
+            const err = new Error('User identity is required to redeem this coupon.');
+            err.statusCode = 400;
+            throw err;
+          }
+          const redemptionCount = await tx.couponRedemption.count({
+            where: {
+              couponId: coupon.id,
+              OR: orClauses
+            }
+          });
+          if (redemptionCount >= coupon.maxUsesPerUser) {
+            const err = new Error('This coupon has reached its per-user redemption limit.');
+            err.statusCode = 409;
+            throw err;
+          }
+        }
+
+        // Enforce maxUses atomically
+        if (coupon.maxUses && coupon.maxUses > 0) {
+          const incResult = await tx.coupon.updateMany({
+            where: {
+              id: coupon.id,
+              usedCount: { lt: coupon.maxUses }
+            },
+            data: { usedCount: { increment: 1 } }
+          });
+          if (incResult.count === 0) {
+            const err = new Error('This coupon has reached its global redemption limit.');
+            err.statusCode = 409;
+            throw err;
+          }
+        } else {
+          await tx.coupon.update({
+            where: { id: coupon.id },
+            data: { usedCount: { increment: 1 } }
+          });
+        }
+
+        await tx.couponRedemption.create({
+          data: {
             couponId: coupon.id,
-            ...(userId ? { userId: String(userId) } : normalizedEmail ? { email: normalizedEmail } : {})
+            userId: userId ? String(userId) : null,
+            email: normalizedEmail,
+            paymentOrderId: validPaymentOrderId,
+            bookingId: validBookingId,
+            usedAt: new Date()
           }
         });
-        if ((!userId && !normalizedEmail) || redemptionCount >= coupon.maxUsesPerUser) {
-          const err = new Error('This coupon has reached its per-user redemption limit.');
-          err.statusCode = 409;
-          throw err;
-        }
+
+        return tx.coupon.findUnique({ where: { id: coupon.id } });
+      }, { isolationLevel: 'Serializable' });
+
+      return updatedCoupon
+        ? { ...withId(updatedCoupon), discountValue: Number(updatedCoupon.discountValue || 0) }
+        : null;
+    } catch (err) {
+      if (err.code === 'P2034' && attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 50 * attempt));
+        continue;
       }
-
-      // Enforce maxUses atomically
-      if (coupon.maxUses && coupon.maxUses > 0) {
-        const incResult = await tx.coupon.updateMany({
-          where: {
-            id: coupon.id,
-            usedCount: { lt: coupon.maxUses }
-          },
-          data: { usedCount: { increment: 1 } }
-        });
-        if (incResult.count === 0) {
-          const err = new Error('This coupon has reached its global redemption limit.');
-          err.statusCode = 409;
-          throw err;
-        }
-      } else {
-        await tx.coupon.update({
-          where: { id: coupon.id },
-          data: { usedCount: { increment: 1 } }
-        });
+      if (err.code === 'P2002') {
+        const current = await prisma.coupon.findUnique({ where: { code: normalizedCode } });
+        return current ? { ...withId(current), discountValue: Number(current.discountValue || 0) } : null;
       }
-
-      await tx.couponRedemption.create({
-        data: {
-          couponId: coupon.id,
-          userId: userId ? String(userId) : null,
-          email: normalizedEmail,
-          paymentOrderId: validPaymentOrderId,
-          bookingId: validBookingId,
-          usedAt: new Date()
-        }
-      });
-
-      return tx.coupon.findUnique({ where: { id: coupon.id } });
-    }, { isolationLevel: 'Serializable' });
-
-    return updatedCoupon
-      ? { ...withId(updatedCoupon), discountValue: Number(updatedCoupon.discountValue || 0) }
-      : null;
-  } catch (err) {
-    // Handle concurrent unique constraint collision on (couponId, paymentOrderId) or (couponId, bookingId)
-    if (err.code === 'P2002') {
-      const current = await prisma.coupon.findUnique({ where: { code: normalizedCode } });
-      return current ? { ...withId(current), discountValue: Number(current.discountValue || 0) } : null;
+      throw err;
     }
-    throw err;
   }
+  return null;
 }
 
 module.exports = {

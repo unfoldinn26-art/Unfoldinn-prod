@@ -126,19 +126,26 @@ async function trySmtpFallback({ to, replyTo, subject, html, text }) {
     port,
     secure,
     requireTLS: !secure,
+    connectionTimeout: 5000,
+    greetingTimeout: 5000,
+    socketTimeout: 8000,
     auth: { user, pass }
   });
 
-  const info = await transporter.sendMail({
-    from: process.env.SMTP_FROM || `"Unfoldinn" <${user}>`,
-    to,
-    replyTo,
-    subject,
-    text,
-    html
-  });
+  try {
+    const info = await transporter.sendMail({
+      from: process.env.SMTP_FROM || `"Unfoldinn" <${user}>`,
+      to,
+      replyTo,
+      subject,
+      text,
+      html
+    });
 
-  return info && info.messageId ? info.messageId : 'smtp-sent';
+    return info && info.messageId ? info.messageId : 'smtp-sent';
+  } finally {
+    transporter.close();
+  }
 }
 
 async function recordEmailLog(entry) {
@@ -188,6 +195,8 @@ async function sendTransactionalEmail({
 }) {
   const config = getEmailConfig();
   const recipient = String(to || '').trim().toLowerCase();
+  const safeSubject = String(subject || '(no subject)').replace(/[\r\n]+/g, ' ').trim();
+  subject = safeSubject;
   const effectiveReplyTo = (replyTo || config.replyTo).trim();
   const effectiveKey =
     idempotencyKey ||
@@ -201,7 +210,7 @@ async function sendTransactionalEmail({
       recipient: recipient || 'invalid',
       from: config.from,
       replyTo: effectiveReplyTo,
-      subject: subject || '(no subject)',
+      subject: safeSubject,
       provider: 'resend',
       providerMessageId: null,
       status: 'skipped_invalid_recipient',
@@ -219,21 +228,67 @@ async function sendTransactionalEmail({
     };
   }
 
-  // 2. Check persisted idempotency log so repeated requests/webhooks never duplicate emails
+  // 2. Atomically claim idempotency key so concurrent requests/webhooks never double-send
   if (!allowDuplicate && idempotencyKey) {
     try {
-      const existing = await prisma.emailLog.findUnique({ where: { idempotencyKey: effectiveKey } });
-      if (existing && existing.status === 'sent') {
-        return {
-          sent: true,
-          deduplicated: true,
-          status: 'sent',
-          id: existing.providerMessageId,
-          idempotencyKey: effectiveKey
-        };
+      await prisma.emailLog.create({
+        data: {
+          idempotencyKey: effectiveKey,
+          workflow: workflow || 'unknown',
+          recipient,
+          from: config.from,
+          replyTo: effectiveReplyTo,
+          subject: safeSubject,
+          provider: 'pending',
+          status: 'sending',
+          attempts: 1,
+          metadata: metadata || {}
+        }
+      });
+    } catch (claimErr) {
+      if (claimErr.code === 'P2002') {
+        const existing = await prisma.emailLog.findUnique({ where: { idempotencyKey: effectiveKey } }).catch(() => null);
+        const staleSendingCutoff = new Date(Date.now() - 2 * 60 * 1000);
+        if (
+          existing &&
+          (existing.status === 'sent' ||
+            (existing.status === 'sending' && new Date(existing.updatedAt) > staleSendingCutoff))
+        ) {
+          return {
+            sent: true,
+            deduplicated: true,
+            status: existing.status,
+            id: existing.providerMessageId,
+            idempotencyKey: effectiveKey
+          };
+        }
+        // Reclaim failed or stale sending row atomically
+        if (existing) {
+          const reclaimed = await prisma.emailLog
+            .updateMany({
+              where: {
+                idempotencyKey: effectiveKey,
+                status: { not: 'sent' }
+              },
+              data: {
+                status: 'sending',
+                attempts: { increment: 1 }
+              }
+            })
+            .catch(() => ({ count: 0 }));
+          if (reclaimed.count === 0) {
+            return {
+              sent: true,
+              deduplicated: true,
+              status: 'sent',
+              id: existing.providerMessageId,
+              idempotencyKey: effectiveKey
+            };
+          }
+        }
+      } else {
+        console.error('[EmailService] Idempotency claim warning:', claimErr.message);
       }
-    } catch (lookupErr) {
-      console.error('[EmailService] Idempotency lookup warning:', lookupErr.message);
     }
   }
 
@@ -814,8 +869,8 @@ async function sendWelcomeEmail(user) {
     subject,
     html,
     text,
-    idempotencyKey: `auth_welcome:${user._id || user.email}`,
-    metadata: { userId: String(user._id || '') }
+    idempotencyKey: `auth_welcome:${user.id || user._id || user.email}`,
+    metadata: { userId: String(user.id || user._id || '') }
   });
 }
 
@@ -825,7 +880,7 @@ async function sendWelcomeEmail(user) {
 async function sendContactEmails(contact) {
   if (!contact) return { userEmail: null, adminEmail: null };
   const config = getEmailConfig();
-  const contactId = String(contact._id || crypto.randomUUID());
+  const contactId = String(contact.id || contact._id || crypto.randomUUID());
   const enquiryCategory = contact.type || contact.userType || 'General';
 
   const userSubject = 'We have received your message — Unfoldinn';
@@ -933,7 +988,7 @@ async function sendContactEmails(contact) {
 async function sendInstitutionEnquiryEmails(enquiry) {
   if (!enquiry) return { userEmail: null, adminEmail: null };
   const config = getEmailConfig();
-  const enquiryId = String(enquiry._id || crypto.randomUUID());
+  const enquiryId = String(enquiry.id || enquiry._id || crypto.randomUUID());
   const contactPerson = enquiry.contactPerson || enquiry.contactName || 'Partner';
   const designation = enquiry.designation || enquiry.role || '';
   const cohortInfo = enquiry.studentStrength || enquiry.studentAgeGroup || 'Not specified';
@@ -1040,7 +1095,7 @@ async function sendInstitutionEnquiryEmails(enquiry) {
 async function sendSupportTicketEmails(ticket) {
   if (!ticket) return { userEmail: null, adminEmail: null };
   const config = getEmailConfig();
-  const ticketId = String(ticket._id || crypto.randomUUID());
+  const ticketId = String(ticket.id || ticket._id || crypto.randomUUID());
   const shortRef = `#${ticketId.slice(-6).toUpperCase()}`;
   const ticketBody = ticket.description || ticket.message || '';
 
@@ -1145,7 +1200,7 @@ async function sendSupportTicketEmails(ticket) {
 async function sendNewsletterWelcomeEmail(subscriber) {
   if (!subscriber || !subscriber.email) return { sent: false };
   const config = getEmailConfig();
-  const subId = String(subscriber._id || subscriber.email);
+  const subId = String(subscriber.id || subscriber._id || subscriber.email);
   const action = subscriber.manageAction || 'unsubscribe';
   const version = new Date(subscriber.updatedAt || subscriber.createdAt).getTime();
   const manageToken = jwt.sign(
@@ -1209,7 +1264,7 @@ function formatPreferredDate(dateVal) {
 async function sendBookingConfirmationEmails(booking, options = {}) {
   if (!booking) return { userEmail: null, adminEmail: null };
   const config = getEmailConfig();
-  const bookingId = String(booking._id || crypto.randomUUID());
+  const bookingId = String(booking.id || booking._id || crypto.randomUUID());
   const shortRef = `#${bookingId.slice(-6).toUpperCase()}`;
   const isConfirmed =
     booking.status === 'confirmed' ||
@@ -1449,7 +1504,7 @@ async function sendBookingConfirmationEmails(booking, options = {}) {
 async function sendBookingStatusUpdateEmail(booking, changeSummary = 'updated') {
   if (!booking) return { sent: false };
   const config = getEmailConfig();
-  const bookingId = String(booking._id || crypto.randomUUID());
+  const bookingId = String(booking.id || booking._id || crypto.randomUUID());
   const shortRef = `#${bookingId.slice(-6).toUpperCase()}`;
   const formattedDate = formatPreferredDate(booking.preferredDate);
   const timezoneLabel = `${booking.timezone || 'Asia/Kolkata'} (IST, UTC+05:30)`;
@@ -1618,7 +1673,7 @@ async function sendSevenDayFollowUpEmail(booking) {
   if (!booking.actionAgreed && !booking.sharedNotes) return { sent: false };
 
   const config = getEmailConfig();
-  const bookingId = String(booking._id || crypto.randomUUID());
+  const bookingId = String(booking.id || booking._id || crypto.randomUUID());
   const shortRef = `#${bookingId.slice(-6).toUpperCase()}`;
 
   const subject = `Your post-session notes & 7-day action plan (${shortRef}) — Unfoldinn`;
@@ -1925,13 +1980,16 @@ async function sendPaymentFailedEmail({ orderId, booking, transaction, user }) {
  */
 async function sendSecurityAlertEmail({ eventType, email, ip, userAgent, details }) {
   const config = getEmailConfig();
-  const subject = `⚠️ Security Alert: ${eventType} on Unfoldinn`;
+  const safeEventType = String(eventType || 'Security Event').replace(/[\r\n]+/g, ' ').trim();
+  const safeEmail = String(email || 'unknown').replace(/[\r\n]+/g, ' ').trim();
+  const safeDetails = String(details || 'Account temporarily locked for 15 minutes.');
+  const subject = `⚠️ Security Alert: ${safeEventType} on Unfoldinn`;
 
   const html = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 580px; margin: 0 auto; padding: 24px; color: #23180F; background: #FAF6EE; border: 1px solid #E3D9C8; border-radius: 12px;">
       <div style="margin-bottom: 20px; border-bottom: 1px solid #E3D9C8; padding-bottom: 12px;">
         <span style="font-size: 11px; font-family: monospace; text-transform: uppercase; letter-spacing: 0.1em; color: #C8792C; font-weight: 600;">Security Monitoring</span>
-        <h2 style="margin: 6px 0 0; font-size: 20px; color: #23180F; font-weight: 600;">${eventType}</h2>
+        <h2 style="margin: 6px 0 0; font-size: 20px; color: #23180F; font-weight: 600;">${escapeHtml(safeEventType)}</h2>
       </div>
       <p style="font-size: 14px; line-height: 1.6; color: #52473D;">
         An automated security threshold was reached on Unfoldinn. Details of the incident:
@@ -1939,7 +1997,7 @@ async function sendSecurityAlertEmail({ eventType, email, ip, userAgent, details
       <table style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 13px;">
         <tr>
           <td style="padding: 8px 12px; background: #F1ECE1; font-weight: 600; width: 140px; border: 1px solid #E3D9C8;">Target Email:</td>
-          <td style="padding: 8px 12px; background: #FAF6EE; border: 1px solid #E3D9C8;">${email}</td>
+          <td style="padding: 8px 12px; background: #FAF6EE; border: 1px solid #E3D9C8;">${escapeHtml(safeEmail)}</td>
         </tr>
         <tr>
           <td style="padding: 8px 12px; background: #F1ECE1; font-weight: 600; border: 1px solid #E3D9C8;">IP Address:</td>
@@ -1951,7 +2009,7 @@ async function sendSecurityAlertEmail({ eventType, email, ip, userAgent, details
         </tr>
         <tr>
           <td style="padding: 8px 12px; background: #F1ECE1; font-weight: 600; border: 1px solid #E3D9C8;">Action Taken:</td>
-          <td style="padding: 8px 12px; background: #FAF6EE; border: 1px solid #E3D9C8; color: #B33A3A; font-weight: 600;">${details || 'Account temporarily locked for 15 minutes.'}</td>
+          <td style="padding: 8px 12px; background: #FAF6EE; border: 1px solid #E3D9C8; color: #B33A3A; font-weight: 600;">${escapeHtml(safeDetails)}</td>
         </tr>
       </table>
       <p style="font-size: 12px; color: #8C7E72; margin-top: 24px; border-top: 1px solid #E3D9C8; padding-top: 12px;">
@@ -1961,11 +2019,11 @@ async function sendSecurityAlertEmail({ eventType, email, ip, userAgent, details
   `;
 
   const text = [
-    `SECURITY ALERT: ${eventType}`,
-    `Target Email: ${email}`,
+    `SECURITY ALERT: ${safeEventType}`,
+    `Target Email: ${safeEmail}`,
     `IP Address: ${ip || 'Unknown'}`,
     `Timestamp: ${new Date().toISOString()}`,
-    `Action Taken: ${details || 'Account temporarily locked for 15 minutes.'}`
+    `Action Taken: ${safeDetails}`
   ].join('\n');
 
   return sendTransactionalEmail({
@@ -1974,7 +2032,7 @@ async function sendSecurityAlertEmail({ eventType, email, ip, userAgent, details
     subject,
     html,
     text,
-    idempotencyKey: `sec_alert:${email}:${Date.now()}`
+    idempotencyKey: `sec_alert:${safeEmail}:${Date.now()}`
   });
 }
 

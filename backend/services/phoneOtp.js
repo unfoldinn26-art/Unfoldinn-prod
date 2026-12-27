@@ -17,9 +17,9 @@ function normalizePhone10(rawPhone) {
 /**
  * Helper to make HTTPS JSON POST/GET requests without extra dependencies
  */
-function httpsRequest(url, options = {}, body = null) {
+function httpsRequest(url, options = {}, body = null, timeoutMs = 8000) {
   return new Promise((resolve, reject) => {
-    const req = https.request(url, options, (res) => {
+    const req = https.request(url, { timeout: timeoutMs, ...options }, (res) => {
       let raw = '';
       res.on('data', (chunk) => {
         raw += chunk;
@@ -32,6 +32,9 @@ function httpsRequest(url, options = {}, body = null) {
         }
       });
     });
+    req.on('timeout', () => {
+      req.destroy(new Error(`SMS gateway request timed out after ${timeoutMs}ms`));
+    });
     req.on('error', reject);
     if (body) {
       req.write(typeof body === 'string' ? body : JSON.stringify(body));
@@ -42,8 +45,8 @@ function httpsRequest(url, options = {}, body = null) {
 
 /**
  * Send 6-Digit Phone OTP via configured SMS Gateway:
- * 1. 2Factor.in (TWO_FACTOR_API_KEY)
- * 2. Fast2SMS (FAST2SMS_API_KEY)
+ * 1. 2Factor.in (TWO_FACTOR_API_KEY via POST body — never in URL path)
+ * 2. Fast2SMS (FAST2SMS_API_KEY via header + POST body)
  * 3. Twilio SMS (TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN + TWILIO_PHONE_NUMBER)
  */
 async function sendPhoneOtpSms({ phone, otpCode }) {
@@ -52,15 +55,32 @@ async function sendPhoneOtpSms({ phone, otpCode }) {
     throw new Error('Please enter a valid 10-digit mobile number.');
   }
 
-  // Option 1: 2Factor.in SMS OTP API
+  // Option 1: 2Factor.in Transactional SMS API (POST form body so API key & OTP never appear in URLs/access logs)
   if (process.env.TWO_FACTOR_API_KEY) {
     const apiKey = process.env.TWO_FACTOR_API_KEY.trim();
-    const url = `https://2factor.in/API/V1/${encodeURIComponent(apiKey)}/SMS/+91${cleanPhone}/${encodeURIComponent(otpCode)}/UnfoldinnOTP`;
-    const resp = await httpsRequest(url, { method: 'GET' });
-    if (resp.statusCode >= 200 && resp.statusCode < 300) {
+    const formBody = new URLSearchParams({
+      module: 'TRANS_SMS',
+      apikey: apiKey,
+      to: `91${cleanPhone}`,
+      from: (process.env.TWO_FACTOR_SENDER_ID || 'UNFOLD').trim(),
+      templatename: (process.env.TWO_FACTOR_TEMPLATE_NAME || 'UnfoldinnOTP').trim(),
+      var1: String(otpCode)
+    }).toString();
+    const resp = await httpsRequest(
+      'https://2factor.in/API/R1/',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Content-Length': Buffer.byteLength(formBody)
+        }
+      },
+      formBody
+    );
+    if (resp.statusCode >= 200 && resp.statusCode < 300 && resp.data?.Status !== 'Error') {
       return { delivered: true, mode: '2factor_sms' };
     }
-    console.warn('2Factor SMS response warning:', resp.data);
+    console.warn('2Factor SMS response warning:', resp.statusCode);
   }
 
   // Option 2: Fast2SMS OTP / Quick SMS API
@@ -87,7 +107,7 @@ async function sendPhoneOtpSms({ phone, otpCode }) {
     if (resp.statusCode >= 200 && resp.statusCode < 300 && resp.data?.return !== false) {
       return { delivered: true, mode: 'fast2sms' };
     }
-    console.warn('Fast2SMS response warning:', resp.data);
+    console.warn('Fast2SMS response warning:', resp.statusCode);
   }
 
   // Option 3: Twilio SMS API
@@ -119,14 +139,16 @@ async function sendPhoneOtpSms({ phone, otpCode }) {
     if (resp.statusCode >= 200 && resp.statusCode < 300) {
       return { delivered: true, mode: 'twilio_sms' };
     }
-    console.warn('Twilio SMS response warning:', resp.data);
+    console.warn('Twilio SMS response warning:', resp.statusCode);
   }
 
-  // Fallback when SMS gateway API key is not configured yet
-  console.log('\n======================================================');
-  console.log(`[UNFOLDINN PHONE OTP] Mobile: +91 ${cleanPhone}`);
-  console.log(`[UNFOLDINN PHONE OTP] 6-Digit Code: ${otpCode}`);
-  console.log('======================================================\n');
+  // Fallback when SMS gateway API key is not configured yet — strictly development-only logging
+  if (process.env.NODE_ENV === 'development') {
+    console.log('\n======================================================');
+    console.log(`[UNFOLDINN PHONE OTP] Mobile: +91 ${cleanPhone}`);
+    console.log(`[UNFOLDINN PHONE OTP] 6-Digit Code: ${otpCode}`);
+    console.log('======================================================\n');
+  }
   return { delivered: false, mode: 'console_preview' };
 }
 

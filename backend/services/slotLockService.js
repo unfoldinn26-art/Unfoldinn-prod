@@ -125,16 +125,69 @@ function parseSlotWindow({ preferredDate, preferredTime, duration = 45, fallback
   };
 }
 
+function normalizeSlotLabel(label) {
+  return String(label || '')
+    .trim()
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/[–—-]/g, '-')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+function isSlotAllowedByMentor(mentor, slotWindow, preferredTime) {
+  if (!mentor) return true;
+  if (!mentor.isAcceptingBookings) return false;
+
+  const dayStart = new Date(`${slotWindow.datePart}T00:00:00+05:30`);
+  const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+  const weekday = new Date(`${slotWindow.datePart}T00:00:00Z`).getUTCDay();
+
+  const timeOff = (mentor.timeOffs || []).some((leave) => {
+    if (leave.isFullDay) return new Date(leave.startAt) < dayEnd && new Date(leave.endAt) > dayStart;
+    return new Date(leave.startAt) < slotWindow.endDate && new Date(leave.endAt) > slotWindow.startDate;
+  });
+  if (timeOff) return false;
+
+  const scheduleExists = Boolean(mentor.availabilities && mentor.availabilities.length > 0);
+  if (!scheduleExists) return true;
+
+  const dayAvailabilities = mentor.availabilities.filter((a) => a.isActive && a.dayOfWeek === weekday);
+  const requestedStart = slotWindow.hours * 60 + slotWindow.minutes;
+  // Avoid midnight wraparound by adding durationMinutes directly
+  const requestedEnd = requestedStart + slotWindow.durationMinutes;
+  const normalizedReqLabel = normalizeSlotLabel(preferredTime);
+
+  return dayAvailabilities.some((availability) => {
+    const [startHour, startMinute] = String(availability.startTime || '00:00').split(':').map(Number);
+    const [endHour, endMinute] = String(availability.endTime || '23:59').split(':').map(Number);
+    const start = startHour * 60 + startMinute;
+    const end = endHour * 60 + endMinute;
+    const labelsMatch =
+      !availability.slotLabels ||
+      !availability.slotLabels.length ||
+      availability.slotLabels.some((lbl) => normalizeSlotLabel(lbl) === normalizedReqLabel);
+    return labelsMatch && requestedStart >= start && requestedEnd <= end;
+  });
+}
+
 /**
  * Find any active (confirmed or recent pending) booking that overlaps with [startDate, endDate]
  */
-async function findConflictingBooking({ startDate, endDate, datePart, slotKey, excludeBookingId = null }) {
+async function findConflictingBooking({
+  startDate,
+  endDate,
+  datePart,
+  slotKey,
+  mentorProfileId = null,
+  excludeBookingId = null
+}) {
   const now = new Date();
   const pendingCutoff = new Date(now.getTime() - PENDING_HOLD_MINUTES * 60 * 1000);
 
   // Check active SlotLock first
   const lockWhere = {
     AND: [
+      ...(mentorProfileId ? [{ mentorProfileId: String(mentorProfileId) }] : []),
       {
         OR: [
           { slotKey },
@@ -184,6 +237,7 @@ async function findConflictingBooking({ startDate, endDate, datePart, slotKey, e
   const dayEnd = new Date(`${datePart}T23:59:59+05:30`);
 
   const candidateWhere = {
+    ...(mentorProfileId ? { mentorProfileId: String(mentorProfileId) } : {}),
     status: { not: 'cancelled' },
     OR: [
       { scheduledStartAt: { lt: endDate }, scheduledEndAt: { gt: startDate } },
@@ -284,27 +338,7 @@ async function acquireAtomicSlotLock({
       where: { id: resolvedMentorId },
       include: { availabilities: true, timeOffs: true }
     });
-    const dayStart = new Date(`${slotWindow.datePart}T00:00:00+05:30`);
-    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
-    const weekday = new Date(`${slotWindow.datePart}T00:00:00Z`).getUTCDay();
-    const dayAvailabilities = (mentor?.availabilities || []).filter((a) => a.isActive && a.dayOfWeek === weekday);
-    const scheduleExists = Boolean(mentor?.availabilities?.length);
-    const requestedStart = slotWindow.hours * 60 + slotWindow.minutes;
-    const requestedEndDate = new Date(slotWindow.endDate.getTime() + 5.5 * 60 * 60 * 1000);
-    const requestedEnd = requestedEndDate.getUTCHours() * 60 + requestedEndDate.getUTCMinutes();
-    const insideAvailability = dayAvailabilities.some((availability) => {
-      const [startHour, startMinute] = availability.startTime.split(':').map(Number);
-      const [endHour, endMinute] = availability.endTime.split(':').map(Number);
-      const start = startHour * 60 + startMinute;
-      const end = endHour * 60 + endMinute;
-      const labelsMatch = !availability.slotLabels.length || availability.slotLabels.includes(String(preferredTime).trim());
-      return labelsMatch && requestedStart >= start && requestedEnd <= end;
-    });
-    const timeOff = (mentor?.timeOffs || []).some((leave) => {
-      if (leave.isFullDay) return leave.startAt < dayEnd && leave.endAt > dayStart;
-      return leave.startAt < slotWindow.endDate && leave.endAt > slotWindow.startDate;
-    });
-    if (!mentor?.isAcceptingBookings || (scheduleExists && !insideAvailability) || timeOff) {
+    if (!isSlotAllowedByMentor(mentor, slotWindow, preferredTime)) {
       const err = new Error('The mentor is unavailable for this date or time. Please choose another slot.');
       err.statusCode = 409;
       err.code = 'MENTOR_UNAVAILABLE';
@@ -312,13 +346,22 @@ async function acquireAtomicSlotLock({
     }
   }
 
+  // Clean up expired pending_payment and legacy released locks overlapping this window
   await prisma.slotLock.deleteMany({
     where: {
       mentorProfileId: resolvedMentorId,
-      status: 'pending_payment',
-      expiresAt: { lte: now },
-      startAt: { lt: slotWindow.endDate },
-      endAt: { gt: slotWindow.startDate }
+      OR: [
+        {
+          status: 'pending_payment',
+          expiresAt: { lte: now },
+          startAt: { lt: slotWindow.endDate },
+          endAt: { gt: slotWindow.startDate }
+        },
+        {
+          status: 'released',
+          slotKey: slotWindow.slotKey
+        }
+      ]
     }
   });
   await prisma.booking.updateMany({
@@ -339,6 +382,7 @@ async function acquireAtomicSlotLock({
     endDate: slotWindow.endDate,
     datePart: slotWindow.datePart,
     slotKey: slotWindow.slotKey,
+    mentorProfileId: resolvedMentorId,
     excludeBookingId: excludeBookingId || bookingId
   });
 
@@ -351,51 +395,60 @@ async function acquireAtomicSlotLock({
     throw err;
   }
 
-  // 2. Clean up any expired pending_payment lock on this exact slotKey before atomic insert
-  await prisma.slotLock
-    .deleteMany({
-      where: {
-        mentorProfileId: resolvedMentorId,
-        slotKey: slotWindow.slotKey,
-        status: 'pending_payment',
-        expiresAt: { lte: now }
-      }
-    })
-    .catch(() => null);
-
-  // If rescheduling an existing booking, remove its previous lock first
-  if (excludeBookingId || bookingId) {
-    const targetId = String(excludeBookingId || bookingId);
-    await prisma.slotLock.deleteMany({ where: { bookingId: targetId } });
-  }
-
-  // 3. Layer 1 (Goldfish): Acquire fast tokenized Redis slot hold (15-min TTL)
+  // 2. Layer 1 (Goldfish): Acquire fast tokenized Redis slot hold (15-min TTL)
   const redisHold = await acquireRedisSlotHold(
     resolvedMentorId,
     slotWindow.slotKey,
     PENDING_HOLD_MINUTES * 60
   );
 
+  if (!redisHold.acquired && !redisHold.degradedFallback) {
+    const err = new Error(
+      `This time slot (${preferredTime} on ${slotWindow.datePart}) is currently being reserved by another student. Please choose another available time slot.`
+    );
+    err.statusCode = 409;
+    err.code = 'SLOT_RACE_CONFLICT';
+    throw err;
+  }
+
   const expiresAt =
     status === 'pending_payment'
       ? new Date(now.getTime() + PENDING_HOLD_MINUTES * 60 * 1000)
       : null;
 
-  // 4. Layer 2 (Elephant): Atomic insert into Neon PostgreSQL (with btree_gist overlap exclusion)
+  // 3. Layer 2 (Elephant): Atomic swap/insert inside Prisma transaction so rescheduling never loses the old lock on conflict
   try {
-    const pgLock = await prisma.slotLock.create({
-      data: {
-        mentorProfileId: resolvedMentorId,
-        studentId: userId ? String(userId) : null,
-        slotKey: slotWindow.slotKey,
-        datePart: slotWindow.datePart,
-        startAt: slotWindow.startDate,
-        endAt: slotWindow.endDate,
-        bookingId: bookingId ? String(bookingId) : null,
-        userSubscriptionId: userSubscriptionId ? String(userSubscriptionId) : null,
-        status,
-        expiresAt
+    const pgLock = await prisma.$transaction(async (tx) => {
+      await tx.slotLock.deleteMany({
+        where: {
+          mentorProfileId: resolvedMentorId,
+          slotKey: slotWindow.slotKey,
+          OR: [
+            { status: 'released' },
+            { status: 'pending_payment', expiresAt: { lte: now } }
+          ]
+        }
+      });
+
+      if (excludeBookingId || bookingId) {
+        const targetId = String(excludeBookingId || bookingId);
+        await tx.slotLock.deleteMany({ where: { bookingId: targetId } });
       }
+
+      return tx.slotLock.create({
+        data: {
+          mentorProfileId: resolvedMentorId,
+          studentId: userId ? String(userId) : null,
+          slotKey: slotWindow.slotKey,
+          datePart: slotWindow.datePart,
+          startAt: slotWindow.startDate,
+          endAt: slotWindow.endDate,
+          bookingId: bookingId ? String(bookingId) : null,
+          userSubscriptionId: userSubscriptionId ? String(userSubscriptionId) : null,
+          status,
+          expiresAt
+        }
+      });
     });
 
     const lockDoc = {
@@ -537,12 +590,18 @@ async function releaseSlotLock({
  * Get live availability status for all standard time slots on a given date (YYYY-MM-DD).
  * Optimized to execute 2 parallel queries for the entire day instead of 14 sequential queries.
  */
-async function getAvailableSlotsForDate(dateInput, excludeBookingId = null) {
+async function getAvailableSlotsForDate(dateInput, excludeBookingId = null, mentorProfileId = null) {
   const datePart = toIstDatePart(dateInput);
   if (!datePart) {
     const err = new Error('Valid date (YYYY-MM-DD) is required');
     err.statusCode = 400;
     throw err;
+  }
+
+  let resolvedMentorId = mentorProfileId;
+  if (!resolvedMentorId) {
+    const mentorProfile = await getDefaultMentorProfile().catch(() => null);
+    resolvedMentorId = mentorProfile?.id || (await getDefaultMentorProfileId());
   }
 
   const now = new Date();
@@ -552,6 +611,7 @@ async function getAvailableSlotsForDate(dateInput, excludeBookingId = null) {
 
   const lockWhere = {
     AND: [
+      { mentorProfileId: String(resolvedMentorId) },
       {
         OR: [
           { datePart },
@@ -573,6 +633,7 @@ async function getAvailableSlotsForDate(dateInput, excludeBookingId = null) {
   }
 
   const bookingWhere = {
+    mentorProfileId: String(resolvedMentorId),
     status: { not: 'cancelled' },
     OR: [
       { scheduledStartAt: { lt: dayEnd }, scheduledEndAt: { gt: dayStart } },
@@ -583,8 +644,12 @@ async function getAvailableSlotsForDate(dateInput, excludeBookingId = null) {
     bookingWhere.id = { not: String(excludeBookingId) };
   }
 
-  // Single parallel round-trip (2 queries total instead of 14 sequential queries)
-  const [dayLocks, dayBookings] = await Promise.all([
+  // Single parallel round-trip (3 queries total: mentor schedule, locks, bookings)
+  const [mentor, dayLocks, dayBookings] = await Promise.all([
+    prisma.mentorProfile.findUnique({
+      where: { id: String(resolvedMentorId) },
+      include: { availabilities: true, timeOffs: true }
+    }),
     prisma.slotLock.findMany({ where: lockWhere }),
     prisma.booking.findMany({
       where: bookingWhere,
@@ -639,13 +704,18 @@ async function getAvailableSlotsForDate(dateInput, excludeBookingId = null) {
     return activeBookingById.has(String(lock.bookingId));
   });
 
+  const candidateSlots =
+    Array.isArray(mentor?.standardSlots) && mentor.standardSlots.length > 0
+      ? mentor.standardSlots
+      : STANDARD_TIME_SLOTS;
+
   const results = [];
 
-  for (const slotLabel of STANDARD_TIME_SLOTS) {
+  for (const slotLabel of candidateSlots) {
     const windowInfo = parseSlotWindow({
       preferredDate: datePart,
       preferredTime: slotLabel,
-      duration: 45
+      duration: mentor?.defaultDurationMins || 45
     });
 
     if (!windowInfo) continue;
@@ -659,6 +729,18 @@ async function getAvailableSlotsForDate(dateInput, excludeBookingId = null) {
         endIso: windowInfo.endIso,
         available: false,
         reason: 'past'
+      });
+      continue;
+    }
+
+    if (mentor && !isSlotAllowedByMentor(mentor, windowInfo, slotLabel)) {
+      results.push({
+        slot: slotLabel,
+        slotKey: windowInfo.slotKey,
+        startIso: windowInfo.startIso,
+        endIso: windowInfo.endIso,
+        available: false,
+        reason: 'mentor_unavailable'
       });
       continue;
     }
@@ -694,6 +776,8 @@ async function getAvailableSlotsForDate(dateInput, excludeBookingId = null) {
 
 module.exports = {
   STANDARD_TIME_SLOTS,
+  normalizeSlotLabel,
+  isSlotAllowedByMentor,
   toIstDatePart,
   parseTimeSlotHoursMinutes,
   parseSlotWindow,

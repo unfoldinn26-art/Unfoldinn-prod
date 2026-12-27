@@ -3,13 +3,13 @@ const { RedisKeys, getCachedJson, setCachedJson, invalidateCacheKeys } = require
 
 const DEFAULT_MENTOR_SLUG = 'deepak-sogani';
 const DEFAULT_STANDARD_SLOTS = [
-  '10:00 AM – 10:45 AM',
-  '11:00 AM – 11:45 AM',
-  '12:00 PM – 12:45 PM',
-  '04:00 PM – 04:45 PM',
-  '05:00 PM – 05:45 PM',
-  '06:00 PM – 06:45 PM',
-  '07:00 PM – 07:45 PM'
+  '10:00 AM – 10:45 AM (Morning)',
+  '11:00 AM – 11:45 AM (Late Morning)',
+  '02:00 PM – 02:45 PM (Afternoon)',
+  '03:30 PM – 04:15 PM (Late Afternoon)',
+  '05:00 PM – 05:45 PM (Evening)',
+  '06:15 PM – 07:00 PM (Evening)',
+  '07:30 PM – 08:15 PM (Night)'
 ];
 
 /**
@@ -40,7 +40,7 @@ async function getAuthoritativeMentorProfile(mentorProfileIdOrSlug = null) {
     });
   }
 
-  // Self-heal if database was freshly reset
+  // Self-heal atomically via upsert if database was freshly reset
   if (!profile) {
     const mentorUser = await prisma.user.upsert({
       where: { email: 'deepak@unfoldinn.com' },
@@ -56,8 +56,10 @@ async function getAuthoritativeMentorProfile(mentorProfileIdOrSlug = null) {
       }
     });
 
-    profile = await prisma.mentorProfile.create({
-      data: {
+    profile = await prisma.mentorProfile.upsert({
+      where: { slug: DEFAULT_MENTOR_SLUG },
+      update: {},
+      create: {
         userId: mentorUser.id,
         slug: DEFAULT_MENTOR_SLUG,
         displayName: 'Mr. Deepak Sogani',

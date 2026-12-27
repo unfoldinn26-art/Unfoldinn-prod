@@ -9,11 +9,14 @@ const {
   sendWelcomeEmail,
   sendSecurityAlertEmail,
   sendParentalConsentNotificationEmail,
-  sendAccountErasureConfirmationEmail
+  sendAccountErasureConfirmationEmail,
+  sendBookingStatusUpdateEmail
 } = require('../services/emailService');
 const {
   getGoogleIntegrationStatus,
-  ensureBookingCalendarAndMeet
+  ensureBookingCalendarAndMeet,
+  updateBookingCalendarEvent,
+  cancelBookingCalendarEvent
 } = require('../services/googleMeetService');
 const { acquireAtomicSlotLock, releaseSlotLock } = require('../services/slotLockService');
 const { normalizePhone10, sendPhoneOtpSms, isSmsGatewayConfigured } = require('../services/phoneOtp');
@@ -40,21 +43,21 @@ const {
   writeAuditLog,
   writeConsentRecord
 } = require('../services/auditAndConsentService');
-const { mightExistEmail, addEmailToBloom } = require('../utils/bloomFilter');
 const { withId, withIds, sanitizeUser } = require('../utils/prismaCompat');
-const { isR2Configured, uploadBase64ImageToR2 } = require('../services/r2Storage');
+const { isR2Configured, uploadBase64ImageToR2, deleteObjectFromR2 } = require('../services/r2Storage');
+const { parsePagination, parseStrictInt, sanitizeBookingForStudent } = require('../utils/validators');
 
 function hashEmailOtp(email, otp) {
   return crypto
-    .createHash('sha256')
-    .update(`${String(email).toLowerCase().trim()}:${String(otp).trim()}:${process.env.JWT_SECRET}`)
+    .createHmac('sha256', process.env.JWT_SECRET)
+    .update(`EMAIL:${String(email).toLowerCase().trim()}:${String(otp).trim()}`)
     .digest('hex');
 }
 
 function hashPhoneOtp(phone10, otp) {
   return crypto
-    .createHash('sha256')
-    .update(`PHONE:${String(phone10).trim()}:${String(otp).trim()}:${process.env.JWT_SECRET}`)
+    .createHmac('sha256', process.env.JWT_SECRET)
+    .update(`PHONE:${String(phone10).trim()}:${String(otp).trim()}`)
     .digest('hex');
 }
 
@@ -74,26 +77,16 @@ function generateUserToken(userId, tokenVersion = 0) {
 }
 
 /**
- * In PostgreSQL/Prisma, Booking.studentId is a required non-nullable FK,
- * so guest bookings without a linked User cannot exist. Kept as a safe no-op.
- */
-async function linkHistoricalBookings() {
-  return;
-}
-
-/**
  * Fetch user's active subscription & credit summary (auto-expiring outdated ones)
  */
 async function getUserSubscriptionSummary(userId) {
   const now = new Date();
 
-  // Auto-mark expired subscriptions
   await prisma.userSubscription.updateMany({
     where: { userId, status: 'active', expiresAt: { lte: now } },
     data: { status: 'expired' }
   });
 
-  // Auto-mark exhausted subscriptions
   await prisma.userSubscription.updateMany({
     where: { userId, status: 'active', remainingCredits: { lte: 0 } },
     data: { status: 'exhausted' }
@@ -106,21 +99,12 @@ async function getUserSubscriptionSummary(userId) {
       remainingCredits: { gt: 0 },
       expiresAt: { gt: now }
     },
-    orderBy: { expiresAt: 'asc' } // Use earliest expiring credits first
+    orderBy: { expiresAt: 'asc' }
   });
 
   const activeSubscriptions = withIds(rawActiveSubscriptions);
-
-  const remainingCredits = activeSubscriptions.reduce(
-    (sum, sub) => sum + (sub.remainingCredits || 0),
-    0
-  );
-
-  const totalCredits = activeSubscriptions.reduce(
-    (sum, sub) => sum + (sub.totalCredits || 0),
-    0
-  );
-
+  const remainingCredits = activeSubscriptions.reduce((sum, sub) => sum + (sub.remainingCredits || 0), 0);
+  const totalCredits = activeSubscriptions.reduce((sum, sub) => sum + (sub.totalCredits || 0), 0);
   const primarySubscription = activeSubscriptions[0] || null;
   const sessionCount = await prisma.booking.count({
     where: {
@@ -139,12 +123,18 @@ async function getUserSubscriptionSummary(userId) {
 }
 
 /**
- * Verify Google Credential (supports both ID Token from Google Identity Services and OAuth2 Access Token)
+ * Verify Google ID Token with strict aud, iss, email_verified checks and 8s AbortController timeout
  */
-async function verifyGoogleCredential({ credential, accessToken }) {
-  if (credential) {
+async function verifyGoogleCredential({ credential }) {
+  if (!credential) {
+    throw new Error('A Google ID token credential is required');
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
     const resp = await fetch(
-      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`,
+      { signal: controller.signal }
     );
     if (!resp.ok) {
       throw new Error('Invalid Google ID token');
@@ -154,7 +144,10 @@ async function verifyGoogleCredential({ credential, accessToken }) {
     if (!process.env.GOOGLE_CLIENT_ID || payload.aud !== process.env.GOOGLE_CLIENT_ID) {
       throw new Error('Google token client ID mismatch');
     }
-    if (!payload.email || payload.email_verified === 'false') {
+    if (!['https://accounts.google.com', 'accounts.google.com'].includes(payload.iss)) {
+      throw new Error('Invalid Google token issuer');
+    }
+    if (!payload.email || !(payload.email_verified === true || payload.email_verified === 'true')) {
       throw new Error('Google account email is not verified');
     }
     return {
@@ -163,18 +156,18 @@ async function verifyGoogleCredential({ credential, accessToken }) {
       name: payload.name || payload.given_name || payload.email.split('@')[0],
       avatar: payload.picture || ''
     };
+  } finally {
+    clearTimeout(timeout);
   }
-
-  throw new Error('A Google ID token credential is required');
 }
 
 // @route   POST /api/auth/google
 // @desc    Sign in or sign up with Google OAuth (1-click login)
 // @access  Public
-router.post('/google', authLimiter, async (req, res, next) => {
+router.post('/google', authLimiter, async (req, res) => {
   try {
-    const { credential, accessToken } = req.body;
-    const googleProfile = await verifyGoogleCredential({ credential, accessToken });
+    const { credential } = req.body;
+    const googleProfile = await verifyGoogleCredential({ credential });
 
     let user = await prisma.user.findFirst({
       where: {
@@ -198,6 +191,18 @@ router.post('/google', authLimiter, async (req, res, next) => {
         console.error('[Auth] Welcome email warning:', err.message)
       );
     } else {
+      if (!user.isActive || user.deletedAt) {
+        return res.status(403).json({
+          success: false,
+          error: 'This account is inactive or has been deleted.'
+        });
+      }
+      if (isAccountLocked(user)) {
+        return res.status(423).json({
+          success: false,
+          error: 'Your account is temporarily locked due to security checks. Please try again later.'
+        });
+      }
       const updateData = { lastLoginAt: new Date() };
       if (!user.googleId) updateData.googleId = googleProfile.googleId;
       if (googleProfile.avatar && !user.avatar) updateData.avatar = googleProfile.avatar;
@@ -208,7 +213,6 @@ router.post('/google', authLimiter, async (req, res, next) => {
       });
     }
 
-    await linkHistoricalBookings(user);
     const subSummary = await getUserSubscriptionSummary(user.id);
     const token = generateUserToken(user.id, user.tokenVersion || 0);
 
@@ -226,32 +230,8 @@ router.post('/google', authLimiter, async (req, res, next) => {
   }
 });
 
-// @route   POST /api/auth/email/direct-login
-// @desc    Direct instant sign-in or sign-up with Email (Email OTP verification turned off)
-// @access  Public
-router.post('/email/direct-login', authLimiter, async (req, res, next) => {
-  try {
-    const { email, name } = req.body;
-    const normalizedEmail = String(email || '').trim().toLowerCase();
-
-    if (!normalizedEmail || normalizedEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Please enter a valid email address.'
-      });
-    }
-
-    return res.status(410).json({
-      success: false,
-      error: 'Email-only sign-in is no longer available. Verify your email code or use your password.'
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
 // @route   POST /api/auth/email/send-otp
-// @desc    Send 6-digit Email OTP verification code for email login/signup
+// @desc    Send 6-digit Email OTP verification code for email login/signup (anti-enumeration safe)
 // @access  Public (Rate-limited)
 router.post('/email/send-otp', authLimiter, honeypotMiddleware(), emailOtpHourlyLimiter, async (req, res, next) => {
   try {
@@ -265,18 +245,6 @@ router.post('/email/send-otp', authLimiter, honeypotMiddleware(), emailOtpHourly
       });
     }
 
-    const existingUser = await prisma.user.findUnique({
-      where: { email: normalizedEmail },
-      select: { passwordHash: true }
-    });
-    if (existingUser?.passwordHash) {
-      return res.status(400).json({
-        success: false,
-        error: 'Enter your password first to request a sign-in code.'
-      });
-    }
-
-    // Enforce 45-second cooldown per email address via Redis Cloud (with in-memory fallback)
     const cooldown = await checkOtpCooldown(normalizedEmail);
     if (cooldown.onCooldown) {
       return res.status(429).json({
@@ -286,21 +254,43 @@ router.post('/email/send-otp', authLimiter, honeypotMiddleware(), emailOtpHourly
       });
     }
 
-    // Preserve pending registration metadata if user is resending an active OTP
-    const existingOtp = await getCachedJson(RedisKeys.emailOtp(normalizedEmail)).catch(() => null);
+    const existingUser = await prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { passwordHash: true, isActive: true, deletedAt: true }
+    });
 
-    const otpCode = String(crypto.randomInt(100000, 999999));
+    // Anti-enumeration: if account has a password or is inactive, return uniform 200 without sending passwordless OTP
+    if (existingUser && (existingUser.passwordHash || !existingUser.isActive || existingUser.deletedAt)) {
+      return res.status(200).json({
+        success: true,
+        message: 'If this email is eligible for code sign-in, a 6-digit verification code has been sent.',
+        email: normalizedEmail,
+        purpose: 'email_verify',
+        expiresInSeconds: 600,
+        retryAfterSeconds: 45,
+        emailDelivered: true
+      });
+    }
+
+    const existingOtp = await getCachedJson(RedisKeys.emailOtp(normalizedEmail)).catch(() => null);
+    const resolvedPurpose = existingOtp?.purpose || 'email_verify';
+    if (resolvedPurpose === 'login_2fa') {
+      return res.status(200).json({
+        success: true,
+        message: 'If this email is eligible for code sign-in, a 6-digit verification code has been sent.',
+        email: normalizedEmail,
+        purpose: 'email_verify',
+        expiresInSeconds: 600,
+        retryAfterSeconds: 45,
+        emailDelivered: true
+      });
+    }
+
+    const otpCode = String(crypto.randomInt(100000, 1000000));
     const otpHash = hashEmailOtp(normalizedEmail, otpCode);
     const resolvedName = name
       ? String(name).trim().slice(0, 120)
       : existingOtp?.name || '';
-    const resolvedPurpose = existingOtp?.purpose || 'email_verify';
-    if (resolvedPurpose === 'login_2fa') {
-      return res.status(400).json({
-        success: false,
-        error: 'Please sign in with your password to request a new sign-in code.'
-      });
-    }
 
     await storeOtpInGoldfish({
       otpKey: RedisKeys.emailOtp(normalizedEmail),
@@ -322,7 +312,7 @@ router.post('/email/send-otp', authLimiter, honeypotMiddleware(), emailOtpHourly
 
     res.status(200).json({
       success: true,
-      message: `A 6-digit verification code has been sent to ${normalizedEmail}.`,
+      message: 'If this email is eligible for code sign-in, a 6-digit verification code has been sent.',
       email: normalizedEmail,
       purpose: resolvedPurpose,
       expiresInSeconds: 600,
@@ -351,7 +341,6 @@ router.post('/email/verify-otp', authLimiter, async (req, res, next) => {
       });
     }
 
-    // Atomically verify & self-destruct OTP in Redis Cloud (Goldfish) with 5-attempt lockout
     const expectedHash = hashEmailOtp(normalizedEmail, cleanOtp);
     const otpResult = await verifyOtpInGoldfish({
       otpKey: RedisKeys.emailOtp(normalizedEmail),
@@ -391,11 +380,25 @@ router.post('/email/verify-otp', authLimiter, async (req, res, next) => {
 
     let user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
 
-    if (user?.passwordHash && otpResult.purpose !== 'login_2fa') {
-      return res.status(401).json({
-        success: false,
-        error: 'Password verification is required before using a sign-in code.'
-      });
+    if (user) {
+      if (!user.isActive || user.deletedAt) {
+        return res.status(403).json({
+          success: false,
+          error: 'This account is inactive or has been deleted.'
+        });
+      }
+      if (isAccountLocked(user)) {
+        return res.status(423).json({
+          success: false,
+          error: 'Your account is temporarily locked due to security checks.'
+        });
+      }
+      if (user.passwordHash && otpResult.purpose !== 'login_2fa') {
+        return res.status(401).json({
+          success: false,
+          error: 'Password verification is required before using a sign-in code.'
+        });
+      }
     }
 
     if (!user) {
@@ -435,7 +438,6 @@ router.post('/email/verify-otp', authLimiter, async (req, res, next) => {
       });
     }
 
-    await linkHistoricalBookings(user);
     const subSummary = await getUserSubscriptionSummary(user.id);
     const token = generateUserToken(user.id, user.tokenVersion || 0);
 
@@ -477,7 +479,6 @@ router.post('/register', authLimiter, honeypotMiddleware(), emailOtpHourlyLimite
       });
     }
 
-    // Check OTP cooldown BEFORE expensive bcrypt hashing or DB lookup
     const cooldown = await checkOtpCooldown(normalizedEmail);
     if (cooldown.onCooldown) {
       return res.status(429).json({
@@ -491,17 +492,22 @@ router.post('/register', authLimiter, honeypotMiddleware(), emailOtpHourlyLimite
       where: { email: normalizedEmail },
       select: { id: true }
     });
+    // Anti-enumeration: do not reveal whether the email is already registered
     if (existing) {
-      return res.status(400).json({
-        success: false,
-        error: 'An account with this email already exists. Please sign in instead.'
+      return res.status(200).json({
+        success: true,
+        requiresOtp: true,
+        purpose: 'register',
+        email: normalizedEmail,
+        expiresInSeconds: 600,
+        retryAfterSeconds: 45,
+        emailDelivered: true,
+        message: 'If this email is available for registration, a 6-digit verification code has been sent.'
       });
     }
 
-    // Hash password with bcrypt immediately so plaintext password is never stored
     const pendingPasswordHash = await bcrypt.hash(String(password), 10);
-
-    const otpCode = String(crypto.randomInt(100000, 999999));
+    const otpCode = String(crypto.randomInt(100000, 1000000));
     const otpHash = hashEmailOtp(normalizedEmail, otpCode);
     const cleanName = String(name).trim().slice(0, 120);
 
@@ -531,7 +537,7 @@ router.post('/register', authLimiter, honeypotMiddleware(), emailOtpHourlyLimite
       expiresInSeconds: 600,
       retryAfterSeconds: 45,
       emailDelivered: delivery.delivered,
-      message: `A 6-digit email verification code has been sent to ${normalizedEmail}. Enter it below to verify your email and complete sign-up.`
+      message: 'If this email is available for registration, a 6-digit verification code has been sent.'
     });
   } catch (error) {
     next(error);
@@ -552,22 +558,16 @@ router.post('/login', authLimiter, honeypotMiddleware(), async (req, res, next) 
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
-    if (!(await mightExistEmail(normalizedEmail))) {
-      return res.status(401).json({
-        success: false,
-        error: 'Invalid email or password'
-      });
-    }
     const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
 
-    if (!user) {
+    // Uniform anti-enumeration check: missing, inactive, deleted, or passwordless accounts return identical 401
+    if (!user || !user.isActive || user.deletedAt || !user.passwordHash) {
       return res.status(401).json({
         success: false,
-        error: 'Invalid email or password'
+        error: 'Invalid email or password.'
       });
     }
 
-    // Check if account is temporarily locked due to brute-force attempts
     if (isAccountLocked(user)) {
       const waitMinutes = Math.ceil((new Date(user.lockUntil).getTime() - Date.now()) / (60 * 1000));
       return res.status(423).json({
@@ -576,27 +576,29 @@ router.post('/login', authLimiter, honeypotMiddleware(), async (req, res, next) 
       });
     }
 
-    if (!user.passwordHash) {
-      return res.status(401).json({
-        success: false,
-        error: 'This account was created with Google. Please click "Continue with Google" to sign in.'
+    // Reset expired lockout counter before checking password
+    let currentFailedAttempts = user.failedLoginAttempts || 0;
+    if (user.lockUntil && new Date(user.lockUntil).getTime() <= Date.now()) {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { failedLoginAttempts: 0, lockUntil: null }
       });
+      currentFailedAttempts = 0;
     }
 
     const isMatch = await bcrypt.compare(String(password), user.passwordHash);
     if (!isMatch) {
-      // Atomically increment failedLoginAttempts so concurrent password guesses cannot bypass the 5-attempt lockout
       const updatedUser = await prisma.user.update({
         where: { id: user.id },
         data: {
-          failedLoginAttempts: { increment: 1 },
+          failedLoginAttempts: currentFailedAttempts + 1,
           lastFailedLoginAt: new Date()
         }
       });
       const currentAttempts = updatedUser.failedLoginAttempts;
 
       if (currentAttempts >= 5) {
-        const lockUntilDate = new Date(Date.now() + 15 * 60 * 1000); // 15-minute lockout
+        const lockUntilDate = new Date(Date.now() + 15 * 60 * 1000);
         await prisma.user.updateMany({
           where: {
             id: user.id,
@@ -605,7 +607,6 @@ router.post('/login', authLimiter, honeypotMiddleware(), async (req, res, next) 
           data: { lockUntil: lockUntilDate }
         });
 
-        // Send automated security alert email to admin on exact 5th attempt
         const clientIp = getClientIp(req);
         writeAuditLog({
           actorType: 'USER',
@@ -619,14 +620,12 @@ router.post('/login', authLimiter, honeypotMiddleware(), async (req, res, next) 
         }).catch(() => null);
 
         if (currentAttempts === 5) {
-          try {
-            sendSecurityAlertEmail({
-              eventType: 'Brute-Force Account Lockout Triggered',
-              email: normalizedEmail,
-              ip: clientIp,
-              details: '5 consecutive failed password attempts. Account locked for 15 minutes.'
-            }).catch((e) => console.warn('Security alert email notice:', e.message));
-          } catch (e) {}
+          sendSecurityAlertEmail({
+            eventType: 'Brute-Force Account Lockout Triggered',
+            email: normalizedEmail,
+            ip: clientIp,
+            details: '5 consecutive failed password attempts. Account locked for 15 minutes.'
+          }).catch((e) => console.warn('Security alert email notice:', e.message));
         }
 
         return res.status(423).json({
@@ -635,14 +634,12 @@ router.post('/login', authLimiter, honeypotMiddleware(), async (req, res, next) 
         });
       }
 
-      const remaining = Math.max(0, 5 - currentAttempts);
       return res.status(401).json({
         success: false,
-        error: `Invalid email or password. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining before temporary lockout.`
+        error: 'Invalid email or password.'
       });
     }
 
-    // Password verified! Atomically reset failed login counters
     if (user.failedLoginAttempts > 0 || user.lockUntil) {
       await prisma.user.update({
         where: { id: user.id },
@@ -650,8 +647,7 @@ router.post('/login', authLimiter, honeypotMiddleware(), async (req, res, next) 
       });
     }
 
-    // Password verified! Send 6-digit 2FA OTP to user's email
-    const otpCode = String(crypto.randomInt(100000, 999999));
+    const otpCode = String(crypto.randomInt(100000, 1000000));
     const otpHash = hashEmailOtp(normalizedEmail, otpCode);
 
     await storeOtpInGoldfish({
@@ -742,7 +738,15 @@ router.post('/phone/send-otp', authLimiter, protectUser, async (req, res, next) 
       });
     }
 
-    // Enforce 45-second cooldown per phone number via Redis Cloud (with in-memory fallback)
+    // Check SMS gateway configuration BEFORE storing a 45s cooldown
+    if (!isSmsGatewayConfigured()) {
+      return res.status(400).json({
+        success: false,
+        error: 'SMS service is not configured yet. Add TWO_FACTOR_API_KEY or FAST2SMS_API_KEY to your backend environment to send live SMS OTPs.',
+        smsConfigured: false
+      });
+    }
+
     const cooldown = await checkOtpCooldown(`phone:${cleanPhone}`);
     if (cooldown.onCooldown) {
       return res.status(429).json({
@@ -752,7 +756,7 @@ router.post('/phone/send-otp', authLimiter, protectUser, async (req, res, next) 
       });
     }
 
-    const otpCode = String(crypto.randomInt(100000, 999999));
+    const otpCode = String(crypto.randomInt(100000, 1000000));
     const otpHash = hashPhoneOtp(cleanPhone, otpCode);
 
     await storeOtpInGoldfish({
@@ -763,15 +767,6 @@ router.post('/phone/send-otp', authLimiter, protectUser, async (req, res, next) 
       ttlSeconds: 600,
       cooldownSeconds: 45
     });
-
-    const isConfigured = isSmsGatewayConfigured();
-    if (!isConfigured) {
-      return res.status(400).json({
-        success: false,
-        error: 'SMS service is not configured yet. Add TWO_FACTOR_API_KEY or FAST2SMS_API_KEY to your backend environment to send live SMS OTPs.',
-        smsConfigured: false
-      });
-    }
 
     await sendPhoneOtpSms({
       phone: cleanPhone,
@@ -805,7 +800,6 @@ router.post('/phone/verify-otp', authLimiter, protectUser, async (req, res, next
       });
     }
 
-    // Atomically verify & self-destruct Phone OTP in Redis Cloud (Goldfish)
     const expectedHash = hashPhoneOtp(cleanPhone, cleanOtp);
     const otpResult = await verifyOtpInGoldfish({
       otpKey: RedisKeys.phoneOtp(cleanPhone),
@@ -886,7 +880,6 @@ router.put('/onboarding', protectUser, async (req, res, next) => {
       referredBy
     } = req.body;
 
-    // DPDP Act Section 6(1) & 6(10): Require explicit affirmative consent to Privacy Notice
     const hasDpdpConsent = Boolean(dpdpConsentConfirmed ?? req.user.dpdpConsentConfirmed);
     if (!hasDpdpConsent) {
       return res.status(400).json({
@@ -907,11 +900,20 @@ router.put('/onboarding', protectUser, async (req, res, next) => {
       ? userType
       : 'student';
 
-    const parsedAge = age !== undefined && age !== '' ? Number(age) : req.user.age;
+    let parsedAge = req.user.age ?? null;
+    if (age !== undefined && age !== null && age !== '') {
+      parsedAge = parseStrictInt(age, { min: 10, max: 99 });
+      if (parsedAge === null) {
+        return res.status(400).json({
+          success: false,
+          error: 'Please enter a valid whole-number age between 10 and 99.'
+        });
+      }
+    }
     if (resolvedUserType === 'student' && (!parsedAge || parsedAge < 10 || parsedAge > 99)) {
       return res.status(400).json({
         success: false,
-        error: 'Please enter a valid age between 10 and 99.'
+        error: 'Please enter a valid whole-number age between 10 and 99.'
       });
     }
 
@@ -933,12 +935,14 @@ router.put('/onboarding', protectUser, async (req, res, next) => {
 
     const clientIp = getClientIp(req);
     const now = new Date();
+    const existingPhone = normalizePhone10(req.user.phone || '');
+    const phoneChanged = Boolean(existingPhone && existingPhone !== cleanPhone);
 
     const updateData = {
       userType: resolvedUserType,
       phone: cleanPhone,
-      phoneVerified: Boolean(req.user.phoneVerified),
-      phoneVerifiedAt: req.user.phoneVerifiedAt || null,
+      phoneVerified: phoneChanged ? false : Boolean(req.user.phoneVerified),
+      phoneVerifiedAt: phoneChanged ? null : req.user.phoneVerifiedAt || null,
       whatsapp: whatsapp ? String(whatsapp).trim() : cleanPhone,
       ageGroup: computedAgeGroup,
       isUnder18,
@@ -951,7 +955,7 @@ router.put('/onboarding', protectUser, async (req, res, next) => {
     };
 
     if (name && String(name).trim()) updateData.name = String(name).trim();
-    if (parsedAge) updateData.age = parsedAge;
+    if (parsedAge !== null) updateData.age = parsedAge;
 
     // Optional student profile avatar upload (max 1 MB, strictly private to user + admin) or removal
     if (
@@ -966,8 +970,8 @@ router.put('/onboarding', protectUser, async (req, res, next) => {
         visibility: 'PRIVATE',
         maxBytes: 1024 * 1024
       });
-      if (uploadedAvatar?.url) {
-        updateData.avatar = uploadedAvatar.url;
+      if (uploadedAvatar) {
+        updateData.avatar = uploadedAvatar.url || `r2-private://${uploadedAvatar.objectKey}`;
         if (uploadedAvatar.assetId) updateData.avatarAssetId = uploadedAvatar.assetId;
       }
     } else if (
@@ -1011,7 +1015,6 @@ router.put('/onboarding', protectUser, async (req, res, next) => {
       data: updateData
     });
 
-    // Write versioned ConsentRecord + AuditLog to Neon PostgreSQL
     try {
       await writeConsentRecord({
         userId: updatedUser.id,
@@ -1065,7 +1068,6 @@ router.put('/onboarding', protectUser, async (req, res, next) => {
       }).catch((e) => console.warn('Parental consent email notice:', e.message));
     }
 
-    await linkHistoricalBookings(updatedUser);
     const subSummary = await getUserSubscriptionSummary(updatedUser.id);
 
     res.status(200).json({
@@ -1084,37 +1086,13 @@ router.put('/onboarding', protectUser, async (req, res, next) => {
 // @access  Private (User)
 router.get('/my-sessions', protectUser, async (req, res, next) => {
   try {
-    await linkHistoricalBookings(req.user);
-
-    // Auto-provision Google Meet links for any confirmed sessions missing a meetingLink when Google Calendar is connected
-    const gStatus = await getGoogleIntegrationStatus().catch(() => null);
-    if (gStatus?.connected) {
-      const unlinkedSessions = await prisma.booking.findMany({
-        where: {
-          studentId: req.user.id,
-          status: 'confirmed',
-          OR: [{ meetingLink: null }, { meetingLink: '' }]
-        },
-        take: 10
-      });
-      for (const s of unlinkedSessions) {
-        await ensureBookingCalendarAndMeet(withId(s)).catch(() => null);
-      }
-    }
-
     const rawSessions = await prisma.booking.findMany({
       where: { studentId: req.user.id },
       orderBy: { createdAt: 'desc' }
     });
 
     // Never expose private mentor notes or internal tokens to client
-    const sessions = rawSessions.map((s) => {
-      const copy = withId(s);
-      delete copy.notes;
-      delete copy.slotUpdateTokenHash;
-      delete copy.calendarLastError;
-      return copy;
-    });
+    const sessions = rawSessions.map((s) => sanitizeBookingForStudent(withId(s)));
 
     const subscriptions = withIds(
       await prisma.userSubscription.findMany({
@@ -1186,8 +1164,9 @@ router.patch('/my-sessions/:id/reflection', protectUser, async (req, res, next) 
       });
     }
 
-    const { actionStatus, studentReflection, feedback, preferredDate, preferredTime } = req.body;
+    const { actionStatus, studentReflection, feedback, preferredDate, preferredTime } = req.body || {};
     const updateData = {};
+    let rescheduled = false;
 
     if (actionStatus && ['not-started', 'pending', 'in-progress', 'completed', 'done'].includes(actionStatus)) {
       updateData.actionStatus = actionStatus;
@@ -1207,6 +1186,7 @@ router.patch('/my-sessions/:id/reflection', protectUser, async (req, res, next) 
         preferredDate,
         preferredTime,
         duration: booking.duration || 45,
+        mentorProfileId: booking.mentorProfileId,
         userId: req.user.id,
         bookingId: booking.id,
         excludeBookingId: booking.id,
@@ -1217,6 +1197,7 @@ router.patch('/my-sessions/:id/reflection', protectUser, async (req, res, next) 
       updateData.preferredTime = String(preferredTime).slice(0, 100);
       updateData.scheduledStartAt = reservation.slotWindow.startDate;
       updateData.scheduledEndAt = reservation.slotWindow.endDate;
+      rescheduled = true;
     }
 
     const updatedBooking = await prisma.booking.update({
@@ -1225,13 +1206,27 @@ router.patch('/my-sessions/:id/reflection', protectUser, async (req, res, next) 
     });
     acquiredLock = null;
 
-    const safeBooking = withId(updatedBooking);
-    delete safeBooking.notes;
+    let finalBooking = updatedBooking;
+    if (rescheduled) {
+      if (updatedBooking.calendarEventId) {
+        await updateBookingCalendarEvent(withId(updatedBooking)).catch((err) => {
+          console.warn('[Reflection Reschedule Calendar Sync]:', err.message);
+        });
+      } else if (updatedBooking.status === 'confirmed') {
+        await ensureBookingCalendarAndMeet(withId(updatedBooking)).catch((err) => {
+          console.warn('[Reflection Reschedule Calendar Provision]:', err.message);
+        });
+      }
+      finalBooking = (await prisma.booking.findUnique({ where: { id: booking.id } })) || updatedBooking;
+      sendBookingStatusUpdateEmail(withId(finalBooking), finalBooking.status).catch((err) => {
+        console.warn('[Reflection Reschedule Email]:', err.message);
+      });
+    }
 
     res.status(200).json({
       success: true,
       message: 'Your session progress has been updated.',
-      data: safeBooking
+      data: sanitizeBookingForStudent(withId(finalBooking))
     });
   } catch (error) {
     if (acquiredLock) await releaseSlotLock({ lockId: acquiredLock.id || acquiredLock._id }).catch(() => null);
@@ -1240,26 +1235,41 @@ router.patch('/my-sessions/:id/reflection', protectUser, async (req, res, next) 
 });
 
 // @route   GET /api/auth/admin/users
-// @desc    Get all registered mentees with session counts & active subscriptions (Admin only)
+// @desc    Get registered mentees with session counts & active subscriptions (Admin only, paginated)
 // @access  Private (Admin)
 router.get('/admin/users', protectAdmin, async (req, res, next) => {
   try {
-    const [users, activeSubs, bookings] = await Promise.all([
-      prisma.user.findMany({ orderBy: { createdAt: 'desc' } }),
-      prisma.userSubscription.findMany({ where: { status: 'active' } }),
-      prisma.booking.findMany({
-        select: {
-          id: true,
-          studentId: true,
-          status: true,
-          createdAt: true,
-          topic: true,
-          actionAgreed: true,
-          actionStatus: true
-        },
-        orderBy: { createdAt: 'desc' }
+    const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 200 });
+    const [total, users] = await Promise.all([
+      prisma.user.count(),
+      prisma.user.findMany({
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit
       })
     ]);
+
+    const userIds = users.map((u) => u.id);
+    const [activeSubs, bookings] = userIds.length
+      ? await Promise.all([
+          prisma.userSubscription.findMany({
+            where: { userId: { in: userIds }, status: 'active' }
+          }),
+          prisma.booking.findMany({
+            where: { studentId: { in: userIds } },
+            select: {
+              id: true,
+              studentId: true,
+              status: true,
+              createdAt: true,
+              topic: true,
+              actionAgreed: true,
+              actionStatus: true
+            },
+            orderBy: { createdAt: 'desc' }
+          })
+        ])
+      : [[], []];
 
     const subByUser = new Map();
     for (const s of activeSubs) {
@@ -1293,6 +1303,10 @@ router.get('/admin/users', protectAdmin, async (req, res, next) => {
     res.status(200).json({
       success: true,
       count: enriched.length,
+      total,
+      page,
+      limit,
+      pages: Math.ceil(total / limit),
       data: enriched
     });
   } catch (error) {
@@ -1507,102 +1521,245 @@ router.post('/dpdp/withdraw-consent', protectUser, async (req, res, next) => {
 // @route   DELETE /api/auth/dpdp/erase-account
 // @desc    DPDP Act Section 6(4) & Section 12: Right to Withdraw Consent & Erase Personal Data
 // @access  Private (User)
-router.delete('/dpdp/erase-account', protectUser, async (req, res, next) => {
+router.delete('/dpdp/erase-account', authLimiter, protectUser, async (req, res, next) => {
   try {
     const userId = req.user.id;
-    const userEmail = req.user.email;
+    const userEmail = String(req.user.email || '').trim().toLowerCase();
     const userName = req.user.name;
     const clientIp = getClientIp(req);
 
-    // 1. Find any upcoming/pending bookings to release their time-slot locks
+    // Require explicit confirmation to prevent accidental or CSRF-like account erasure
+    const confirmEmail = String(req.body?.confirmEmail || '').trim().toLowerCase();
+    const confirmed = req.body?.confirmErasure === true || (confirmEmail && confirmEmail === userEmail);
+    if (!confirmed) {
+      return res.status(400).json({
+        success: false,
+        error: 'Please confirm account erasure by providing confirmEmail matching your account email or confirmErasure: true.'
+      });
+    }
+
+    // 1. Find upcoming/pending bookings to release slot locks & cancel external Google Calendar events
     const userBookings = await prisma.booking.findMany({
       where: { studentId: userId },
-      select: { id: true, status: true }
+      select: { id: true, status: true, calendarEventId: true }
     });
     for (const b of userBookings) {
       if (b.status === 'pending' || b.status === 'confirmed') {
         await releaseSlotLock({ bookingId: b.id }).catch(() => null);
+        if (b.calendarEventId) {
+          await cancelBookingCalendarEvent(b).catch((err) => {
+            console.warn('[DPDP Erasure Calendar Cancel]:', err.message);
+          });
+        }
       }
     }
 
-    // 2. Under DPDP Act Section 8(7), erase unpaid/unreferenced booking data,
-    // while anonymizing any paid booking/transaction records required for statutory Indian tax/audit compliance
-    await prisma.booking.deleteMany({
+    // 2. Delete uploaded private R2 assets (e.g., avatars) before DB cleanup
+    const userAssets = await prisma.mediaAsset.findMany({
       where: {
-        studentId: userId,
-        paymentStatus: { in: ['not_required', 'pending', 'failed'] },
-        paymentOrders: { none: {} },
-        creditLedgerEntries: { none: {} },
-        couponRedemptions: { none: {} },
-        consentRecords: { none: {} },
-        review: null
+        OR: [
+          { uploadedById: userId },
+          ...(req.user.avatarAssetId ? [{ id: req.user.avatarAssetId }] : [])
+        ]
+      },
+      select: { id: true, bucket: true, objectKey: true }
+    });
+    for (const asset of userAssets) {
+      if (asset.objectKey) {
+        await deleteObjectFromR2({ bucket: asset.bucket, key: asset.objectKey }).catch((err) => {
+          console.warn('[DPDP Erasure R2 Delete]:', err.message);
+        });
       }
-    });
+    }
 
-    await prisma.booking.updateMany({
-      where: { studentId: userId },
-      data: {
-        name: 'Erased User (DPDP Sec 12)',
-        email: 'erased@privacy.unfoldinn.com',
-        phone: '0000000000',
-        whatsapp: '',
-        parentName: '',
-        parentPhone: '',
-        parentEmail: '',
-        institutionOrOrg: '',
-        city: '',
-        topic: '[Erased under DPDP Right to Erasure]',
-        concern: '[Erased under DPDP Right to Erasure]',
-        usefulGoal: '',
-        notes: '',
-        sharedNotes: '',
-        studentReflection: '',
-        feedback: '',
-        actionAgreed: '',
-        aiNotesConsent: false,
-        aiNotesConsentAt: null,
-        summaryStatus: 'none',
-        status: 'cancelled'
-      }
-    });
-
-    await prisma.sessionSummary.deleteMany({ where: { studentId: userId } });
-    await prisma.review.updateMany({
-      where: { studentId: userId },
-      data: { comment: '', isPublic: false, isApproved: false }
-    });
+    const now = new Date();
     const notificationJobFilters = [
-      { recipient: userEmail.trim().toLowerCase() },
+      { recipient: userEmail },
       ...userBookings.map((booking) => ({ idempotencyKey: { startsWith: `booking:${booking.id}:` } }))
     ];
-    await prisma.notificationJob.deleteMany({ where: { OR: notificationJobFilters } });
 
-    await prisma.userSubscription.updateMany({
-      where: { userId },
-      data: {
-        status: 'cancelled',
-        remainingCredits: 0,
-        pendingInitialBookingData: Prisma.DbNull
+    // 3. Atomic DB erasure / anonymization across all user-linked tables
+    await prisma.$transaction(async (tx) => {
+      // Erase unpaid/unreferenced booking data
+      await tx.booking.deleteMany({
+        where: {
+          studentId: userId,
+          paymentStatus: { in: ['not_required', 'pending', 'failed'] },
+          paymentOrders: { none: {} },
+          creditLedgerEntries: { none: {} },
+          couponRedemptions: { none: {} },
+          consentRecords: { none: {} },
+          review: null
+        }
+      });
+
+      // Anonymize remaining statutory/financial bookings
+      await tx.booking.updateMany({
+        where: { studentId: userId },
+        data: {
+          name: 'Erased User (DPDP Sec 12)',
+          email: 'erased@privacy.unfoldinn.com',
+          phone: '0000000000',
+          whatsapp: '',
+          age: null,
+          ageGroup: null,
+          isUnder18: false,
+          parentName: '',
+          parentPhone: '',
+          parentEmail: '',
+          whereCurrently: null,
+          currentStage: null,
+          institutionOrOrg: '',
+          city: '',
+          source: null,
+          referredBy: null,
+          topic: '[Erased under DPDP Right to Erasure]',
+          concern: '[Erased under DPDP Right to Erasure]',
+          usefulGoal: '',
+          notes: '',
+          sharedNotes: '',
+          studentReflection: '',
+          feedback: '',
+          actionAgreed: '',
+          meetingLink: null,
+          calendarEventId: null,
+          calendarHtmlLink: null,
+          meetConferenceId: null,
+          slotUpdateTokenHash: null,
+          aiNotesConsent: false,
+          aiNotesConsentAt: null,
+          summaryStatus: 'none',
+          status: 'cancelled'
+        }
+      });
+
+      await tx.sessionSummary.deleteMany({ where: { studentId: userId } });
+      await tx.review.updateMany({
+        where: { studentId: userId },
+        data: { comment: '', isPublic: false, isApproved: false }
+      });
+
+      // Erase messaging threads/messages, notifications, active sessions, uploaded media metadata
+      await tx.conversationMessage.deleteMany({
+        where: {
+          OR: [
+            { senderId: userId },
+            { thread: { studentId: userId } }
+          ]
+        }
+      });
+      await tx.conversationThread.deleteMany({ where: { studentId: userId } });
+      await tx.notification.deleteMany({ where: { userId } });
+      await tx.userSession.deleteMany({ where: { userId } });
+      if (userAssets.length) {
+        await tx.mediaAsset.deleteMany({ where: { id: { in: userAssets.map((a) => a.id) } } });
       }
-    });
+      await tx.notificationJob.deleteMany({ where: { OR: notificationJobFilters } });
 
-    await prisma.newsletter.updateMany({
-      where: { email: userEmail.toLowerCase() },
-      data: { isActive: false }
-    });
+      await tx.userSubscription.updateMany({
+        where: { userId },
+        data: {
+          status: 'cancelled',
+          remainingCredits: 0,
+          pendingInitialBookingData: Prisma.DbNull
+        }
+      });
 
-    await prisma.paymentOrder.updateMany({
-      where: { userId },
-      data: {
-        customerName: 'Erased User (DPDP Sec 12)',
-        customerEmail: 'erased@privacy.unfoldinn.com',
-        customerPhone: '0000000000'
+      await tx.newsletter.updateMany({
+        where: { email: userEmail },
+        data: { isActive: false }
+      });
+
+      await tx.paymentOrder.updateMany({
+        where: { userId },
+        data: {
+          customerName: 'Erased User (DPDP Sec 12)',
+          customerEmail: 'erased@privacy.unfoldinn.com',
+          customerPhone: '0000000000'
+        }
+      });
+
+      await tx.couponRedemption.updateMany({
+        where: { OR: [{ userId }, { email: userEmail }] },
+        data: { email: null }
+      });
+
+      await tx.consentRecord.updateMany({
+        where: { userId },
+        data: {
+          revokedAt: now,
+          parentName: null,
+          parentEmail: null,
+          parentPhone: null,
+          parentRelation: null
+        }
+      });
+
+      // Check whether any Restrict-FK records still reference this user before deciding delete vs anonymize
+      const [remBookings, remOrders, remSubs, remConsents, remReviews, remMentor] = await Promise.all([
+        tx.booking.count({ where: { studentId: userId } }),
+        tx.paymentOrder.count({ where: { userId } }),
+        tx.userSubscription.count({ where: { userId } }),
+        tx.consentRecord.count({ where: { userId } }),
+        tx.review.count({ where: { studentId: userId } }),
+        tx.mentorProfile.count({ where: { userId } })
+      ]);
+
+      if (remBookings + remOrders + remSubs + remConsents + remReviews + remMentor === 0) {
+        await tx.user.delete({ where: { id: userId } });
+      } else {
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            email: `erased-${userId}@privacy.unfoldinn.com`,
+            googleId: null,
+            passwordHash: null,
+            name: 'Erased User (DPDP Sec 12)',
+            avatar: '',
+            avatarAssetId: null,
+            phone: null,
+            phoneVerified: false,
+            phoneVerifiedAt: null,
+            whatsapp: null,
+            age: null,
+            ageGroup: null,
+            isUnder18: false,
+            parentName: null,
+            parentPhone: null,
+            parentEmail: null,
+            parentRelation: null,
+            parentConsentConfirmed: false,
+            parentConsentAt: null,
+            parentConsentNotifiedAt: null,
+            dpdpConsentIp: null,
+            institutionOrOrg: null,
+            city: null,
+            whereCurrently: null,
+            source: null,
+            referredBy: null,
+            failedLoginAttempts: 0,
+            lockUntil: null,
+            lastFailedLoginAt: null,
+            isActive: false,
+            tokenVersion: { increment: 1 },
+            deletedAt: now
+          }
+        });
       }
-    });
 
-    await prisma.consentRecord.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: new Date() }
+      await writeAuditLog(
+        {
+          actorType: 'USER',
+          actorId: String(userId),
+          action: 'DPDP_ACCOUNT_ERASURE_COMPLETED',
+          entityType: 'User',
+          entityId: String(userId),
+          ip: clientIp,
+          userAgent: req.headers['user-agent'] || '',
+          metadata: { dpdpSection: 'Section 12 Right to Erasure' }
+        },
+        { tx, strict: true }
+      );
     });
 
     // Clear ephemeral OTP keys from Redis Cloud
@@ -1610,44 +1767,6 @@ router.delete('/dpdp/erase-account', protectUser, async (req, res, next) => {
       RedisKeys.emailOtp(userEmail),
       ...(req.user.phone ? [RedisKeys.phoneOtp(req.user.phone)] : [])
     ).catch(() => null);
-
-    // 3. Permanently delete User or anonymize PII if statutory tax/financial FK records exist
-    try {
-      await prisma.user.delete({ where: { id: userId } });
-    } catch (_) {
-      await prisma.user.update({
-        where: { id: userId },
-        data: {
-          email: `erased-${userId}@privacy.unfoldinn.com`,
-          googleId: null,
-          passwordHash: null,
-          name: 'Erased User (DPDP Sec 12)',
-          avatar: '',
-          phone: null,
-          whatsapp: null,
-          parentName: null,
-          parentPhone: null,
-          parentEmail: null,
-          institutionOrOrg: null,
-          city: null,
-          whereCurrently: null,
-          isActive: false,
-          tokenVersion: { increment: 1 },
-          deletedAt: new Date()
-        }
-      });
-    }
-
-    await writeAuditLog({
-      actorType: 'USER',
-      actorId: String(userId),
-      action: 'DPDP_ACCOUNT_ERASURE_COMPLETED',
-      entityType: 'User',
-      entityId: String(userId),
-      ip: clientIp,
-      userAgent: req.headers['user-agent'] || '',
-      metadata: { dpdpSection: 'Section 12 Right to Erasure' }
-    }).catch(() => null);
 
     // 4. Send final confirmation email of erasure
     sendAccountErasureConfirmationEmail({

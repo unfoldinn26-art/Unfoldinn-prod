@@ -11,6 +11,16 @@ let redisReady = false;
 // In-memory fallback map ONLY used if Redis Cloud is temporarily unreachable
 const fallbackMemory = new Map();
 
+// Periodic eviction of expired entries in fallbackMemory to prevent unbounded growth
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of fallbackMemory.entries()) {
+    if (v && typeof v.expiresAt === 'number' && v.expiresAt <= now) {
+      fallbackMemory.delete(k);
+    }
+  }
+}, 5 * 60 * 1000).unref();
+
 function initRedis() {
   if (redisClient) return redisClient;
   const url = process.env.REDIS_URL;
@@ -344,7 +354,7 @@ async function isIpTemporarilyBlocked(ip) {
  * Falls back to local memory if Redis is temporarily unreachable.
  */
 async function checkDistributedRateLimit(keyPrefix, ip, windowMs, max) {
-  const redisKey = RedisKeys.rateLimit(`${keyPrefix}:${ip}`);
+  const redisKey = RedisKeys.rateLimit(keyPrefix, ip);
   const now = Date.now();
 
   if (isRedisConnected()) {

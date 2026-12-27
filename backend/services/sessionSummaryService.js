@@ -175,6 +175,55 @@ function buildDeterministicSummary({
   };
 }
 
+let cachedSummaryEncKey = null;
+let cachedSummaryEncSecret = null;
+
+function getSummaryEncryptionKey() {
+  const secret =
+    process.env.SESSION_SUMMARY_ENCRYPTION_KEY ||
+    process.env.GOOGLE_TOKEN_ENCRYPTION_KEY ||
+    process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error('Set SESSION_SUMMARY_ENCRYPTION_KEY or JWT_SECRET before encrypting session summaries.');
+  }
+  if (cachedSummaryEncKey && cachedSummaryEncSecret === secret) {
+    return cachedSummaryEncKey;
+  }
+  cachedSummaryEncKey = crypto.scryptSync(secret, 'unfoldinn_session_summary_aes256_v1', 32);
+  cachedSummaryEncSecret = secret;
+  return cachedSummaryEncKey;
+}
+
+function encryptRawSourceText(plaintext) {
+  const raw = String(plaintext || '');
+  if (!raw) return '';
+  if (raw.startsWith('enc:v1:')) return raw;
+  const key = getSummaryEncryptionKey();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(raw, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc:v1:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+function decryptRawSourceText(payload) {
+  const raw = String(payload || '');
+  if (!raw) return '';
+  if (!raw.startsWith('enc:v1:')) return raw;
+  const parts = raw.split(':');
+  if (parts.length !== 5) return '';
+  try {
+    const [, , ivHex, tagHex, encHex] = parts;
+    const key = getSummaryEncryptionKey();
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
+    decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+    const decrypted = Buffer.concat([decipher.update(Buffer.from(encHex, 'hex')), decipher.final()]);
+    return decrypted.toString('utf8');
+  } catch (_) {
+    return '';
+  }
+}
+
 /**
  * Optional Gemini API Structured Summary (Used only if GEMINI_API_KEY is configured AND consent is recorded)
  */
@@ -227,14 +276,18 @@ async function tryGeminiStructuredSummary({
     })
   ].join('\n');
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
   try {
     const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-        geminiKey
-      )}`,
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': geminiKey
+        },
+        signal: controller.signal,
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
@@ -254,6 +307,8 @@ async function tryGeminiStructuredSummary({
   } catch (err) {
     console.warn('[SessionSummaryService] Optional Gemini parse fallback to deterministic:', err.message);
     return null;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -379,7 +434,7 @@ async function generateSessionSummaryForBooking(
       sourceType,
       consentRecorded: Boolean(booking.aiNotesConsent),
       consentMode: booking.aiNotesConsent ? 'ai_notes_consented' : 'mentor_notes_fallback',
-      rawSourceTextEncrypted: combinedRawInput,
+      rawSourceTextEncrypted: encryptRawSourceText(combinedRawInput),
       sourceHash,
       goalsAndConcernsDiscussed:
         structured.goalsAndConcernsDiscussed || UNAVAILABLE_TEXT,
@@ -679,6 +734,8 @@ async function getStudentContinuityBrief(bookingId) {
 
 module.exports = {
   UNAVAILABLE_TEXT,
+  encryptRawSourceText,
+  decryptRawSourceText,
   generateSessionSummaryForBooking,
   updateAndApproveSessionSummary,
   getStudentContinuityBrief

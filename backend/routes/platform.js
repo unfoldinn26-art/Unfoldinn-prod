@@ -1,60 +1,44 @@
 const express = require('express');
 const crypto = require('crypto');
 const router = express.Router();
+const { Prisma } = require('@prisma/client');
 const { prisma, toApiResponse } = require('../config/prisma');
 const { protectUser, protectAdmin } = require('../middleware/auth');
+const { getClientIp, publicFormLimiter, createRateLimiter } = require('../middleware/security');
 const { getAuthoritativeMentorProfile, invalidateMentorCache } = require('../services/mentorService');
 const { recordAuditLog } = require('../services/auditAndConsentService');
 const { runDisasterRecoveryBackup } = require('../scripts/drBackupWorker');
+const { createRefund } = require('../services/cashfree');
+const {
+  parsePagination,
+  parseStrictInt,
+  parseStrictNumber,
+  parseValidDate
+} = require('../utils/validators');
 
-/**
- * Resolve or upsert the authoritative Neon PostgreSQL User for a MongoDB-authenticated req.user
- */
-async function resolvePgUser(mongoUser) {
-  if (!mongoUser || !mongoUser.email) return null;
-  const email = String(mongoUser.email).trim().toLowerCase();
-  return prisma.user.upsert({
-    where: { email },
-    update: {
-      name: mongoUser.name || email.split('@')[0],
-      phone: mongoUser.phone || ''
-    },
-    create: {
-      email,
-      name: mongoUser.name || email.split('@')[0],
-      phone: mongoUser.phone || '',
-      whatsapp: mongoUser.whatsapp || '',
-      authProvider: mongoUser.authProvider || 'email',
-      userType: ['student', 'parent', 'institution', 'mentor', 'other'].includes(mongoUser.userType)
-        ? mongoUser.userType
-        : 'student',
-      onboardingCompleted: Boolean(mongoUser.onboardingCompleted),
-      dpdpConsentConfirmed: Boolean(mongoUser.dpdpConsentConfirmed)
-    }
-  });
-}
+const messagingLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  keyPrefix: 'messages',
+  message: 'Too many messages sent. Please wait a few minutes before sending more.'
+});
 
-async function resolvePgAdmin(mongoAdmin) {
-  if (!mongoAdmin || !mongoAdmin.email) return null;
-  const email = String(mongoAdmin.email).trim().toLowerCase();
-  return prisma.admin.upsert({
-    where: { email },
-    update: { name: mongoAdmin.name || 'Admin' },
-    create: {
-      email,
-      name: mongoAdmin.name || 'Admin',
-      passwordHash: mongoAdmin.password || 'external-auth',
-      role: mongoAdmin.role === 'superadmin' ? 'superadmin' : 'admin'
-    }
-  });
-}
+const backupLimiter = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 3,
+  keyPrefix: 'admin_backup',
+  message: 'Too many manual backup runs requested. Please wait before triggering another backup.'
+});
 
-function getClientIp(req) {
-  return (
-    (req.headers['x-forwarded-for'] && req.headers['x-forwarded-for'].split(',')[0].trim()) ||
-    req.ip ||
-    'unknown'
-  );
+function requireSuperAdmin(req, res) {
+  if (!req.admin || req.admin.role !== 'superadmin') {
+    res.status(403).json({
+      success: false,
+      error: 'Forbidden: Only superadmin accounts can perform this operation.'
+    });
+    return false;
+  }
+  return true;
 }
 
 // ============================================================================
@@ -80,9 +64,8 @@ router.get('/reviews', async (req, res, next) => {
 
 router.get('/reviews/mine', protectUser, async (req, res, next) => {
   try {
-    const pgUser = await resolvePgUser(req.user);
     const reviews = await prisma.review.findMany({
-      where: { studentId: pgUser.id },
+      where: { studentId: req.user.id },
       orderBy: { createdAt: 'desc' }
     });
     res.status(200).json({ success: true, data: toApiResponse(reviews) });
@@ -91,35 +74,36 @@ router.get('/reviews/mine', protectUser, async (req, res, next) => {
   }
 });
 
-router.post('/reviews', protectUser, async (req, res, next) => {
+router.post('/reviews', publicFormLimiter, protectUser, async (req, res, next) => {
   try {
-    const pgUser = await resolvePgUser(req.user);
     const mentor = await getAuthoritativeMentorProfile();
-    const { bookingId, rating, comment, isPublic = true } = req.body;
+    const { bookingId, rating, comment, isPublic = true } = req.body || {};
 
-    const numericRating = Number(rating);
-    if (!Number.isInteger(numericRating) || numericRating < 1 || numericRating > 5) {
+    const numericRating = parseStrictInt(rating, { min: 1, max: 5 });
+    if (numericRating === null) {
       return res.status(400).json({ success: false, error: 'Rating must be an integer between 1 and 5.' });
     }
 
-    // Find or ensure a PostgreSQL booking reference for this review
     let pgBooking = null;
-    if (bookingId) {
+    if (bookingId !== undefined && bookingId !== null && String(bookingId).trim() !== '') {
       pgBooking = await prisma.booking.findFirst({
-        where: { id: String(bookingId), studentId: pgUser.id }
+        where: { id: String(bookingId).trim(), studentId: req.user.id }
       });
-    }
-    if (!pgBooking) {
+      if (!pgBooking) {
+        return res.status(404).json({ success: false, error: 'Booking not found for your account.' });
+      }
+    } else {
       pgBooking = await prisma.booking.findFirst({
-        where: { studentId: pgUser.id },
+        where: { studentId: req.user.id, status: 'completed' },
         orderBy: { createdAt: 'desc' }
       });
     }
-    if (!pgBooking) {
-      return res.status(403).json({ success: false, error: 'A completed mentoring session is required before submitting a review.' });
-    }
-    if (pgBooking.status !== 'completed') {
-      return res.status(403).json({ success: false, error: 'A completed mentoring session is required before submitting a review.' });
+
+    if (!pgBooking || pgBooking.status !== 'completed') {
+      return res.status(403).json({
+        success: false,
+        error: 'A completed mentoring session is required before submitting a review.'
+      });
     }
 
     const cleanComment = comment ? String(comment).trim().slice(0, 1500) : '';
@@ -133,8 +117,8 @@ router.post('/reviews', protectUser, async (req, res, next) => {
       },
       create: {
         bookingId: pgBooking.id,
-        studentId: pgUser.id,
-        mentorProfileId: mentor.id,
+        studentId: req.user.id,
+        mentorProfileId: pgBooking.mentorProfileId || mentor.id,
         rating: numericRating,
         comment: cleanComment,
         isPublic: Boolean(isPublic),
@@ -143,7 +127,7 @@ router.post('/reviews', protectUser, async (req, res, next) => {
     });
 
     await recordAuditLog({
-      actorId: pgUser.id,
+      actorId: req.user.id,
       actorRole: 'user',
       action: 'SESSION_REVIEW_SUBMITTED',
       entityType: 'Review',
@@ -164,14 +148,28 @@ router.post('/reviews', protectUser, async (req, res, next) => {
 
 router.get('/admin/reviews', protectAdmin, async (req, res, next) => {
   try {
-    const reviews = await prisma.review.findMany({
-      orderBy: { createdAt: 'desc' },
-      include: {
-        student: { select: { name: true, email: true } },
-        mentorProfile: { select: { displayName: true } }
-      }
+    const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 200 });
+    const [total, reviews] = await Promise.all([
+      prisma.review.count(),
+      prisma.review.findMany({
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+        include: {
+          student: { select: { name: true, email: true } },
+          mentorProfile: { select: { displayName: true } }
+        }
+      })
+    ]);
+    res.status(200).json({
+      success: true,
+      count: reviews.length,
+      total,
+      page,
+      limit,
+      pages: Math.ceil(total / limit),
+      data: toApiResponse(reviews)
     });
-    res.status(200).json({ success: true, data: toApiResponse(reviews) });
   } catch (err) {
     next(err);
   }
@@ -179,8 +177,7 @@ router.get('/admin/reviews', protectAdmin, async (req, res, next) => {
 
 router.patch('/admin/reviews/:id', protectAdmin, async (req, res, next) => {
   try {
-    const pgAdmin = await resolvePgAdmin(req.admin);
-    const { isApproved, isPublic } = req.body;
+    const { isApproved, isPublic } = req.body || {};
     const updated = await prisma.review.update({
       where: { id: req.params.id },
       data: {
@@ -190,7 +187,7 @@ router.patch('/admin/reviews/:id', protectAdmin, async (req, res, next) => {
     });
 
     await recordAuditLog({
-      actorId: pgAdmin?.id,
+      actorId: req.admin.id,
       actorRole: 'admin',
       action: 'ADMIN_REVIEW_MODERATED',
       entityType: 'Review',
@@ -211,9 +208,8 @@ router.patch('/admin/reviews/:id', protectAdmin, async (req, res, next) => {
 
 router.get('/messages/threads', protectUser, async (req, res, next) => {
   try {
-    const pgUser = await resolvePgUser(req.user);
     const threads = await prisma.conversationThread.findMany({
-      where: { studentId: pgUser.id },
+      where: { studentId: req.user.id },
       orderBy: { lastMessageAt: 'desc' },
       include: {
         mentorProfile: { select: { displayName: true, headline: true } },
@@ -226,11 +222,10 @@ router.get('/messages/threads', protectUser, async (req, res, next) => {
   }
 });
 
-router.post('/messages/threads', protectUser, async (req, res, next) => {
+router.post('/messages/threads', messagingLimiter, protectUser, async (req, res, next) => {
   try {
-    const pgUser = await resolvePgUser(req.user);
     const mentor = await getAuthoritativeMentorProfile();
-    const { subject, message } = req.body;
+    const { subject, message } = req.body || {};
 
     const cleanSubject = String(subject || 'Mentoring Question for Deepak Sir').trim().slice(0, 140);
     const cleanBody = String(message || '').trim().slice(0, 2000);
@@ -239,13 +234,13 @@ router.post('/messages/threads', protectUser, async (req, res, next) => {
     }
 
     let thread = await prisma.conversationThread.findFirst({
-      where: { studentId: pgUser.id, mentorProfileId: mentor.id, bookingId: null }
+      where: { studentId: req.user.id, mentorProfileId: mentor.id, bookingId: null }
     });
 
     if (!thread) {
       thread = await prisma.conversationThread.create({
         data: {
-          studentId: pgUser.id,
+          studentId: req.user.id,
           mentorProfileId: mentor.id,
           subject: cleanSubject,
           lastMessageAt: new Date()
@@ -256,8 +251,7 @@ router.post('/messages/threads', protectUser, async (req, res, next) => {
     const msg = await prisma.conversationMessage.create({
       data: {
         threadId: thread.id,
-        senderId: pgUser.id,
-        senderRole: 'student',
+        senderId: req.user.id,
         body: cleanBody
       }
     });
@@ -281,16 +275,15 @@ router.post('/messages/threads', protectUser, async (req, res, next) => {
   }
 });
 
-router.post('/messages/threads/:threadId/messages', protectUser, async (req, res, next) => {
+router.post('/messages/threads/:threadId/messages', messagingLimiter, protectUser, async (req, res, next) => {
   try {
-    const pgUser = await resolvePgUser(req.user);
-    const cleanBody = String(req.body.body || req.body.message || '').trim().slice(0, 2000);
+    const cleanBody = String(req.body?.body || req.body?.message || '').trim().slice(0, 2000);
     if (!cleanBody) {
       return res.status(400).json({ success: false, error: 'Message body cannot be empty.' });
     }
 
     const thread = await prisma.conversationThread.findFirst({
-      where: { id: req.params.threadId, studentId: pgUser.id }
+      where: { id: req.params.threadId, studentId: req.user.id }
     });
     if (!thread) {
       return res.status(404).json({ success: false, error: 'Conversation thread not found.' });
@@ -299,8 +292,7 @@ router.post('/messages/threads/:threadId/messages', protectUser, async (req, res
     const msg = await prisma.conversationMessage.create({
       data: {
         threadId: thread.id,
-        senderId: pgUser.id,
-        senderRole: 'student',
+        senderId: req.user.id,
         body: cleanBody
       }
     });
@@ -318,14 +310,28 @@ router.post('/messages/threads/:threadId/messages', protectUser, async (req, res
 
 router.get('/admin/threads', protectAdmin, async (req, res, next) => {
   try {
-    const threads = await prisma.conversationThread.findMany({
-      orderBy: { lastMessageAt: 'desc' },
-      include: {
-        student: { select: { id: true, name: true, email: true, city: true } },
-        messages: { orderBy: { createdAt: 'asc' } }
-      }
+    const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 200 });
+    const [total, threads] = await Promise.all([
+      prisma.conversationThread.count(),
+      prisma.conversationThread.findMany({
+        orderBy: { lastMessageAt: 'desc' },
+        skip,
+        take: limit,
+        include: {
+          student: { select: { id: true, name: true, email: true, city: true } },
+          messages: { orderBy: { createdAt: 'asc' } }
+        }
+      })
+    ]);
+    res.status(200).json({
+      success: true,
+      count: threads.length,
+      total,
+      page,
+      limit,
+      pages: Math.ceil(total / limit),
+      data: toApiResponse(threads)
     });
-    res.status(200).json({ success: true, data: toApiResponse(threads) });
   } catch (err) {
     next(err);
   }
@@ -334,7 +340,7 @@ router.get('/admin/threads', protectAdmin, async (req, res, next) => {
 router.post('/admin/threads/:threadId/messages', protectAdmin, async (req, res, next) => {
   try {
     const mentor = await getAuthoritativeMentorProfile();
-    const cleanBody = String(req.body.body || req.body.message || '').trim().slice(0, 2000);
+    const cleanBody = String(req.body?.body || req.body?.message || '').trim().slice(0, 2000);
     if (!cleanBody) {
       return res.status(400).json({ success: false, error: 'Reply cannot be empty.' });
     }
@@ -346,29 +352,31 @@ router.post('/admin/threads/:threadId/messages', protectAdmin, async (req, res, 
       return res.status(404).json({ success: false, error: 'Conversation thread not found.' });
     }
 
-    const msg = await prisma.conversationMessage.create({
-      data: {
-        threadId: thread.id,
-        senderId: mentor.userId,
-        senderRole: 'mentor',
-        body: cleanBody
-      }
-    });
+    const msg = await prisma.$transaction(async (tx) => {
+      const createdMsg = await tx.conversationMessage.create({
+        data: {
+          threadId: thread.id,
+          senderId: mentor.userId,
+          body: cleanBody
+        }
+      });
 
-    await prisma.conversationThread.update({
-      where: { id: thread.id },
-      data: { lastMessageAt: new Date() }
-    });
+      await tx.conversationThread.update({
+        where: { id: thread.id },
+        data: { lastMessageAt: new Date() }
+      });
 
-    // Trigger in-app notification for the student
-    await prisma.notification.create({
-      data: {
-        userId: thread.studentId,
-        type: 'NEW_MENTOR_MESSAGE',
-        title: 'New reply from Deepak Sir',
-        body: cleanBody.slice(0, 140),
-        actionUrl: '/dashboard?tab=messages'
-      }
+      await tx.notification.create({
+        data: {
+          userId: thread.studentId,
+          category: 'system',
+          title: 'New reply from Deepak Sir',
+          body: cleanBody.slice(0, 140),
+          actionUrl: '/dashboard?tab=messages'
+        }
+      });
+
+      return createdMsg;
     });
 
     res.status(201).json({ success: true, data: toApiResponse(msg) });
@@ -383,14 +391,17 @@ router.post('/admin/threads/:threadId/messages', protectAdmin, async (req, res, 
 
 router.get('/notifications', protectUser, async (req, res, next) => {
   try {
-    const pgUser = await resolvePgUser(req.user);
     const notifications = await prisma.notification.findMany({
-      where: { userId: pgUser.id },
+      where: { userId: req.user.id },
       orderBy: { createdAt: 'desc' },
       take: 30
     });
-    const unreadCount = notifications.filter((n) => !n.isRead).length;
-    res.status(200).json({ success: true, unreadCount, data: toApiResponse(notifications) });
+    const unreadCount = notifications.filter((n) => !n.readAt).length;
+    const serialized = toApiResponse(notifications).map((n) => ({
+      ...n,
+      isRead: Boolean(n.readAt)
+    }));
+    res.status(200).json({ success: true, unreadCount, data: serialized });
   } catch (err) {
     next(err);
   }
@@ -398,10 +409,9 @@ router.get('/notifications', protectUser, async (req, res, next) => {
 
 router.patch('/notifications/:id/read', protectUser, async (req, res, next) => {
   try {
-    const pgUser = await resolvePgUser(req.user);
     await prisma.notification.updateMany({
-      where: { id: req.params.id, userId: pgUser.id },
-      data: { isRead: true, readAt: new Date() }
+      where: { id: req.params.id, userId: req.user.id, readAt: null },
+      data: { readAt: new Date() }
     });
     res.status(200).json({ success: true });
   } catch (err) {
@@ -411,10 +421,9 @@ router.patch('/notifications/:id/read', protectUser, async (req, res, next) => {
 
 router.post('/notifications/read-all', protectUser, async (req, res, next) => {
   try {
-    const pgUser = await resolvePgUser(req.user);
     await prisma.notification.updateMany({
-      where: { userId: pgUser.id, isRead: false },
-      data: { isRead: true, readAt: new Date() }
+      where: { userId: req.user.id, readAt: null },
+      data: { readAt: new Date() }
     });
     res.status(200).json({ success: true });
   } catch (err) {
@@ -458,9 +467,8 @@ router.get('/mentor/availability', async (req, res, next) => {
 
 router.put('/admin/mentor/availability', protectAdmin, async (req, res, next) => {
   try {
-    const pgAdmin = await resolvePgAdmin(req.admin);
     const mentor = await getAuthoritativeMentorProfile();
-    const { dayOfWeek, isActive, startTime, endTime, slotLabels, isAcceptingBookings } = req.body;
+    const { dayOfWeek, isActive, startTime, endTime, slotLabels, isAcceptingBookings } = req.body || {};
 
     if (isAcceptingBookings !== undefined) {
       await prisma.mentorProfile.update({
@@ -470,9 +478,23 @@ router.put('/admin/mentor/availability', protectAdmin, async (req, res, next) =>
     }
 
     if (dayOfWeek !== undefined) {
+      const parsedDay = parseStrictInt(dayOfWeek, { min: 0, max: 6 });
+      if (parsedDay === null) {
+        return res.status(400).json({ success: false, error: 'dayOfWeek must be an integer between 0 (Sunday) and 6 (Saturday).' });
+      }
+
+      const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
+      if (startTime !== undefined && !timeRe.test(String(startTime))) {
+        return res.status(400).json({ success: false, error: 'startTime must be in HH:MM (24-hour) format.' });
+      }
+      if (endTime !== undefined && !timeRe.test(String(endTime))) {
+        return res.status(400).json({ success: false, error: 'endTime must be in HH:MM (24-hour) format.' });
+      }
+
       const existing = await prisma.mentorAvailability.findFirst({
-        where: { mentorProfileId: mentor.id, dayOfWeek: Number(dayOfWeek) }
+        where: { mentorProfileId: mentor.id, dayOfWeek: parsedDay }
       });
+
       if (existing) {
         await prisma.mentorAvailability.update({
           where: { id: existing.id },
@@ -480,7 +502,20 @@ router.put('/admin/mentor/availability', protectAdmin, async (req, res, next) =>
             ...(isActive !== undefined ? { isActive: Boolean(isActive) } : {}),
             ...(startTime ? { startTime: String(startTime) } : {}),
             ...(endTime ? { endTime: String(endTime) } : {}),
-            ...(Array.isArray(slotLabels) ? { slotLabels } : {})
+            ...(Array.isArray(slotLabels) ? { slotLabels: slotLabels.map((s) => String(s).trim()).filter(Boolean) } : {})
+          }
+        });
+      } else {
+        await prisma.mentorAvailability.create({
+          data: {
+            mentorProfileId: mentor.id,
+            dayOfWeek: parsedDay,
+            startTime: startTime ? String(startTime) : '10:00',
+            endTime: endTime ? String(endTime) : '20:00',
+            isActive: isActive !== undefined ? Boolean(isActive) : true,
+            slotLabels: Array.isArray(slotLabels)
+              ? slotLabels.map((s) => String(s).trim()).filter(Boolean)
+              : mentor.standardSlots || []
           }
         });
       }
@@ -488,7 +523,7 @@ router.put('/admin/mentor/availability', protectAdmin, async (req, res, next) =>
 
     await invalidateMentorCache(mentor.id, mentor.slug);
     await recordAuditLog({
-      actorId: pgAdmin?.id,
+      actorId: req.admin.id,
       actorRole: 'admin',
       action: 'MENTOR_AVAILABILITY_UPDATED',
       entityType: 'MentorProfile',
@@ -505,25 +540,32 @@ router.put('/admin/mentor/availability', protectAdmin, async (req, res, next) =>
 
 router.post('/admin/mentor/time-off', protectAdmin, async (req, res, next) => {
   try {
-    const pgAdmin = await resolvePgAdmin(req.admin);
     const mentor = await getAuthoritativeMentorProfile();
-    const { startAt, endAt, reason } = req.body;
+    const { startAt, endAt, reason, isFullDay } = req.body || {};
 
-    if (!startAt || !endAt) {
-      return res.status(400).json({ success: false, error: 'Start and end timestamps are required.' });
+    const parsedStart = parseValidDate(startAt);
+    const parsedEnd = parseValidDate(endAt);
+    if (!parsedStart || !parsedEnd) {
+      return res.status(400).json({ success: false, error: 'Valid startAt and endAt timestamps are required.' });
+    }
+    if (parsedEnd <= parsedStart) {
+      return res.status(400).json({ success: false, error: 'endAt must be strictly after startAt.' });
     }
 
     const timeOff = await prisma.mentorTimeOff.create({
       data: {
         mentorProfileId: mentor.id,
-        startAt: new Date(startAt),
-        endAt: new Date(endAt),
-        reason: reason ? String(reason).slice(0, 200) : 'Mentor unavailable'
+        startAt: parsedStart,
+        endAt: parsedEnd,
+        isFullDay: isFullDay !== undefined ? Boolean(isFullDay) : true,
+        reason: reason ? String(reason).slice(0, 200) : 'Mentor unavailable',
+        createdByAdmin: req.admin.id
       }
     });
 
+    await invalidateMentorCache(mentor.id, mentor.slug);
     await recordAuditLog({
-      actorId: pgAdmin?.id,
+      actorId: req.admin.id,
       actorRole: 'admin',
       action: 'MENTOR_TIME_OFF_ADDED',
       entityType: 'MentorTimeOff',
@@ -539,7 +581,17 @@ router.post('/admin/mentor/time-off', protectAdmin, async (req, res, next) => {
 
 router.delete('/admin/mentor/time-off/:id', protectAdmin, async (req, res, next) => {
   try {
-    await prisma.mentorTimeOff.delete({ where: { id: req.params.id } });
+    const mentor = await getAuthoritativeMentorProfile();
+    const deleted = await prisma.mentorTimeOff.delete({ where: { id: req.params.id } });
+    await invalidateMentorCache(mentor.id, mentor.slug);
+    await recordAuditLog({
+      actorId: req.admin.id,
+      actorRole: 'admin',
+      action: 'MENTOR_TIME_OFF_DELETED',
+      entityType: 'MentorTimeOff',
+      entityId: deleted.id,
+      ip: getClientIp(req)
+    });
     res.status(200).json({ success: true });
   } catch (err) {
     next(err);
@@ -584,13 +636,14 @@ router.get('/admin/system-status', protectAdmin, async (req, res, next) => {
   }
 });
 
-router.post('/admin/backups/run', protectAdmin, async (req, res, next) => {
+router.post('/admin/backups/run', protectAdmin, backupLimiter, async (req, res, next) => {
   try {
-    const pgAdmin = await resolvePgAdmin(req.admin);
+    if (!requireSuperAdmin(req, res)) return;
+
     const verifiedRun = await runDisasterRecoveryBackup();
 
     await recordAuditLog({
-      actorId: pgAdmin?.id,
+      actorId: req.admin.id,
       actorRole: 'admin',
       action: 'MANUAL_DR_BACKUP_TRIGGERED',
       entityType: 'BackupRun',
@@ -611,79 +664,186 @@ router.post('/admin/backups/run', protectAdmin, async (req, res, next) => {
 
 router.post('/admin/refunds', protectAdmin, async (req, res, next) => {
   try {
-    const pgAdmin = await resolvePgAdmin(req.admin);
-    const { paymentOrderId, amount, reason, idempotencyKey } = req.body;
+    if (!requireSuperAdmin(req, res)) return;
 
-    if (!paymentOrderId || !amount || !reason) {
+    const { paymentOrderId, amount, reason, idempotencyKey } = req.body || {};
+    const numericAmount = parseStrictNumber(amount, { min: 0.01 });
+
+    if (!paymentOrderId || numericAmount === null || !reason || !String(reason).trim()) {
       return res.status(400).json({
         success: false,
-        error: 'paymentOrderId, amount, and reason are required.'
+        error: 'paymentOrderId, a positive numeric amount, and reason are required.'
       });
     }
 
-    const idemKey = idempotencyKey || `refund_${paymentOrderId}_${crypto.randomUUID().slice(0, 8)}`;
+    const cleanReason = String(reason).trim().slice(0, 300);
+    const idemKey = String(idempotencyKey || `refund_${paymentOrderId}_${crypto.randomUUID().slice(0, 12)}`).slice(0, 80);
 
-    const result = await prisma.$transaction(async (tx) => {
-      const existing = await tx.refund.findUnique({ where: { idempotencyKey: idemKey } });
-      if (existing) return existing;
+    // Idempotent replay check before calling external gateway
+    const existingRefund = await prisma.refund.findUnique({ where: { idempotencyKey: idemKey } });
+    if (existingRefund) {
+      return res.status(200).json({ success: true, idempotentReplay: true, data: toApiResponse(existingRefund) });
+    }
 
-      const order = await tx.paymentOrder.findUnique({
-        where: { id: paymentOrderId },
-        include: { transactions: { where: { status: 'SUCCESS' }, take: 1 } }
-      });
-      if (!order || !order.transactions.length) {
-        const err = new Error('No successful payment transaction found for this PaymentOrder.');
-        err.statusCode = 404;
-        throw err;
-      }
-
-      const refund = await tx.refund.create({
-        data: {
-          idempotencyKey: idemKey,
-          paymentOrderId: order.id,
-          paymentTransactionId: order.transactions[0].id,
-          amount: Number(amount).toFixed(2),
-          reason: String(reason).slice(0, 300),
-          status: 'PROCESSED',
-          initiatedByAdminId: pgAdmin?.id || null,
-          processedAt: new Date()
-        }
-      });
-
-      const newRefundedTotal = Number(order.refundedAmount) + Number(amount);
-      const nextStatus = newRefundedTotal >= Number(order.paidAmount) ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
-
-      await tx.paymentOrder.update({
-        where: { id: order.id },
-        data: {
-          refundedAmount: newRefundedTotal.toFixed(2),
-          status: nextStatus
-        }
-      });
-
-      await tx.paymentOrderEvent.create({
-        data: {
-          paymentOrderId: order.id,
-          fromStatus: order.status,
-          toStatus: nextStatus,
-          actor: 'admin',
-          reason: String(reason).slice(0, 300),
-          metadata: { refundId: refund.id, amount: Number(amount) }
-        }
-      });
-
-      return refund;
+    const orderSnapshot = await prisma.paymentOrder.findUnique({
+      where: { id: String(paymentOrderId) },
+      include: { transactions: { where: { status: 'SUCCESS' }, orderBy: { attemptNumber: 'desc' }, take: 1 } }
     });
 
-    await recordAuditLog({
-      actorId: pgAdmin?.id,
-      actorRole: 'admin',
-      action: 'ADMIN_REFUND_RECORDED',
-      entityType: 'Refund',
-      entityId: result.id,
-      ip: getClientIp(req),
-      metadata: { paymentOrderId, amount, reason }
+    if (!orderSnapshot || !orderSnapshot.transactions.length) {
+      return res.status(404).json({
+        success: false,
+        error: 'No successful payment transaction found for this PaymentOrder.'
+      });
+    }
+
+    const remainingRefundable = Number((Number(orderSnapshot.paidAmount) - Number(orderSnapshot.refundedAmount)).toFixed(2));
+    if (numericAmount > remainingRefundable + 0.001) {
+      return res.status(400).json({
+        success: false,
+        error: `Refund amount (₹${numericAmount}) exceeds remaining refundable balance (₹${Math.max(0, remainingRefundable)}).`
+      });
+    }
+
+    const successTx = orderSnapshot.transactions[0];
+    if (!successTx.cashfreeOrderId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Cannot issue gateway refund: missing Cashfree order reference on transaction.'
+      });
+    }
+
+    // Call Cashfree's real Refund API before mutating local ledger
+    const gatewayRefund = await createRefund({
+      orderId: successTx.cashfreeOrderId,
+      refundAmount: numericAmount,
+      refundId: idemKey,
+      refundNote: cleanReason
     });
+
+    const gatewayStatus = String(gatewayRefund?.refund_status || '').toUpperCase();
+    const mappedRefundStatus =
+      gatewayStatus === 'SUCCESS'
+        ? 'PROCESSED'
+        : gatewayStatus === 'CANCELLED'
+          ? 'CANCELLED'
+          : gatewayStatus === 'ONHOLD' || gatewayStatus === 'PENDING'
+            ? 'PENDING'
+            : 'PROCESSED';
+
+    const result = await prisma.$transaction(
+      async (tx) => {
+        const replay = await tx.refund.findUnique({ where: { idempotencyKey: idemKey } });
+        if (replay) return replay;
+
+        const order = await tx.paymentOrder.findUnique({
+          where: { id: orderSnapshot.id },
+          include: { transactions: { where: { status: 'SUCCESS' }, orderBy: { attemptNumber: 'desc' }, take: 1 } }
+        });
+        const currentRemaining = Number((Number(order.paidAmount) - Number(order.refundedAmount)).toFixed(2));
+        if (numericAmount > currentRemaining + 0.001) {
+          const err = new Error('Refund amount exceeds remaining refundable balance.');
+          err.statusCode = 409;
+          throw err;
+        }
+
+        const refund = await tx.refund.create({
+          data: {
+            idempotencyKey: idemKey,
+            paymentOrderId: order.id,
+            paymentTransactionId: successTx.id,
+            gatewayRefundId: gatewayRefund?.cf_refund_id ? String(gatewayRefund.cf_refund_id) : null,
+            amount: numericAmount.toFixed(2),
+            reason: cleanReason,
+            status: mappedRefundStatus,
+            initiatedByAdminId: req.admin.id,
+            processedAt: mappedRefundStatus === 'PROCESSED' ? new Date() : null
+          }
+        });
+
+        const newRefundedTotal = Number((Number(order.refundedAmount) + numericAmount).toFixed(2));
+        const isFullRefund = newRefundedTotal >= Number(order.paidAmount) - 0.001;
+        const nextStatus = isFullRefund ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
+
+        await tx.paymentOrder.update({
+          where: { id: order.id },
+          data: {
+            refundedAmount: newRefundedTotal.toFixed(2),
+            status: nextStatus
+          }
+        });
+
+        await tx.paymentOrderEvent.create({
+          data: {
+            paymentOrderId: order.id,
+            fromStatus: order.status,
+            toStatus: nextStatus,
+            actor: 'admin',
+            reason: cleanReason,
+            metadata: {
+              refundId: refund.id,
+              gatewayRefundId: refund.gatewayRefundId,
+              amount: numericAmount
+            }
+          }
+        });
+
+        if (isFullRefund) {
+          if (order.bookingId) {
+            await tx.booking.updateMany({
+              where: { id: order.bookingId },
+              data: { paymentStatus: 'refunded' }
+            });
+          }
+
+          if (order.userSubscriptionId) {
+            const sub = await tx.userSubscription.findUnique({ where: { id: order.userSubscriptionId } });
+            if (sub && sub.status !== 'cancelled') {
+              const revokedCredits = sub.remainingCredits || 0;
+              await tx.userSubscription.update({
+                where: { id: sub.id },
+                data: {
+                  status: 'cancelled',
+                  remainingCredits: 0
+                }
+              });
+              if (revokedCredits > 0) {
+                await tx.subscriptionCreditLedger.create({
+                  data: {
+                    userSubscriptionId: sub.id,
+                    action: 'REFUNDED',
+                    creditsDelta: -revokedCredits,
+                    balanceAfter: 0,
+                    note: `Credits revoked due to full refund (${refund.id}): ${cleanReason}`
+                  }
+                });
+              }
+            }
+          }
+        }
+
+        await recordAuditLog(
+          {
+            actorId: req.admin.id,
+            actorRole: 'admin',
+            action: 'ADMIN_REFUND_ISSUED',
+            entityType: 'Refund',
+            entityId: refund.id,
+            ip: getClientIp(req),
+            metadata: {
+              paymentOrderId: order.id,
+              amount: numericAmount,
+              reason: cleanReason,
+              gatewayRefundId: refund.gatewayRefundId
+            }
+          },
+          { tx, strict: true }
+        );
+
+        return refund;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+    );
 
     res.status(201).json({ success: true, data: toApiResponse(result) });
   } catch (err) {

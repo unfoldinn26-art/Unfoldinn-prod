@@ -25,9 +25,9 @@ const protectAdmin = async (req, res, next) => {
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    // Reject tokens explicitly issued for regular mentee users
-    if (decoded.tokenType === 'user') {
-      return res.status(403).json({ success: false, error: 'Forbidden: User token cannot access admin resources' });
+    // Positive allowlist: only tokens explicitly issued as admin tokens may access admin resources
+    if (decoded.tokenType !== 'admin') {
+      return res.status(403).json({ success: false, error: 'Forbidden: Admin authentication token required' });
     }
 
     const admin = await prisma.admin.findUnique({ where: { id: String(decoded.id) } });
@@ -57,7 +57,7 @@ const optionalAdmin = async (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    if (decoded.tokenType !== 'user') {
+    if (decoded.tokenType === 'admin') {
       const admin = await prisma.admin.findUnique({ where: { id: String(decoded.id) } });
       if (
         admin &&
@@ -92,11 +92,14 @@ const protectUser = async (req, res, next) => {
     }
 
     const user = await prisma.user.findUnique({ where: { id: String(decoded.id) } });
-    if (!user || !user.isActive) {
+    if (!user || !user.isActive || user.deletedAt) {
       return res.status(401).json({ success: false, error: 'User account not found or inactive' });
     }
     if ((decoded.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
       return res.status(401).json({ success: false, error: 'Session revoked. Please sign in again.' });
+    }
+    if (user.lockUntil && new Date(user.lockUntil).getTime() > Date.now()) {
+      return res.status(423).json({ success: false, error: 'Your account is temporarily locked due to security checks.' });
     }
 
     req.user = sanitizeUser(user);
@@ -120,12 +123,13 @@ const optionalAuth = async (req, res, next) => {
       if (
         user &&
         user.isActive &&
+        !user.deletedAt &&
         !(user.lockUntil && new Date(user.lockUntil).getTime() > Date.now()) &&
         (decoded.tokenVersion ?? 0) === (user.tokenVersion ?? 0)
       ) {
         req.user = sanitizeUser(user);
       }
-    } else {
+    } else if (decoded.tokenType === 'admin') {
       const admin = await prisma.admin.findUnique({ where: { id: String(decoded.id) } });
       if (
         admin &&

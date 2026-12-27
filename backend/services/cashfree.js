@@ -3,8 +3,12 @@ const { Cashfree, CFEnvironment } = require('cashfree-pg');
 const CASHFREE_CREATE_TIMEOUT_MS = 6500;
 const CASHFREE_FETCH_TIMEOUT_MS = 5000;
 
+let cachedClient = null;
+let cachedClientKey = null;
+
 function withTimeout(promise, ms, label) {
   let timer;
+  Promise.resolve(promise).catch(() => {});
   const timeoutPromise = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
   });
@@ -12,38 +16,36 @@ function withTimeout(promise, ms, label) {
 }
 
 /**
- * Cashfree Payment Gateway Service
- * Handles order creation, payment status polling, and webhook verification.
+ * Cashfree Payment Gateway Service (Singleton Client)
+ * Handles order creation, payment status polling, refunds, and webhook verification.
  */
-
 function getCashfreeClient() {
-  const appId = process.env.CASHFREE_APP_ID;
-  const secretKey = process.env.CASHFREE_SECRET_KEY;
-  const isProduction = (process.env.CASHFREE_ENVIRONMENT || 'PRODUCTION').toUpperCase() === 'PRODUCTION';
+  const appId = (process.env.CASHFREE_APP_ID || '').trim();
+  const secretKey = (process.env.CASHFREE_SECRET_KEY || '').trim();
+  const envName = (process.env.CASHFREE_ENVIRONMENT || 'PRODUCTION').toUpperCase();
+  const isProduction = envName === 'PRODUCTION';
   const environment = isProduction ? CFEnvironment.PRODUCTION : CFEnvironment.SANDBOX;
 
   if (!appId || !secretKey) {
     return null;
   }
 
-  return new Cashfree(environment, appId, secretKey);
+  const key = `${envName}:${appId}:${secretKey}`;
+  if (cachedClient && cachedClientKey === key) {
+    return cachedClient;
+  }
+
+  cachedClient = new Cashfree(environment, appId, secretKey);
+  cachedClientKey = key;
+  return cachedClient;
 }
 
 function isConfigured() {
-  return !!(process.env.CASHFREE_APP_ID && process.env.CASHFREE_SECRET_KEY);
+  return Boolean((process.env.CASHFREE_APP_ID || '').trim() && (process.env.CASHFREE_SECRET_KEY || '').trim());
 }
 
 /**
  * Create a new payment order with Cashfree PG
- * @param {Object} params
- * @param {string} params.orderId - Unique order identifier (e.g., SI_BOOK_...)
- * @param {number} params.orderAmount - Amount in INR
- * @param {string} params.customerId - Customer identifier
- * @param {string} params.customerName - Name of the customer
- * @param {string} params.customerEmail - Email of the customer
- * @param {string} params.customerPhone - Phone number (10 digits)
- * @param {string} params.returnUrl - URL to redirect after payment
- * @param {string} [params.notifyUrl] - Webhook URL
  */
 async function createPaymentOrder({
   orderId,
@@ -63,6 +65,11 @@ async function createPaymentOrder({
   }
 
   const resolvedAmount = Number(orderAmount ?? amount);
+  if (!Number.isFinite(resolvedAmount) || resolvedAmount <= 0) {
+    const err = new Error('Order amount must be a positive number greater than 0.');
+    err.statusCode = 400;
+    throw err;
+  }
 
   // Format phone: remove any spaces, dashes, +91 if present
   let cleanPhone = (customerPhone || '9999999999').replace(/[^0-9]/g, '');
@@ -70,20 +77,18 @@ async function createPaymentOrder({
     cleanPhone = cleanPhone.slice(2);
   }
   if (cleanPhone.length !== 10) {
-    cleanPhone = '9999999999'; // fallback safe 10 digits
+    cleanPhone = '9999999999';
   }
 
-  const cleanEmail = (customerEmail && customerEmail.includes('@')) 
-    ? customerEmail.trim() 
-    : 'care@unfoldinn.com';
+  const cleanEmail =
+    customerEmail && customerEmail.includes('@') ? customerEmail.trim() : 'care@unfoldinn.com';
 
   const orderMeta = {
-    return_url: returnUrl || `${process.env.FRONTEND_URL || 'https://www.unfoldinn.com'}/book/status?order_id={order_id}`,
+    return_url:
+      returnUrl || `${process.env.FRONTEND_URL || 'https://www.unfoldinn.com'}/book/status?order_id={order_id}`,
     payment_methods: 'cc,dc,upi,nb,app'
   };
 
-  // Cashfree in PRODUCTION strictly requires notify_url to be an HTTPS URL.
-  // Never silently fall back to a stale legacy deployment domain in production.
   const isProduction = (process.env.CASHFREE_ENVIRONMENT || 'PRODUCTION').toUpperCase() === 'PRODUCTION';
   let resolvedNotify = notifyUrl;
   if (!resolvedNotify && process.env.BACKEND_URL && process.env.BACKEND_URL.startsWith('https://')) {
@@ -126,7 +131,6 @@ async function createPaymentOrder({
 
 /**
  * Fetch status of an order from Cashfree
- * @param {string} orderId
  */
 async function getOrderDetails(orderId) {
   const client = getCashfreeClient();
@@ -148,7 +152,6 @@ async function getOrderDetails(orderId) {
 
 /**
  * Fetch payments for an order from Cashfree
- * @param {string} orderId
  */
 async function getOrderPayments(orderId) {
   const client = getCashfreeClient();
@@ -169,14 +172,55 @@ async function getOrderPayments(orderId) {
 }
 
 /**
- * Verify Cashfree Webhook Signature
+ * Initiate a real refund via Cashfree PGOrderCreateRefund API
+ */
+async function createRefund({ orderId, refundAmount, refundId, refundNote = 'Admin initiated refund' }) {
+  const client = getCashfreeClient();
+  if (!client) {
+    const err = new Error('Cashfree credentials are not configured in environment');
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const resolvedAmount = Number(refundAmount);
+  if (!Number.isFinite(resolvedAmount) || resolvedAmount <= 0) {
+    const err = new Error('Refund amount must be a positive number.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const request = {
+    refund_amount: resolvedAmount,
+    refund_id: String(refundId),
+    refund_note: String(refundNote || 'Admin initiated refund').slice(0, 100)
+  };
+
+  try {
+    const response = await withTimeout(
+      client.PGOrderCreateRefund(String(orderId), request),
+      CASHFREE_CREATE_TIMEOUT_MS,
+      'Cashfree PGOrderCreateRefund'
+    );
+    return response.data;
+  } catch (error) {
+    const errorDetails = error.response ? error.response.data : error.message;
+    console.error('Cashfree PGOrderCreateRefund Error:', errorDetails);
+    const err = new Error(errorDetails?.message || error.message || 'Failed to initiate Cashfree refund');
+    err.statusCode = error.response?.status >= 400 && error.response?.status < 500 ? 400 : 502;
+    throw err;
+  }
+}
+
+/**
+ * Verify Cashfree Webhook Signature (strict boolean return)
  */
 function verifyWebhookSignature(signature, rawBody, timestamp) {
   const client = getCashfreeClient();
   if (!client) return false;
+  if (!signature || !rawBody || !timestamp) return false;
 
   try {
-    return client.PGVerifyWebhookSignature(signature, rawBody, timestamp);
+    return Boolean(client.PGVerifyWebhookSignature(signature, rawBody, timestamp));
   } catch (error) {
     console.error('Cashfree webhook signature verification failed:', error.message);
     return false;
@@ -191,5 +235,6 @@ module.exports = {
   fetchCashfreeOrder: getOrderDetails,
   getOrderPayments,
   fetchCashfreeOrderPayments: getOrderPayments,
+  createRefund,
   verifyWebhookSignature
 };

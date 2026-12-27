@@ -3,11 +3,14 @@ const router = express.Router();
 const { prisma } = require('../config/prisma');
 const { RedisKeys, getCachedJson, setCachedJson, invalidateCacheKeys } = require('../config/redis');
 const { withId, withIds } = require('../utils/prismaCompat');
+const { protectAdmin, optionalAdmin } = require('../middleware/auth');
+const { getClientIp } = require('../middleware/security');
+const { recordAuditLog } = require('../services/auditAndConsentService');
+const { isSafeHttpUrl, parsePagination, parseValidDate } = require('../utils/validators');
 
 const CACHE_KEY_FEATURED = RedisKeys.cachePublic('opportunities:featured');
 const CACHE_KEY_ACTIVE = RedisKeys.cachePublic('opportunities:active');
 const invalidateOpportunityCaches = () => invalidateCacheKeys(CACHE_KEY_FEATURED, CACHE_KEY_ACTIVE);
-const { protectAdmin, optionalAdmin } = require('../middleware/auth');
 
 function pickOpportunityFields(body, isUpdate = false) {
   const allowed = [
@@ -20,16 +23,54 @@ function pickOpportunityFields(body, isUpdate = false) {
   for (const key of allowed) {
     if (body[key] !== undefined) data[key] = body[key];
   }
+
+  if (data.officialSource !== undefined) {
+    const trimmedSource = String(data.officialSource || '').trim();
+    if (trimmedSource && !isSafeHttpUrl(trimmedSource)) {
+      const err = new Error('officialSource must be a valid http:// or https:// URL.');
+      err.statusCode = 400;
+      throw err;
+    }
+    data.officialSource = trimmedSource || null;
+  }
+
   if (body.deadline !== undefined) {
-    data.deadline = body.deadline ? new Date(body.deadline) : null;
+    if (!body.deadline) {
+      data.deadline = null;
+    } else {
+      const parsedDeadline = parseValidDate(body.deadline);
+      if (!parsedDeadline) {
+        const err = new Error('Invalid deadline date format.');
+        err.statusCode = 400;
+        throw err;
+      }
+      data.deadline = parsedDeadline;
+    }
   }
+
   if (body.lastVerified !== undefined) {
-    data.lastVerified = body.lastVerified ? new Date(body.lastVerified) : new Date();
+    if (!body.lastVerified) {
+      data.lastVerified = new Date();
+    } else {
+      const parsedVerified = parseValidDate(body.lastVerified);
+      if (!parsedVerified) {
+        const err = new Error('Invalid lastVerified date format.');
+        err.statusCode = 400;
+        throw err;
+      }
+      data.lastVerified = parsedVerified;
+    }
   }
+
   if (!isUpdate) {
     data.name = String(data.name || '').trim();
     data.category = String(data.category || 'general').trim();
     data.whatItOffers = String(data.whatItOffers || '').trim();
+    if (!data.name || !data.whatItOffers) {
+      const err = new Error('name and whatItOffers are required.');
+      err.statusCode = 400;
+      throw err;
+    }
   }
   return data;
 }
@@ -64,7 +105,8 @@ router.get('/', optionalAdmin, async (req, res, next) => {
   try {
     const { category, locationMode, search, all, includeInactive } = req.query;
     const isAdminRequest = Boolean(req.admin) && (all === 'true' || includeInactive === 'true');
-    const isDefaultPublicQuery = !isAdminRequest && !category && !locationMode && !search && !req.query.limit;
+    const isDefaultPublicQuery =
+      !isAdminRequest && !category && !locationMode && !search && !req.query.limit && !req.query.page;
 
     if (isDefaultPublicQuery) {
       const cached = await getCachedJson(CACHE_KEY_ACTIVE);
@@ -76,7 +118,6 @@ router.get('/', optionalAdmin, async (req, res, next) => {
     }
 
     const where = {};
-
     if (!isAdminRequest) where.isActive = true;
     if (category) where.category = String(category);
     if (locationMode) where.locationMode = String(locationMode);
@@ -84,13 +125,26 @@ router.get('/', optionalAdmin, async (req, res, next) => {
       where.name = { contains: String(search).slice(0, 100), mode: 'insensitive' };
     }
 
-    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 250);
-    const opportunities = await prisma.opportunity.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      take: limit
-    });
-    const payload = { success: true, count: opportunities.length, data: withIds(opportunities) };
+    const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 100, maxLimit: 250 });
+    const [total, opportunities] = await Promise.all([
+      prisma.opportunity.count({ where }),
+      prisma.opportunity.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit
+      })
+    ]);
+
+    const payload = {
+      success: true,
+      count: opportunities.length,
+      total,
+      page,
+      limit,
+      pages: Math.ceil(total / limit),
+      data: withIds(opportunities)
+    };
     if (isDefaultPublicQuery) {
       await setCachedJson(CACHE_KEY_ACTIVE, payload, 300);
     }
@@ -121,9 +175,17 @@ router.get('/:id', optionalAdmin, async (req, res, next) => {
 router.post('/', protectAdmin, async (req, res, next) => {
   try {
     const opportunity = await prisma.opportunity.create({
-      data: pickOpportunityFields(req.body, false)
+      data: pickOpportunityFields(req.body || {}, false)
     });
     await invalidateOpportunityCaches();
+    await recordAuditLog({
+      actorId: req.admin.id,
+      actorRole: 'admin',
+      action: 'ADMIN_OPPORTUNITY_CREATED',
+      entityType: 'Opportunity',
+      entityId: opportunity.id,
+      ip: getClientIp(req)
+    });
     res.status(201).json({ success: true, data: withId(opportunity) });
   } catch (error) {
     next(error);
@@ -135,9 +197,17 @@ router.put('/:id', protectAdmin, async (req, res, next) => {
   try {
     const opportunity = await prisma.opportunity.update({
       where: { id: req.params.id },
-      data: pickOpportunityFields(req.body, true)
+      data: pickOpportunityFields(req.body || {}, true)
     });
     await invalidateOpportunityCaches();
+    await recordAuditLog({
+      actorId: req.admin.id,
+      actorRole: 'admin',
+      action: 'ADMIN_OPPORTUNITY_UPDATED',
+      entityType: 'Opportunity',
+      entityId: opportunity.id,
+      ip: getClientIp(req)
+    });
     res.status(200).json({ success: true, data: withId(opportunity) });
   } catch (error) {
     if (error.code === 'P2025') {
@@ -150,11 +220,19 @@ router.put('/:id', protectAdmin, async (req, res, next) => {
 // DELETE /api/opportunities/:id - Soft delete (Admin Only)
 router.delete('/:id', protectAdmin, async (req, res, next) => {
   try {
-    await prisma.opportunity.update({
+    const opportunity = await prisma.opportunity.update({
       where: { id: req.params.id },
       data: { isActive: false }
     });
     await invalidateOpportunityCaches();
+    await recordAuditLog({
+      actorId: req.admin.id,
+      actorRole: 'admin',
+      action: 'ADMIN_OPPORTUNITY_DEACTIVATED',
+      entityType: 'Opportunity',
+      entityId: opportunity.id,
+      ip: getClientIp(req)
+    });
     res.status(200).json({ success: true, data: {} });
   } catch (error) {
     if (error.code === 'P2025') {

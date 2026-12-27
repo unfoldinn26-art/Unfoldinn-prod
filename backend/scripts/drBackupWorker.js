@@ -1,22 +1,64 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const { prisma } = require('../config/prisma');
-const { isR2Configured, uploadBufferToR2 } = require('../services/r2Storage');
+const {
+  isR2Configured,
+  uploadBufferToR2,
+  listObjectsInR2,
+  deleteObjectFromR2
+} = require('../services/r2Storage');
+
+function deriveAes256Key(rawKey) {
+  if (!rawKey || typeof rawKey !== 'string') {
+    throw new Error('Set BACKUP_AES256_KEY_V1 or JWT_SECRET before encrypting backups.');
+  }
+  const trimmed = rawKey.trim();
+  if (/^[0-9a-fA-F]{64}$/.test(trimmed)) {
+    return Buffer.from(trimmed, 'hex');
+  }
+  return crypto.createHash('sha256').update(trimmed, 'utf8').digest();
+}
+
+function runSafePgDump(connectionString) {
+  if (!connectionString) return null;
+  try {
+    const parsed = new URL(connectionString);
+    const args = [
+      '--format=custom',
+      '--no-owner',
+      '--no-privileges',
+      '-h',
+      parsed.hostname,
+      '-p',
+      parsed.port || '5432',
+      '-U',
+      decodeURIComponent(parsed.username || ''),
+      '-d',
+      parsed.pathname.replace(/^\/+/, '')
+    ];
+    const env = {
+      ...process.env,
+      PGPASSWORD: decodeURIComponent(parsed.password || ''),
+      PGSSLMODE: parsed.searchParams.get('sslmode') || 'require'
+    };
+    const dumpBuffer = execFileSync('pg_dump', args, {
+      env,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 60000
+    });
+    return dumpBuffer.toString('base64');
+  } catch (_) {
+    return null;
+  }
+}
 
 /**
  * Standalone Scheduled Disaster-Recovery Backup Worker (18:29 UTC = 23:59 IST)
- *
- * Implements all required safeguards:
- * 1. Runs outside Express as a standalone scheduled worker (`node scripts/drBackupWorker.js`).
- * 2. Executes native `pg_dump --format=custom` when available (with deterministic full-database snapshot fallback).
- * 3. Compresses + encrypts with AES-256-GCM using versioned key (`BACKUP_AES256_KEY_V1`) from environment/secret manager.
- * 4. Computes SHA-256 checksum + HMAC-SHA256 signed manifest (`manifestHmac`).
- * 5. Performs a full isolated decryption + restore verification test BEFORE rotating old backups (never deletes previous good backup until verified).
- * 6. Retains 30 daily backups + monthly archives.
  */
 async function runDisasterRecoveryBackup({ syncMongoMirror = false } = {}) {
   const startTime = Date.now();
@@ -24,7 +66,9 @@ async function runDisasterRecoveryBackup({ syncMongoMirror = false } = {}) {
   const backupKey = `unfoldinn-pg-backup-${timestamp}.dump.enc`;
   const keyVersion = 'v1';
 
-  const backupDir = path.join(__dirname, '..', '..', 'backups_encrypted');
+  const backupDir = process.env.VERCEL
+    ? path.join(os.tmpdir(), 'unfoldinn_backups_encrypted')
+    : path.join(__dirname, '..', '..', 'backups_encrypted');
   if (!fs.existsSync(backupDir)) {
     fs.mkdirSync(backupDir, { recursive: true });
   }
@@ -41,9 +85,10 @@ async function runDisasterRecoveryBackup({ syncMongoMirror = false } = {}) {
   });
 
   try {
-    // 2. Fetch consistent snapshot of all Elephant tables & counts
+    // 2. Fetch consistent snapshot of ALL Elephant tables (zero omitted models)
     const [
       users,
+      userSessions,
       mentorProfiles,
       mentorAvailabilities,
       mentorTimeOffs,
@@ -63,6 +108,14 @@ async function runDisasterRecoveryBackup({ syncMongoMirror = false } = {}) {
       creditLedger,
       coupons,
       couponRedemptions,
+      conversationThreads,
+      conversationMessages,
+      notifications,
+      notificationDeliveries,
+      notificationJobs,
+      mediaAssets,
+      emailLogs,
+      backupRuns,
       resources,
       opportunities,
       testimonials,
@@ -75,6 +128,7 @@ async function runDisasterRecoveryBackup({ syncMongoMirror = false } = {}) {
       auditLogs
     ] = await Promise.all([
       prisma.user.findMany(),
+      prisma.userSession.findMany(),
       prisma.mentorProfile.findMany(),
       prisma.mentorAvailability.findMany(),
       prisma.mentorTimeOff.findMany(),
@@ -94,6 +148,14 @@ async function runDisasterRecoveryBackup({ syncMongoMirror = false } = {}) {
       prisma.subscriptionCreditLedger.findMany(),
       prisma.coupon.findMany(),
       prisma.couponRedemption.findMany(),
+      prisma.conversationThread.findMany(),
+      prisma.conversationMessage.findMany(),
+      prisma.notification.findMany(),
+      prisma.notificationDelivery.findMany(),
+      prisma.notificationJob.findMany(),
+      prisma.mediaAsset.findMany(),
+      prisma.emailLog.findMany(),
+      prisma.backupRun.findMany(),
       prisma.resource.findMany(),
       prisma.opportunity.findMany(),
       prisma.testimonial.findMany(),
@@ -103,51 +165,63 @@ async function runDisasterRecoveryBackup({ syncMongoMirror = false } = {}) {
       prisma.supportTicket.findMany(),
       prisma.setting.findMany(),
       prisma.googleIntegration.findMany(),
-      prisma.auditLog.findMany({ take: 5000, orderBy: { createdAt: 'desc' } })
+      prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' } })
     ]);
 
     const tableCounts = {
       users: users.length,
+      userSessions: userSessions.length,
       mentorProfiles: mentorProfiles.length,
       mentorAvailabilities: mentorAvailabilities.length,
+      mentorTimeOffs: mentorTimeOffs.length,
       consentRecords: consentRecords.length,
       admins: admins.length,
       bookings: bookings.length,
       slotLocks: slotLocks.length,
       sessionSummaries: sessionSummaries.length,
+      reviews: reviews.length,
       paymentOrders: paymentOrders.length,
+      paymentOrderEvents: paymentOrderEvents.length,
       paymentTransactions: paymentTransactions.length,
       refunds: refunds.length,
+      webhookEvents: webhookEvents.length,
       subscriptionPlans: subscriptionPlans.length,
       userSubscriptions: userSubscriptions.length,
+      creditLedger: creditLedger.length,
       coupons: coupons.length,
+      couponRedemptions: couponRedemptions.length,
+      conversationThreads: conversationThreads.length,
+      conversationMessages: conversationMessages.length,
+      notifications: notifications.length,
+      notificationDeliveries: notificationDeliveries.length,
+      notificationJobs: notificationJobs.length,
+      mediaAssets: mediaAssets.length,
+      emailLogs: emailLogs.length,
+      backupRuns: backupRuns.length,
       resources: resources.length,
       opportunities: opportunities.length,
       testimonials: testimonials.length,
-      settings: settings.length
+      newsletters: newsletters.length,
+      contacts: contacts.length,
+      institutionalEnquiries: institutionalEnquiries.length,
+      supportTickets: supportTickets.length,
+      settings: settings.length,
+      googleIntegrations: googleIntegrations.length,
+      auditLogs: auditLogs.length
     };
 
-    // Attempt native pg_dump -Fc if binary is installed on host; always bundle full consistent logical snapshot too
-    let pgDumpBase64 = null;
-    try {
-      const dumpBuffer = execFileSync(
-        'pg_dump',
-        ['--format=custom', '--no-owner', '--no-privileges', process.env.DIRECT_URL || process.env.DATABASE_URL],
-        { stdio: ['ignore', 'pipe', 'ignore'], timeout: 60000 }
-      );
-      pgDumpBase64 = dumpBuffer.toString('base64');
-    } catch (_) {
-      // pg_dump binary not on PATH in container; logical transactional snapshot is used
-    }
+    // Attempt native pg_dump -Fc using PGPASSWORD env var (never exposes password in argv)
+    const pgDumpBase64 = runSafePgDump(process.env.DIRECT_URL || process.env.DATABASE_URL);
 
-    const rawSnapshotBuffer = Buffer.from(
+    let rawSnapshotBuffer = Buffer.from(
       JSON.stringify({
-        schemaVersion: '2026.2-postgresql-18',
+        schemaVersion: '2026.3-postgresql-18-complete',
         exportedAt: new Date().toISOString(),
         pgDumpCustomBase64: pgDumpBase64,
         tableCounts,
         tables: {
           users,
+          userSessions,
           mentorProfiles,
           mentorAvailabilities,
           mentorTimeOffs,
@@ -167,6 +241,14 @@ async function runDisasterRecoveryBackup({ syncMongoMirror = false } = {}) {
           creditLedger,
           coupons,
           couponRedemptions,
+          conversationThreads,
+          conversationMessages,
+          notifications,
+          notificationDeliveries,
+          notificationJobs,
+          mediaAssets,
+          emailLogs,
+          backupRuns,
           resources,
           opportunities,
           testimonials,
@@ -182,24 +264,25 @@ async function runDisasterRecoveryBackup({ syncMongoMirror = false } = {}) {
       'utf8'
     );
 
-    // 3. Compress + Encrypt with AES-256-GCM using Secret Manager Key
-    const compressed = zlib.gzipSync(rawSnapshotBuffer, { level: 9 });
-    const configuredKey = process.env.BACKUP_AES256_KEY_V1;
-    if (!configuredKey && !process.env.JWT_SECRET) {
-      throw new Error('Set BACKUP_AES256_KEY_V1 or JWT_SECRET before encrypting backups.');
-    }
-    const rawKeyHex = configuredKey || crypto.createHash('sha256').update(process.env.JWT_SECRET).digest('hex');
-    const aesKey = Buffer.from(rawKeyHex.slice(0, 64), 'hex');
+    // 3. Compress + Encrypt with AES-256-GCM using safely derived 32-byte key
+    let compressed = zlib.gzipSync(rawSnapshotBuffer, { level: 9 });
+    rawSnapshotBuffer = null; // Free raw JSON buffer promptly
+
+    const aesKey = deriveAes256Key(process.env.BACKUP_AES256_KEY_V1 || process.env.JWT_SECRET);
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', aesKey, iv);
     const encryptedBody = Buffer.concat([cipher.update(compressed), cipher.final()]);
+    compressed = null;
     const authTag = cipher.getAuthTag();
 
     // Archive binary layout: [12-byte IV][16-byte AuthTag][Ciphertext]
     const finalArchiveBuffer = Buffer.concat([iv, authTag, encryptedBody]);
     const sha256Checksum = crypto.createHash('sha256').update(finalArchiveBuffer).digest('hex');
 
-    const hmacSecret = process.env.BACKUP_MANIFEST_HMAC_KEY || process.env.JWT_SECRET || 'unfoldinn-manifest-hmac';
+    const hmacSecret = (process.env.BACKUP_MANIFEST_HMAC_KEY || process.env.JWT_SECRET || '').trim();
+    if (!hmacSecret) {
+      throw new Error('Set BACKUP_MANIFEST_HMAC_KEY or JWT_SECRET before signing backup manifests.');
+    }
     const manifestPayload = {
       backupKey,
       keyVersion,
@@ -279,7 +362,9 @@ async function runDisasterRecoveryBackup({ syncMongoMirror = false } = {}) {
       !restoredJson.tables ||
       restoredJson.tables.users.length !== tableCounts.users ||
       restoredJson.tables.bookings.length !== tableCounts.bookings ||
-      restoredJson.tables.paymentOrders.length !== tableCounts.paymentOrders
+      restoredJson.tables.paymentOrders.length !== tableCounts.paymentOrders ||
+      restoredJson.tables.conversationMessages.length !== tableCounts.conversationMessages ||
+      restoredJson.tables.notificationJobs.length !== tableCounts.notificationJobs
     ) {
       throw new Error('Isolated restore verification failed row-count integrity check!');
     }
@@ -298,7 +383,7 @@ async function runDisasterRecoveryBackup({ syncMongoMirror = false } = {}) {
       }
     });
 
-    // 5. Retention Policy: ONLY after new backup is RESTORE_VERIFIED, prune local daily files older than 30 days
+    // 5. Retention Policy: ONLY after new backup is RESTORE_VERIFIED, prune local AND R2 daily files beyond 30
     const allFiles = fs.readdirSync(backupDir).filter((f) => f.endsWith('.dump.enc'));
     if (allFiles.length > 30) {
       const sorted = allFiles
@@ -308,6 +393,17 @@ async function runDisasterRecoveryBackup({ syncMongoMirror = false } = {}) {
         fs.unlinkSync(path.join(backupDir, oldFile.name));
         const oldManifest = path.join(backupDir, `${oldFile.name}.manifest.json`);
         if (fs.existsSync(oldManifest)) fs.unlinkSync(oldManifest);
+      }
+    }
+
+    if (r2Uploaded) {
+      const r2Objects = await listObjectsInR2('backups/', { visibility: 'PRIVATE', maxKeys: 200 });
+      const r2Dumps = r2Objects
+        .filter((o) => o.Key && o.Key.endsWith('.dump.enc'))
+        .sort((a, b) => new Date(b.LastModified || 0).getTime() - new Date(a.LastModified || 0).getTime());
+      for (const oldObj of r2Dumps.slice(30)) {
+        await deleteObjectFromR2(oldObj.Key, { visibility: 'PRIVATE' });
+        await deleteObjectFromR2(`${oldObj.Key}.manifest.json`, { visibility: 'PRIVATE' });
       }
     }
 
@@ -345,4 +441,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { runDisasterRecoveryBackup };
+module.exports = { runDisasterRecoveryBackup, deriveAes256Key };

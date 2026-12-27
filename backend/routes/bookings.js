@@ -1,9 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const { prisma } = require('../config/prisma');
-const { withId, getDefaultMentorProfileId } = require('../utils/prismaCompat');
+const { getDefaultMentorProfileId } = require('../utils/prismaCompat');
 const {
-  sendBookingConfirmationEmails,
   sendBookingStatusUpdateEmail,
   sendSevenDayFollowUpEmail
 } = require('../services/emailService');
@@ -27,8 +26,19 @@ const {
   releaseSlotLock,
   getAvailableSlotsForDate
 } = require('../services/slotLockService');
+const { recordAuditLog } = require('../services/auditAndConsentService');
 const { protectAdmin, optionalAuth } = require('../middleware/auth');
-const { publicFormLimiter, computeDedupFingerprint } = require('../middleware/security');
+const { publicFormLimiter, computeDedupFingerprint, getClientIp } = require('../middleware/security');
+const {
+  parsePagination,
+  parseStrictInt,
+  parseValidDate,
+  sanitizeBookingForStudent
+} = require('../utils/validators');
+
+const VALID_BOOKING_STATUSES = ['pending', 'confirmed', 'completed', 'cancelled'];
+const VALID_PAYMENT_STATUSES = ['not_required', 'pending', 'paid', 'failed', 'refunded', 'credit_redeemed'];
+const VALID_ACTION_STATUSES = ['not-started', 'in-progress', 'done', 'completed'];
 
 function formatBooking(b) {
   if (!b) return null;
@@ -38,6 +48,12 @@ function formatBooking(b) {
     userId: b.studentId,
     discountAmount: b.discountAmount !== undefined ? Number(b.discountAmount) : 0
   };
+}
+
+function formatBookingForCaller(b, isAdmin) {
+  if (!b) return null;
+  if (isAdmin) return formatBooking(b);
+  return { ...sanitizeBookingForStudent(b), userId: b.studentId, discountAmount: Number(b.discountAmount || 0) };
 }
 
 async function resolveStudentIdForBooking({ user, email, name, phone, userType }) {
@@ -79,7 +95,22 @@ router.get('/available-slots', optionalAuth, async (req, res) => {
       });
     }
 
-    const availability = await getAvailableSlotsForDate(date, excludeBookingId || null);
+    // Only allow excludeBookingId if caller is Admin OR owns that booking (prevents unauthenticated slot probing)
+    let authorizedExcludeId = null;
+    if (excludeBookingId) {
+      const candidateId = String(excludeBookingId).trim();
+      if (req.admin) {
+        authorizedExcludeId = candidateId;
+      } else if (req.user) {
+        const owned = await prisma.booking.findFirst({
+          where: { id: candidateId, studentId: req.user.id },
+          select: { id: true }
+        });
+        if (owned) authorizedExcludeId = owned.id;
+      }
+    }
+
+    const availability = await getAvailableSlotsForDate(date, authorizedExcludeId);
     res.set('Cache-Control', 'private, max-age=5, stale-while-revalidate=30');
     return res.status(200).json({
       success: true,
@@ -100,6 +131,7 @@ router.get('/available-slots', optionalAuth, async (req, res) => {
 router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
   let acquiredLock = null;
   let claimedFreeSessionForUserId = null;
+  let dedupKey = null;
   try {
     const isAdminManual = Boolean(req.admin);
     const user = req.user || null;
@@ -158,7 +190,13 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
       });
     }
 
-    const parsedAge = user?.age || (req.body.age ? Number(req.body.age) : null);
+    let parsedAge = user?.age ?? null;
+    if (parsedAge === null && req.body.age !== undefined && req.body.age !== null && req.body.age !== '') {
+      parsedAge = parseStrictInt(req.body.age, { min: 5, max: 100 });
+      if (parsedAge === null) {
+        return res.status(400).json({ success: false, error: 'Age must be a valid whole number between 5 and 100.' });
+      }
+    }
     const isUnder18 = Boolean(user?.isUnder18 ?? (resolvedUserType === 'student' && parsedAge && parsedAge < 18));
 
     if (!isAdminManual && isUnder18) {
@@ -180,11 +218,20 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
       });
     }
 
+    let parsedPreferredDate = null;
+    if (req.body.preferredDate) {
+      parsedPreferredDate = parseValidDate(req.body.preferredDate);
+      if (!parsedPreferredDate) {
+        return res.status(400).json({ success: false, error: 'Invalid preferredDate format.' });
+      }
+    }
+
     const topicText = String(req.body.topic || req.body.concern || '').trim();
     const headerIdempotencyKey = req.headers['x-idempotency-key'];
-    const dedupKey = (headerIdempotencyKey || req.body.idempotencyKey)
-      ? String(headerIdempotencyKey || req.body.idempotencyKey).trim().slice(0, 120)
-      : computeDedupFingerprint([user?.id || resolvedPhone, topicText, req.body.preferredDate, req.body.preferredTime]);
+    dedupKey =
+      headerIdempotencyKey || req.body.idempotencyKey
+        ? String(headerIdempotencyKey || req.body.idempotencyKey).trim().slice(0, 120)
+        : computeDedupFingerprint([user?.id || resolvedPhone, topicText, req.body.preferredDate, req.body.preferredTime]);
 
     if (!isAdminManual) {
       const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
@@ -196,14 +243,10 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
         }
       });
       if (duplicateBooking) {
-        const safeBooking = formatBooking(duplicateBooking);
-        delete safeBooking.notes;
-        delete safeBooking.slotUpdateTokenHash;
-        delete safeBooking.calendarLastError;
         return res.status(200).json({
           success: true,
           duplicatePrevented: true,
-          data: safeBooking
+          data: formatBookingForCaller(duplicateBooking, false)
         });
       }
     }
@@ -239,10 +282,6 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
       slotWindow = slotReservation.slotWindow;
     }
 
-    if (appliedCouponInfo) {
-      await recordCouponRedemption({ couponCode: appliedCouponInfo.code, user });
-    }
-
     const [studentId, mentorProfileId] = await Promise.all([
       resolveStudentIdForBooking({
         user,
@@ -264,13 +303,13 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
       ? 'coupon_waiver'
       : 'free_intro';
 
-    const bookingStatus = isAdminManual && ['pending', 'confirmed', 'completed', 'cancelled'].includes(req.body.status)
-      ? req.body.status
-      : 'confirmed';
+    const bookingStatus =
+      isAdminManual && VALID_BOOKING_STATUSES.includes(req.body.status) ? req.body.status : 'confirmed';
 
-    const paymentStatus = isAdminManual && ['not_required', 'pending', 'paid', 'failed', 'refunded', 'credit_redeemed'].includes(req.body.paymentStatus)
-      ? req.body.paymentStatus
-      : 'not_required';
+    const paymentStatus =
+      isAdminManual && VALID_PAYMENT_STATUSES.includes(req.body.paymentStatus)
+        ? req.body.paymentStatus
+        : 'not_required';
 
     const bookingPayload = {
       studentId,
@@ -299,7 +338,7 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
       topic: topicText.slice(0, 1000),
       concern: topicText.slice(0, 1000),
       usefulGoal: req.body.usefulGoal ? String(req.body.usefulGoal).trim().slice(0, 500) : '',
-      preferredDate: req.body.preferredDate ? new Date(req.body.preferredDate) : null,
+      preferredDate: parsedPreferredDate,
       preferredTime: req.body.preferredTime ? String(req.body.preferredTime).trim() : null,
       scheduledStartAt: slotWindow ? slotWindow.startDate : null,
       scheduledEndAt: slotWindow ? slotWindow.endDate : null,
@@ -317,12 +356,26 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
         : appliedCouponInfo
         ? `COUPON (${appliedCouponInfo.code})`
         : 'COMPLIMENTARY_INTRO',
-      paymentTime: isAdminManual && req.body.paymentTime ? new Date(req.body.paymentTime) : null,
+      paymentTime: isAdminManual && req.body.paymentTime ? parseValidDate(req.body.paymentTime) : null,
       notes: isAdminManual ? req.body.notes || '' : ''
     };
 
     let booking = await prisma.booking.create({ data: bookingPayload });
     claimedFreeSessionForUserId = null;
+
+    // Redeem coupon AFTER booking.create succeeds (links bookingId, never burns coupon on create failure)
+    if (appliedCouponInfo) {
+      try {
+        await recordCouponRedemption({
+          couponCode: appliedCouponInfo.code,
+          user,
+          bookingId: booking.id
+        });
+      } catch (couponErr) {
+        await prisma.booking.delete({ where: { id: booking.id } }).catch(() => null);
+        throw couponErr;
+      }
+    }
 
     if (acquiredLock) {
       await bindAndConfirmSlotLock({
@@ -337,13 +390,14 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
     }
 
     if (booking.status === 'confirmed') {
-      await ensureBookingCalendarAndMeet(formatBooking(booking));
-      booking = await prisma.booking.findUnique({ where: { id: booking.id } });
+      await ensureBookingCalendarAndMeet(formatBooking(booking)).catch((err) =>
+        console.warn('[Bookings] Calendar/Meet sync notice:', err.message)
+      );
+      booking = (await prisma.booking.findUnique({ where: { id: booking.id } })) || booking;
     }
 
     const formatted = formatBooking(booking);
     const emailStage = formatted.status === 'confirmed' ? 'confirmed' : 'created';
-    // Durably persist in NotificationJob outbox and attempt immediate bounded delivery
     const delivery = await enqueueAndTryDeliver({
       idempotencyKey: `booking:${formatted.id}:${emailStage}`,
       jobType: emailStage === 'confirmed' ? 'BOOKING_CONFIRMED' : 'BOOKING_CREATED',
@@ -352,9 +406,21 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
       immediateTimeoutMs: 3500
     });
 
+    if (isAdminManual) {
+      await recordAuditLog({
+        actorId: req.admin.id,
+        actorRole: req.admin.role || 'admin',
+        action: 'BOOKING_ADMIN_CREATED',
+        entityType: 'Booking',
+        entityId: booking.id,
+        ip: getClientIp(req),
+        userAgent: req.headers['user-agent']
+      });
+    }
+
     res.status(201).json({
       success: true,
-      data: formatted,
+      data: formatBookingForCaller(booking, isAdminManual),
       emailNotifications: {
         userNotified: true,
         adminNotified: true,
@@ -364,24 +430,26 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
     });
   } catch (error) {
     if (claimedFreeSessionForUserId) {
-      await prisma.user.update({
-        where: { id: claimedFreeSessionForUserId },
-        data: { hasUsedFreeSession: false }
-      }).catch(() => {});
+      await prisma.user
+        .update({
+          where: { id: claimedFreeSessionForUserId },
+          data: { hasUsedFreeSession: false }
+        })
+        .catch(() => {});
     }
     if (acquiredLock) {
       await releaseSlotLock({ lockId: acquiredLock.id || acquiredLock._id });
     }
-    if (error && error.code === 'P2002' && req.user) {
+    if (error && error.code === 'P2002' && req.user && dedupKey) {
       const existing = await prisma.booking.findFirst({
-        where: { studentId: req.user.id },
+        where: { studentId: req.user.id, idempotencyKey: dedupKey },
         orderBy: { createdAt: 'desc' }
       });
       if (existing) {
         return res.status(200).json({
           success: true,
           duplicatePrevented: true,
-          data: formatBooking(existing)
+          data: formatBookingForCaller(existing, Boolean(req.admin))
         });
       }
     }
@@ -396,37 +464,27 @@ router.post('/', publicFormLimiter, optionalAuth, async (req, res, next) => {
   }
 });
 
-// GET /api/bookings - Get all bookings (Admin Only!)
+// GET /api/bookings - Get all bookings (Admin Only, paginated, no side-effect Google API calls)
 router.get('/', protectAdmin, async (req, res, next) => {
   try {
     const { status, userType, userId } = req.query;
     const where = {};
-    if (status) where.status = String(status);
+    if (status && VALID_BOOKING_STATUSES.includes(String(status))) where.status = String(status);
     if (userType) where.userType = String(userType);
     if (userId) where.studentId = String(userId);
 
-    const { getGoogleIntegrationStatus } = require('../services/googleMeetService');
-    const gStatus = await getGoogleIntegrationStatus().catch(() => null);
-    if (gStatus?.connected) {
-      const missingMeetBookings = await prisma.booking.findMany({
-        where: {
-          status: 'confirmed',
-          OR: [{ meetingLink: null }, { meetingLink: '' }]
-        },
+    const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 100, maxLimit: 500 });
+    const [total, rawBookings] = await Promise.all([
+      prisma.booking.count({ where }),
+      prisma.booking.findMany({
+        where,
         orderBy: { createdAt: 'desc' },
-        take: 10
-      });
-      for (const mb of missingMeetBookings) {
-        await ensureBookingCalendarAndMeet(formatBooking(mb)).catch(() => null);
-      }
-    }
+        skip,
+        take: limit
+      })
+    ]);
 
-    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 200, 1), 500);
-    const bookings = (await prisma.booking.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      take: limit
-    })).map(formatBooking);
+    const bookings = rawBookings.map(formatBooking);
 
     const historyByKey = new Map();
     for (const b of bookings) {
@@ -470,6 +528,9 @@ router.get('/', protectAdmin, async (req, res, next) => {
     res.status(200).json({
       success: true,
       count: enrichedBookings.length,
+      total,
+      page,
+      limit,
       data: enrichedBookings
     });
   } catch (error) {
@@ -516,8 +577,31 @@ router.patch('/:id', protectAdmin, async (req, res, next) => {
     const updates = {};
     for (const field of allowedAdminUpdates) {
       if (req.body[field] !== undefined) {
-        if ((field === 'preferredDate' || field === 'followUpDate') && req.body[field]) {
-          updates[field] = new Date(req.body[field]);
+        if (field === 'status') {
+          if (!VALID_BOOKING_STATUSES.includes(String(req.body[field]))) {
+            return res.status(400).json({ success: false, error: `Invalid booking status: ${req.body[field]}` });
+          }
+          updates.status = String(req.body[field]);
+        } else if (field === 'paymentStatus') {
+          if (!VALID_PAYMENT_STATUSES.includes(String(req.body[field]))) {
+            return res.status(400).json({ success: false, error: `Invalid paymentStatus: ${req.body[field]}` });
+          }
+          updates.paymentStatus = String(req.body[field]);
+        } else if (field === 'actionStatus') {
+          if (!VALID_ACTION_STATUSES.includes(String(req.body[field]))) {
+            return res.status(400).json({ success: false, error: `Invalid actionStatus: ${req.body[field]}` });
+          }
+          updates.actionStatus = String(req.body[field]);
+        } else if (field === 'preferredDate' || field === 'followUpDate') {
+          if (!req.body[field]) {
+            updates[field] = null;
+          } else {
+            const parsed = parseValidDate(req.body[field]);
+            if (!parsed) {
+              return res.status(400).json({ success: false, error: `Invalid ${field} date value.` });
+            }
+            updates[field] = parsed;
+          }
         } else {
           updates[field] = req.body[field];
         }
@@ -531,8 +615,11 @@ router.patch('/:id', protectAdmin, async (req, res, next) => {
         String(updates.preferredTime || '') !== String(existing.preferredTime || ''));
 
     const targetStatus = updates.status || existing.status;
+    const isUncancelling = existing.status === 'cancelled' && targetStatus !== 'cancelled';
+    const isCancelling = updates.status === 'cancelled' && existing.status !== 'cancelled';
 
-    if (slotChanged && targetStatus !== 'cancelled') {
+    // Re-acquire SlotLock when slot changes OR when un-cancelling a previously cancelled booking
+    if ((slotChanged || isUncancelling) && targetStatus !== 'cancelled') {
       const nextDate = updates.preferredDate !== undefined ? updates.preferredDate : existing.preferredDate;
       const nextTime = updates.preferredTime !== undefined ? updates.preferredTime : existing.preferredTime;
       if (nextDate && nextTime) {
@@ -551,52 +638,6 @@ router.patch('/:id', protectAdmin, async (req, res, next) => {
       }
     }
 
-    if (updates.status === 'cancelled' && existing.status !== 'cancelled') {
-      await releaseSlotLock({ bookingId: existing.id });
-    }
-
-    // Refund 1 subscription credit atomically if cancelling a subscription_credit booking
-    if (
-      updates.status === 'cancelled' &&
-      existing.status !== 'cancelled' &&
-      existing.bookingMode === 'subscription_credit' &&
-      existing.userSubscriptionId
-    ) {
-      await prisma.$transaction(async (tx) => {
-        const priorRefund = await tx.subscriptionCreditLedger.findFirst({
-          where: { bookingId: existing.id, action: 'REFUNDED' },
-          select: { id: true }
-        });
-        if (priorRefund) return;
-        const sub = await tx.userSubscription.findUnique({ where: { id: existing.userSubscriptionId } });
-        if (!sub || sub.usedCredits < 1) return;
-        const nextRemaining = sub.remainingCredits + 1;
-        const nextStatus =
-          sub.status === 'exhausted' && (!sub.expiresAt || new Date(sub.expiresAt) > new Date())
-            ? 'active'
-            : sub.status;
-
-        const updatedSub = await tx.userSubscription.update({
-          where: { id: sub.id },
-          data: {
-            remainingCredits: { increment: 1 },
-            usedCredits: { decrement: 1 },
-            status: nextStatus
-          }
-        });
-        await tx.subscriptionCreditLedger.create({
-          data: {
-            userSubscriptionId: sub.id,
-            action: 'REFUNDED',
-            bookingId: existing.id,
-            creditsDelta: 1,
-            balanceAfter: updatedSub.remainingCredits,
-            note: `Credit restored after Session #${existing.sessionNumber} was cancelled`
-          }
-        });
-      }, { isolationLevel: 'Serializable' });
-    }
-
     const statusOrSlotChanged =
       (updates.status !== undefined && updates.status !== existing.status) || slotChanged;
 
@@ -608,20 +649,91 @@ router.patch('/:id', protectAdmin, async (req, res, next) => {
         String(updates.sharedNotes || '').trim() !== '' &&
         updates.sharedNotes !== existing.sharedNotes);
 
-    let booking = await prisma.booking.update({
-      where: { id: req.params.id },
-      data: updates
-    });
+    // Atomically update booking + refund subscription credit / reset free_intro flag in a single Serializable tx
+    let booking = await prisma.$transaction(
+      async (tx) => {
+        const updatedBooking = await tx.booking.update({
+          where: { id: req.params.id },
+          data: updates
+        });
 
-    if (updates.status === 'cancelled' && existing.status !== 'cancelled') {
-      await cancelBookingCalendarEvent(formatBooking(booking));
-      booking = await prisma.booking.findUnique({ where: { id: booking.id } });
+        if (isCancelling && existing.bookingMode === 'subscription_credit' && existing.userSubscriptionId) {
+          const priorRefund = await tx.subscriptionCreditLedger.findFirst({
+            where: { bookingId: existing.id, action: 'REFUNDED' },
+            select: { id: true }
+          });
+          if (!priorRefund) {
+            const sub = await tx.userSubscription.findUnique({ where: { id: existing.userSubscriptionId } });
+            if (sub && sub.usedCredits >= 1) {
+              const nextStatus =
+                sub.status === 'exhausted' && (!sub.expiresAt || new Date(sub.expiresAt) > new Date())
+                  ? 'active'
+                  : sub.status;
+              const updatedSub = await tx.userSubscription.update({
+                where: { id: sub.id },
+                data: {
+                  remainingCredits: { increment: 1 },
+                  usedCredits: { decrement: 1 },
+                  status: nextStatus
+                }
+              });
+              await tx.subscriptionCreditLedger.create({
+                data: {
+                  userSubscriptionId: sub.id,
+                  action: 'REFUNDED',
+                  bookingId: existing.id,
+                  creditsDelta: 1,
+                  balanceAfter: updatedSub.remainingCredits,
+                  note: `Credit restored after Session #${existing.sessionNumber} was cancelled`
+                }
+              });
+            }
+          }
+        }
+
+        // Reset hasUsedFreeSession when cancelling a free_intro booking if student has no other active free_intro
+        if (isCancelling && existing.bookingMode === 'free_intro' && existing.studentId) {
+          const otherActiveFree = await tx.booking.count({
+            where: {
+              studentId: existing.studentId,
+              bookingMode: 'free_intro',
+              status: { not: 'cancelled' },
+              id: { not: existing.id }
+            }
+          });
+          if (otherActiveFree === 0) {
+            await tx.user.update({
+              where: { id: existing.studentId },
+              data: { hasUsedFreeSession: false }
+            });
+          }
+        }
+
+        return updatedBooking;
+      },
+      { isolationLevel: 'Serializable' }
+    );
+
+    // Release slot lock ONLY AFTER booking.update committed
+    if (isCancelling) {
+      await releaseSlotLock({ bookingId: existing.id }).catch(() => null);
+    }
+
+    if (isCancelling) {
+      await cancelBookingCalendarEvent(formatBooking(booking)).catch((err) =>
+        console.warn('[Bookings] Calendar cancel notice:', err.message)
+      );
+      booking = (await prisma.booking.findUnique({ where: { id: booking.id } })) || booking;
     } else if (booking.status === 'confirmed' && !booking.meetingLink) {
-      await ensureBookingCalendarAndMeet(formatBooking(booking));
-      booking = await prisma.booking.findUnique({ where: { id: booking.id } });
+      await ensureBookingCalendarAndMeet(formatBooking(booking)).catch((err) =>
+        console.warn('[Bookings] Calendar create notice:', err.message)
+      );
+      booking = (await prisma.booking.findUnique({ where: { id: booking.id } })) || booking;
     } else if (slotChanged && booking.status !== 'cancelled') {
-      await updateBookingCalendarEvent(formatBooking(booking));
-      booking = await prisma.booking.findUnique({ where: { id: booking.id } });
+      await updateBookingCalendarEvent(formatBooking(booking)).catch((err) =>
+        console.warn('[Bookings] Calendar reschedule notice:', err.message)
+      );
+      booking = (await prisma.booking.findUnique({ where: { id: booking.id } })) || booking;
     }
 
     if (
@@ -634,18 +746,35 @@ router.patch('/:id', protectAdmin, async (req, res, next) => {
     ) {
       try {
         await generateSessionSummaryForBooking(booking.id);
-        booking = await prisma.booking.findUnique({ where: { id: booking.id } });
+        booking = (await prisma.booking.findUnique({ where: { id: booking.id } })) || booking;
       } catch (sumErr) {
         console.warn('[Bookings] Non-fatal session summary generation warning:', sumErr.message);
       }
     }
 
+    await recordAuditLog({
+      actorId: req.admin.id,
+      actorRole: req.admin.role || 'admin',
+      action: 'BOOKING_UPDATED_BY_ADMIN',
+      entityType: 'Booking',
+      entityId: booking.id,
+      beforeState: { status: existing.status, preferredDate: existing.preferredDate, preferredTime: existing.preferredTime },
+      afterState: updates,
+      ip: getClientIp(req),
+      userAgent: req.headers['user-agent']
+    });
+
     const formatted = formatBooking(booking);
+    // Non-fatal email notifications (never return 500 after DB commit!)
     if (statusOrSlotChanged) {
-      await sendBookingStatusUpdateEmail(formatted, 'admin_lifecycle_update');
+      await sendBookingStatusUpdateEmail(formatted, 'admin_lifecycle_update').catch((err) =>
+        console.warn('[Bookings] Non-fatal status email notice:', err.message)
+      );
     }
     if (followUpNotesChanged) {
-      await sendSevenDayFollowUpEmail(formatted);
+      await sendSevenDayFollowUpEmail(formatted).catch((err) =>
+        console.warn('[Bookings] Non-fatal follow-up email notice:', err.message)
+      );
     }
 
     res.status(200).json({ success: true, data: formatted });

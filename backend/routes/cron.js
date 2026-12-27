@@ -4,6 +4,7 @@ const router = express.Router();
 const { prisma } = require('../config/prisma');
 const { processPendingNotificationJobs } = require('../services/notificationQueue');
 const { fetchCashfreeOrder, isConfigured: isCashfreeConfigured } = require('../services/cashfree');
+const { reconcileOrderPayment } = require('./payment');
 
 /**
  * Authenticate Vercel Cron requests via `Authorization: Bearer <CRON_SECRET>`.
@@ -55,101 +56,169 @@ router.get('/notifications', async (req, res, next) => {
 
 /**
  * GET /api/cron/reconcile
- * 1. Releases expired `pending_payment` SlotLocks so abandoned checkouts free up slots.
+ * 1. Deletes expired `pending_payment` and legacy `released` SlotLocks (prevents permanent P2002 poisoning).
  * 2. Sweeps stale `PENDING`/`CREATED` PaymentOrders older than 15 minutes:
- *    - Checks Cashfree status first (catches dropped webhooks).
- *    - Marks truly abandoned orders as EXPIRED and releases associated unpaid bookings.
+ *    - Joins latest `PaymentTransaction.cashfreeOrderId`.
+ *    - Reconciles missed `PAID` webhooks via `reconcileOrderPayment`.
+ *    - Guards `EXPIRED` updates with `status: { in: ['CREATED', 'PENDING'] }` and cleans up linked records.
+ * 3. Sweeps expired active `UserSubscription` rows.
  */
 router.get('/reconcile', async (req, res, next) => {
   try {
     const now = new Date();
     const fifteenMinAgo = new Date(Date.now() - 15 * 60 * 1000);
+    const thirtyMinAgo = new Date(Date.now() - 30 * 60 * 1000);
 
-    // 1. Release expired temporary slot holds
-    const releasedLocks = await prisma.slotLock.updateMany({
+    // 1. Delete expired temporary slot holds & legacy released rows (prevents permanent P2002 collisions)
+    const deletedLocks = await prisma.slotLock.deleteMany({
       where: {
-        status: 'pending_payment',
-        expiresAt: { lt: now }
-      },
-      data: { status: 'released' }
+        OR: [
+          { status: 'pending_payment', expiresAt: { lt: now } },
+          { status: 'released' }
+        ]
+      }
     });
 
-    // 2. Sweep stale unpaid PaymentOrders
+    // 2. Sweep stale unpaid PaymentOrders with their latest Cashfree transaction
     const staleOrders = await prisma.paymentOrder.findMany({
       where: {
         status: { in: ['CREATED', 'PENDING'] },
         createdAt: { lt: fifteenMinAgo }
       },
+      include: {
+        transactions: {
+          orderBy: { createdAt: 'desc' },
+          take: 1
+        }
+      },
       orderBy: { createdAt: 'asc' },
-      take: 20
+      take: 25
     });
 
     let expiredOrders = 0;
-    let paidOrdersFlagged = 0;
+    let paidOrdersReconciled = 0;
     const cashfreeReady = isCashfreeConfigured();
 
     for (const order of staleOrders) {
+      const latestTx = order.transactions?.[0] || null;
+      const cashfreeOrderId = latestTx?.cashfreeOrderId || null;
+
       let gatewayStatus = null;
-      if (cashfreeReady) {
+      if (cashfreeReady && cashfreeOrderId) {
         try {
-          const cfOrder = await fetchCashfreeOrder(order.orderId);
+          const cfOrder = await fetchCashfreeOrder(cashfreeOrderId);
           gatewayStatus = String(cfOrder?.order_status || '').toUpperCase();
         } catch (err) {
-          console.warn(`[Cron Reconcile] Cashfree lookup skipped for ${order.orderId}:`, err.message);
+          console.warn(`[Cron Reconcile] Cashfree lookup skipped for ${cashfreeOrderId}:`, err.message);
         }
       }
 
-      if (gatewayStatus === 'PAID') {
-        // Payment actually succeeded on Cashfree despite dropped webhook; record audit alert
-        paidOrdersFlagged += 1;
-        await prisma.auditLog.create({
-          data: {
-            actorRole: 'system',
-            action: 'RECONCILE_PAID_WEBHOOK_MISSED',
-            entityType: 'PaymentOrder',
-            entityId: order.id,
-            metadata: { orderId: order.orderId, gatewayStatus }
-          }
-        }).catch(() => {});
+      if (gatewayStatus === 'PAID' && cashfreeOrderId) {
+        try {
+          await reconcileOrderPayment(cashfreeOrderId, 'cron_reconcile');
+          paidOrdersReconciled += 1;
+          await prisma.auditLog
+            .create({
+              data: {
+                actorRole: 'system',
+                action: 'RECONCILE_PAID_WEBHOOK_MISSED',
+                entityType: 'PaymentOrder',
+                entityId: order.id,
+                metadata: { cashfreeOrderId, gatewayStatus }
+              }
+            })
+            .catch(() => {});
+        } catch (reconErr) {
+          console.error(`[Cron Reconcile] Failed reconciling PAID order ${cashfreeOrderId}:`, reconErr.message);
+        }
         continue;
       }
 
       if (!gatewayStatus || ['EXPIRED', 'TERMINATED', 'ACTIVE'].includes(gatewayStatus)) {
-        // Expire abandoned orders older than 30 minutes (or immediately if Cashfree already expired)
-        const thirtyMinAgo = new Date(Date.now() - 30 * 60 * 1000);
         if (gatewayStatus === 'EXPIRED' || gatewayStatus === 'TERMINATED' || order.createdAt < thirtyMinAgo) {
-          await prisma.paymentOrder.update({
-            where: { id: order.id },
+          const expiredRes = await prisma.paymentOrder.updateMany({
+            where: {
+              id: order.id,
+              status: { in: ['CREATED', 'PENDING'] }
+            },
             data: { status: 'EXPIRED' }
           });
-          if (order.bookingId) {
-            await prisma.booking.updateMany({
+
+          if (expiredRes.count > 0) {
+            await prisma.paymentTransaction.updateMany({
               where: {
-                id: order.bookingId,
-                status: 'pending',
-                paymentStatus: 'pending'
+                paymentOrderId: order.id,
+                status: { in: ['INITIATED', 'PENDING'] }
               },
-              data: {
-                status: 'cancelled',
-                paymentStatus: 'failed'
-              }
+              data: { status: 'EXPIRED', processedAt: now }
             });
+
+            await prisma.paymentOrderEvent
+              .create({
+                data: {
+                  paymentOrderId: order.id,
+                  fromStatus: order.status,
+                  toStatus: 'EXPIRED',
+                  actor: 'cron_reconcile',
+                  reason: `Abandoned order expired (gateway=${gatewayStatus || 'unknown'})`
+                }
+              })
+              .catch(() => null);
+
+            if (order.bookingId) {
+              await prisma.booking.updateMany({
+                where: {
+                  id: order.bookingId,
+                  status: 'pending',
+                  paymentStatus: 'pending'
+                },
+                data: {
+                  status: 'cancelled',
+                  paymentStatus: 'failed'
+                }
+              });
+              await prisma.slotLock.deleteMany({ where: { bookingId: order.bookingId } }).catch(() => null);
+            }
+
+            if (order.userSubscriptionId) {
+              await prisma.userSubscription.updateMany({
+                where: {
+                  id: order.userSubscriptionId,
+                  status: 'pending_payment'
+                },
+                data: { status: 'cancelled' }
+              });
+              await prisma.slotLock.deleteMany({ where: { userSubscriptionId: order.userSubscriptionId } }).catch(() => null);
+            }
+
+            expiredOrders += 1;
           }
-          expiredOrders += 1;
         }
       }
     }
 
+    // 3. Sweep expired active UserSubscriptions
+    const expiredSubs = await prisma.userSubscription.updateMany({
+      where: {
+        status: 'active',
+        expiresAt: { lt: now }
+      },
+      data: { status: 'expired' }
+    });
+
     res.status(200).json({
       success: true,
-      releasedSlotLocks: releasedLocks.count,
+      deletedSlotLocks: deletedLocks.count,
       scannedStaleOrders: staleOrders.length,
       expiredOrders,
-      paidOrdersFlagged
+      paidOrdersReconciled,
+      expiredSubscriptions: expiredSubs.count
     });
   } catch (error) {
     next(error);
   }
 });
+
+router.requireCronAuth = requireCronAuth;
 
 module.exports = router;

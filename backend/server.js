@@ -27,28 +27,40 @@ app.use(
   })
 );
 
-// CORS configuration - allow production domain, Unfoldinn Vercel preview URLs only, and localhost
-const allowedOrigins = [
-  'https://unfoldinn.com',
-  'https://www.unfoldinn.com',
-  'https://second-innings.in',
-  'https://www.second-innings.in',
-  'https://second-innings-indol.vercel.app',
-  'http://localhost:3000',
-  'http://localhost:3001',
-  process.env.FRONTEND_URL
-].filter(Boolean);
+// CORS configuration - strict allowlist only (no wildcard Vercel preview hijack)
+const envCorsOrigins = String(process.env.CORS_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((s) => s.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
 
-const ownVercelPreviewRegex = /^https:\/\/(unfoldinn|second-innings)[a-z0-9-]*\.vercel\.app$/i;
+const allowedOrigins = Array.from(
+  new Set(
+    [
+      'https://unfoldinn.com',
+      'https://www.unfoldinn.com',
+      'https://second-innings.in',
+      'https://www.second-innings.in',
+      'https://second-innings-indol.vercel.app',
+      'http://localhost:3000',
+      'http://localhost:3001',
+      process.env.FRONTEND_URL ? process.env.FRONTEND_URL.replace(/\/+$/, '') : null,
+      ...envCorsOrigins
+    ].filter(Boolean)
+  )
+);
 
 app.use(
   cors({
     origin: function (origin, callback) {
       if (!origin) return callback(null, true);
-      if (allowedOrigins.includes(origin) || ownVercelPreviewRegex.test(origin)) {
+      const normalized = String(origin).replace(/\/+$/, '');
+      if (allowedOrigins.includes(normalized)) {
         return callback(null, true);
       }
-      return callback(new Error('Not allowed by CORS'));
+      const corsErr = new Error('Not allowed by CORS');
+      corsErr.statusCode = 403;
+      corsErr.code = 'CORS_FORBIDDEN';
+      return callback(corsErr);
     },
     credentials: true
   })
@@ -56,7 +68,9 @@ app.use(
 
 // Request-ID Correlation & Structured JSON Logging in Production
 app.use((req, res, next) => {
-  const reqId = String(req.headers['x-request-id'] || crypto.randomUUID()).slice(0, 64);
+  const rawReqId = String(req.headers['x-request-id'] || '').trim();
+  const sanitizedReqId = rawReqId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  const reqId = sanitizedReqId.length >= 8 ? sanitizedReqId : crypto.randomUUID();
   req.requestId = reqId;
   res.setHeader('X-Request-Id', reqId);
 
@@ -84,8 +98,10 @@ if (process.env.NODE_ENV === 'development') {
   app.use(morgan('dev'));
 }
 
-// Allow larger base64 payloads (up to 5 MB) strictly on Admin Media R2 upload endpoint
+// Allow larger base64 payloads strictly on media/avatar upload endpoints
 app.use('/api/admin/media', express.json({ limit: '5mb' }));
+app.use('/api/auth/avatar', express.json({ limit: '2mb' }));
+app.use('/api/auth/onboarding', express.json({ limit: '2mb' }));
 
 // Body Parser with Raw Body Capture (Required for cryptographic Cashfree Webhook HMAC-SHA256 verification)
 app.use(

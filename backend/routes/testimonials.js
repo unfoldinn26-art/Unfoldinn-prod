@@ -4,19 +4,33 @@ const { prisma } = require('../config/prisma');
 const { RedisKeys, getCachedJson, setCachedJson, invalidateCacheKeys } = require('../config/redis');
 const { withId, withIds } = require('../utils/prismaCompat');
 const { protectAdmin, optionalAdmin } = require('../middleware/auth');
-const { publicFormLimiter, honeypotMiddleware, createRateLimiter } = require('../middleware/security');
+const { publicFormLimiter, honeypotMiddleware, createRateLimiter, getClientIp } = require('../middleware/security');
+const { verifyCaptcha } = require('../middleware/captcha');
 const { isR2Configured, uploadBase64ImageToR2 } = require('../services/r2Storage');
+const { recordAuditLog } = require('../services/auditAndConsentService');
+const { isSafeUrlOrRelativePath, parsePagination, parseStrictInt } = require('../utils/validators');
 
 const publicTestimonialsReadLimiter = createRateLimiter({
   windowMs: 60 * 1000,
   max: 60,
-  prefix: 'testimonials_read',
+  keyPrefix: 'testimonials_read',
   message: 'Too many requests. Please try again in a moment.'
 });
 
 const CACHE_KEY_FEATURED = RedisKeys.cachePublic('testimonials:featured');
 const CACHE_KEY_APPROVED = RedisKeys.cachePublic('testimonials:approved');
 const invalidateTestimonialCaches = () => invalidateCacheKeys(CACHE_KEY_FEATURED, CACHE_KEY_APPROVED);
+
+const sanitizeSafeUrl = (val, allowDataImage = false) => {
+  if (!val) return '';
+  const s = String(val).trim();
+  if (allowDataImage && /^data:image\/(webp|jpeg|jpg|png);base64,[A-Za-z0-9+/=]+$/i.test(s) && s.length <= 280000) {
+    return s;
+  }
+  const shortUrl = s.slice(0, 500);
+  if (isSafeUrlOrRelativePath(shortUrl)) return shortUrl;
+  return '';
+};
 
 async function resolveTestimonialPhotoUrl(rawPhotoUrl, nameHint) {
   const sanitized = sanitizeSafeUrl(rawPhotoUrl, true);
@@ -31,17 +45,6 @@ async function resolveTestimonialPhotoUrl(rawPhotoUrl, nameHint) {
   return sanitized;
 }
 
-const sanitizeSafeUrl = (val, allowDataImage = false) => {
-  if (!val) return '';
-  const s = String(val).trim();
-  if (allowDataImage && /^data:image\/(webp|jpeg|jpg|png);base64,[A-Za-z0-9+/=]+$/i.test(s) && s.length <= 280000) {
-    return s;
-  }
-  const shortUrl = s.slice(0, 500);
-  if (/^(https?:\/\/|\/)/i.test(shortUrl)) return shortUrl;
-  return '';
-};
-
 const sanitizePublicTestimonial = (item) => ({
   id: item.id,
   name: item.name,
@@ -49,6 +52,11 @@ const sanitizePublicTestimonial = (item) => ({
   quote: item.quote,
   photoUrl: item.photoUrl || ''
 });
+
+function verifyCaptchaForPublic(req, res, next) {
+  if (req.admin) return next();
+  return verifyCaptcha(req, res, next);
+}
 
 // GET /api/testimonials/featured - Get featured testimonials (Public)
 router.get('/featured', publicTestimonialsReadLimiter, async (req, res, next) => {
@@ -80,7 +88,7 @@ router.get('/', publicTestimonialsReadLimiter, optionalAdmin, async (req, res, n
   try {
     const { all } = req.query;
     const isAdminRequest = Boolean(req.admin) && all === 'true';
-    const isDefaultPublicQuery = !isAdminRequest && !req.query.limit;
+    const isDefaultPublicQuery = !isAdminRequest && !req.query.limit && !req.query.page;
 
     if (isDefaultPublicQuery) {
       const cached = await getCachedJson(CACHE_KEY_APPROVED);
@@ -92,16 +100,25 @@ router.get('/', publicTestimonialsReadLimiter, optionalAdmin, async (req, res, n
     }
 
     const where = isAdminRequest ? {} : { isApproved: true };
-    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 250);
+    const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 100, maxLimit: 250 });
 
-    const testimonials = await prisma.testimonial.findMany({
-      where,
-      orderBy: [{ order: 'asc' }, { createdAt: 'desc' }],
-      take: limit
-    });
+    const [total, testimonials] = await Promise.all([
+      prisma.testimonial.count({ where }),
+      prisma.testimonial.findMany({
+        where,
+        orderBy: [{ order: 'asc' }, { createdAt: 'desc' }],
+        skip,
+        take: limit
+      })
+    ]);
+
     const payload = {
       success: true,
       count: testimonials.length,
+      total,
+      page,
+      limit,
+      pages: Math.ceil(total / limit),
       data: isAdminRequest ? withIds(testimonials) : testimonials.map(sanitizePublicTestimonial)
     };
     if (isDefaultPublicQuery) {
@@ -117,12 +134,20 @@ router.get('/', publicTestimonialsReadLimiter, optionalAdmin, async (req, res, n
   }
 });
 
-// POST /api/testimonials - Submit testimonial (Public or Admin)
-router.post('/', publicFormLimiter, honeypotMiddleware(), optionalAdmin, async (req, res, next) => {
+// POST /api/testimonials - Submit testimonial (Public with CAPTCHA, or Admin)
+router.post('/', publicFormLimiter, honeypotMiddleware(), optionalAdmin, verifyCaptchaForPublic, async (req, res, next) => {
   try {
-    const { name, role, quote, photoUrl, postUrl, isApproved, isFeatured, order } = req.body;
+    const { name, role, quote, photoUrl, postUrl, isApproved, isFeatured, order } = req.body || {};
     if (!name || !quote) {
       return res.status(400).json({ success: false, error: 'Name and quote are required.' });
+    }
+
+    let parsedOrder = 0;
+    if (req.admin && order !== undefined && order !== null && order !== '') {
+      parsedOrder = parseStrictInt(order, { min: -1000, max: 10000 });
+      if (parsedOrder === null) {
+        return res.status(400).json({ success: false, error: 'order must be an integer between -1000 and 10000.' });
+      }
     }
 
     const resolvedPhotoUrl = req.admin ? await resolveTestimonialPhotoUrl(photoUrl, name) : '';
@@ -136,11 +161,30 @@ router.post('/', publicFormLimiter, honeypotMiddleware(), optionalAdmin, async (
         postUrl: req.admin ? sanitizeSafeUrl(postUrl, false) : '',
         isApproved: req.admin ? Boolean(isApproved) : false,
         isFeatured: req.admin ? Boolean(isFeatured) : false,
-        order: req.admin && order !== undefined ? Number(order) : 0
+        order: parsedOrder
       }
     });
-    await invalidateTestimonialCaches();
-    res.status(201).json({ success: true, data: withId(testimonial) });
+
+    // Only bust public caches when an approved testimonial is created
+    if (testimonial.isApproved) {
+      await invalidateTestimonialCaches();
+    }
+
+    if (req.admin) {
+      await recordAuditLog({
+        actorId: req.admin.id,
+        actorRole: 'admin',
+        action: 'ADMIN_TESTIMONIAL_CREATED',
+        entityType: 'Testimonial',
+        entityId: testimonial.id,
+        ip: getClientIp(req)
+      });
+    }
+
+    res.status(201).json({
+      success: true,
+      data: req.admin ? withId(testimonial) : sanitizePublicTestimonial(testimonial)
+    });
   } catch (error) {
     next(error);
   }
@@ -149,11 +193,17 @@ router.post('/', publicFormLimiter, honeypotMiddleware(), optionalAdmin, async (
 // PATCH /api/testimonials/:id - Update testimonial (Admin Only)
 router.patch('/:id', protectAdmin, async (req, res, next) => {
   try {
-    const { isApproved, isFeatured, order, name, role, quote, photoUrl, postUrl } = req.body;
+    const { isApproved, isFeatured, order, name, role, quote, photoUrl, postUrl } = req.body || {};
     const data = {};
     if (isApproved !== undefined) data.isApproved = Boolean(isApproved);
     if (isFeatured !== undefined) data.isFeatured = Boolean(isFeatured);
-    if (order !== undefined) data.order = Number(order);
+    if (order !== undefined) {
+      const parsedOrder = parseStrictInt(order, { min: -1000, max: 10000 });
+      if (parsedOrder === null) {
+        return res.status(400).json({ success: false, error: 'order must be an integer between -1000 and 10000.' });
+      }
+      data.order = parsedOrder;
+    }
     if (name) data.name = String(name).trim().slice(0, 120);
     if (role !== undefined) data.role = String(role).trim().slice(0, 120);
     if (quote) data.quote = String(quote).trim().slice(0, 3000);
@@ -165,6 +215,14 @@ router.patch('/:id', protectAdmin, async (req, res, next) => {
       data
     });
     await invalidateTestimonialCaches();
+    await recordAuditLog({
+      actorId: req.admin.id,
+      actorRole: 'admin',
+      action: 'ADMIN_TESTIMONIAL_UPDATED',
+      entityType: 'Testimonial',
+      entityId: testimonial.id,
+      ip: getClientIp(req)
+    });
     res.status(200).json({ success: true, data: withId(testimonial) });
   } catch (error) {
     if (error.code === 'P2025') {
@@ -179,6 +237,14 @@ router.delete('/:id', protectAdmin, async (req, res, next) => {
   try {
     await prisma.testimonial.delete({ where: { id: req.params.id } });
     await invalidateTestimonialCaches();
+    await recordAuditLog({
+      actorId: req.admin.id,
+      actorRole: 'admin',
+      action: 'ADMIN_TESTIMONIAL_DELETED',
+      entityType: 'Testimonial',
+      entityId: req.params.id,
+      ip: getClientIp(req)
+    });
     res.status(200).json({ success: true, message: 'Testimonial deleted' });
   } catch (error) {
     if (error.code === 'P2025') {

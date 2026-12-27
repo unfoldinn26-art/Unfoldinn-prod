@@ -1,5 +1,6 @@
 const express = require('express');
 const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
 const router = express.Router();
 const { prisma } = require('../config/prisma');
 const { RedisKeys, invalidateCacheKeys } = require('../config/redis');
@@ -8,7 +9,8 @@ const { protectAdmin, optionalAuth } = require('../middleware/auth');
 const {
   paymentLimiter,
   getTrustedFrontendOrigin,
-  computeDedupFingerprint
+  computeDedupFingerprint,
+  getClientIp
 } = require('../middleware/security');
 const { ensureDefaultPlans } = require('./subscriptions');
 const {
@@ -39,17 +41,60 @@ const {
   releaseSlotLock,
   parseSlotWindow
 } = require('../services/slotLockService');
+const { recordAuditLog } = require('../services/auditAndConsentService');
+const { parseValidDate, sanitizeBookingForStudent } = require('../utils/validators');
 
-function deriveSlotUpdateToken(bookingId) {
-  if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET must be configured to issue booking capabilities.');
-  return crypto
-    .createHmac('sha256', process.env.JWT_SECRET)
-    .update(`slot:${String(bookingId)}`)
-    .digest('hex');
+function issueSlotUpdateToken(bookingId) {
+  if (!process.env.JWT_SECRET) {
+    throw new Error('JWT_SECRET must be configured to issue booking capabilities.');
+  }
+  return jwt.sign(
+    {
+      purpose: 'slot_update',
+      bookingId: String(bookingId),
+      jti: crypto.randomBytes(12).toString('hex')
+    },
+    process.env.JWT_SECRET,
+    { expiresIn: '24h' }
+  );
 }
 
 function hashToken(token) {
   return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+
+function verifySlotUpdateToken(token, booking) {
+  if (!token || !booking || !booking.slotUpdateTokenHash || !process.env.JWT_SECRET) {
+    return false;
+  }
+  try {
+    const decoded = jwt.verify(String(token), process.env.JWT_SECRET);
+    if (decoded.purpose !== 'slot_update' || String(decoded.bookingId) !== String(booking.id)) {
+      return false;
+    }
+    const candidateHash = Buffer.from(hashToken(token), 'hex');
+    const storedHash = Buffer.from(String(booking.slotUpdateTokenHash), 'hex');
+    return (
+      candidateHash.length === storedHash.length &&
+      candidateHash.length > 0 &&
+      crypto.timingSafeEqual(candidateHash, storedHash)
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
+ * Validate Cashfree webhook timestamp (supports both Unix seconds and Unix milliseconds)
+ * within a strict 10-minute replay window. Rejects non-numeric/invalid timestamps.
+ */
+function isWebhookTimestampValid(rawTimestamp, nowMs = Date.now(), maxSkewMs = 10 * 60 * 1000) {
+  const str = String(rawTimestamp ?? '').trim();
+  if (!/^\d{10,13}$/.test(str)) return false;
+  const num = Number(str);
+  if (!Number.isFinite(num)) return false;
+  const tsMs = str.length <= 10 ? num * 1000 : num;
+  return Math.abs(nowMs - tsMs) <= maxSkewMs;
 }
 
 function formatBooking(b) {
@@ -145,6 +190,19 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
     : null;
   let subscriptionInitialSlotLockId = null;
 
+  // Guard: never oscillate an order already frozen in AMOUNT_MISMATCH_HOLD back to PAID/SUCCESS
+  if (paymentOrder?.status === 'AMOUNT_MISMATCH_HOLD' || txRecord?.status === 'AMOUNT_MISMATCH_HOLD') {
+    return {
+      isPaid: true,
+      duplicatePaymentDetected: false,
+      orderStatus: 'AMOUNT_MISMATCH_HOLD',
+      booking: formatBooking(booking),
+      subscription: formatSub(userSub),
+      transaction: formatTxForCompat(txRecord, paymentOrder),
+      paymentDetails: { holdReason: 'Order is held for manual review (AMOUNT_MISMATCH_HOLD).' }
+    };
+  }
+
   const paidPayment = Array.isArray(payments)
     ? payments.find((p) => p.payment_status === 'SUCCESS')
     : null;
@@ -158,17 +216,17 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
     let failedStateApplied = false;
     let failedTransactionApplied = !txRecord && !['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(paymentOrder?.status);
 
-    if (failedPayment && txRecord && txRecord.status !== 'SUCCESS') {
+    if (failedPayment && txRecord && !['SUCCESS', 'FAILED', 'USER_DROPPED'].includes(txRecord.status)) {
       const nextTxStatus = failedPayment.payment_status === 'USER_DROPPED' ? 'USER_DROPPED' : 'FAILED';
       const txUpdated = await prisma.paymentTransaction.updateMany({
-        where: { id: txRecord.id, status: { not: 'SUCCESS' } },
+        where: { id: txRecord.id, status: { notIn: ['SUCCESS', 'FAILED', 'USER_DROPPED'] } },
         data: { status: nextTxStatus, processedAt: new Date() }
       });
       failedTransactionApplied = txUpdated.count > 0;
       failedStateApplied = txUpdated.count > 0;
-      if (paymentOrder && !['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(paymentOrder.status)) {
+      if (paymentOrder && !['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED', 'FAILED'].includes(paymentOrder.status)) {
         const orderUpdated = await prisma.paymentOrder.updateMany({
-          where: { id: paymentOrder.id, status: { notIn: ['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'] } },
+          where: { id: paymentOrder.id, status: { notIn: ['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED', 'FAILED'] } },
           data: { status: 'FAILED' }
         });
         failedStateApplied = failedStateApplied || orderUpdated.count > 0;
@@ -189,12 +247,13 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
       });
     }
 
-    if (failedPayment && failedPayment.payment_status === 'FAILED') {
+    // Gate failed payment email by failedStateApplied so /verify polls never spam duplicate failure emails
+    if (failedPayment && failedStateApplied && failedPayment.payment_status === 'FAILED') {
       await sendPaymentFailedEmail({
         orderId: cleanOrderId,
         booking: formatBooking(booking),
         transaction: formatTxForCompat(txRecord, paymentOrder)
-      });
+      }).catch((err) => console.warn('[Payment] Failed email notice:', err.message));
     }
 
     return {
@@ -240,10 +299,13 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
     ? new Date(paidPayment.payment_completion_time)
     : new Date();
 
-  // 3. Double-Payment Detection
+  // 3. Double-Payment Detection (covers BOTH bookings and already-activated subscriptions)
+  const isTargetAlreadyPaid =
+    (booking && booking.paymentStatus === 'paid') ||
+    (userSub && ['active', 'exhausted'].includes(userSub.status));
+
   if (
-    booking &&
-    booking.paymentStatus === 'paid' &&
+    isTargetAlreadyPaid &&
     paymentOrder &&
     !['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(paymentOrder.status)
   ) {
@@ -271,9 +333,9 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
 
   // 4. Atomic PaymentOrder + PaymentTransaction transition
   let wonAtomicTransition = false;
-  if (txRecord && txRecord.status !== 'SUCCESS') {
+  if (txRecord && !['SUCCESS', 'AMOUNT_MISMATCH_HOLD'].includes(txRecord.status)) {
     const updatedTxCount = await prisma.paymentTransaction.updateMany({
-      where: { id: txRecord.id, status: { not: 'SUCCESS' } },
+      where: { id: txRecord.id, status: { notIn: ['SUCCESS', 'AMOUNT_MISMATCH_HOLD'] } },
       data: {
         status: 'SUCCESS',
         cashfreePaymentId: cfPaymentId,
@@ -325,14 +387,18 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
         bookingId: booking?.id || null
       });
     } catch (couponError) {
-      await prisma.paymentOrder.update({
-        where: { id: paymentOrder.id },
-        data: { status: 'AMOUNT_MISMATCH_HOLD' }
-      });
-      await prisma.paymentTransaction.update({
-        where: { id: txRecord.id },
-        data: { status: 'AMOUNT_MISMATCH_HOLD' }
-      });
+      if (paymentOrder) {
+        await prisma.paymentOrder.update({
+          where: { id: paymentOrder.id },
+          data: { status: 'AMOUNT_MISMATCH_HOLD' }
+        });
+      }
+      if (txRecord) {
+        await prisma.paymentTransaction.update({
+          where: { id: txRecord.id },
+          data: { status: 'AMOUNT_MISMATCH_HOLD' }
+        });
+      }
       await releaseSlotLock({ bookingId: booking?.id || null, userSubscriptionId: userSub?.id || null });
       return {
         isPaid: true,
@@ -378,8 +444,12 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
         if (!subscriptionInitialSlotLockId) throw new Error('The initial session slot could not be reserved.');
       }
     } catch (slotError) {
-      await prisma.paymentOrder.update({ where: { id: paymentOrder.id }, data: { status: 'AMOUNT_MISMATCH_HOLD' } });
-      await prisma.paymentTransaction.update({ where: { id: txRecord.id }, data: { status: 'AMOUNT_MISMATCH_HOLD' } });
+      if (paymentOrder) {
+        await prisma.paymentOrder.update({ where: { id: paymentOrder.id }, data: { status: 'AMOUNT_MISMATCH_HOLD' } });
+      }
+      if (txRecord) {
+        await prisma.paymentTransaction.update({ where: { id: txRecord.id }, data: { status: 'AMOUNT_MISMATCH_HOLD' } });
+      }
       return {
         isPaid: true,
         duplicatePaymentDetected: false,
@@ -392,7 +462,7 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
     }
   }
 
-  // 5. Activate UserSubscription if applicable
+  // 5. Atomically activate UserSubscription + initial booking inside a single prisma.$transaction (P0-R2)
   let activatedSub = userSub;
   if (userSub) {
     const planDoc = userSub.planId
@@ -406,49 +476,57 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
     const hasInitialBooking = Boolean(initData && initData.topic);
     const initialCreditsUsed = hasInitialBooking ? 1 : 0;
     const initialRemaining = Math.max(0, userSub.totalCredits - initialCreditsUsed);
-        const initialSlotWindow = hasInitialBooking
-          ? parseSlotWindow({ preferredDate: initData.preferredDate, preferredTime: initData.preferredTime, duration: 45 })
-          : null;
+    const initialSlotWindow = hasInitialBooking
+      ? parseSlotWindow({ preferredDate: initData.preferredDate, preferredTime: initData.preferredTime, duration: 45 })
+      : null;
+    const mentorProfileId = hasInitialBooking ? await getDefaultMentorProfileId() : null;
 
-    const subTransitioned = await prisma.userSubscription.updateMany({
-      where: { id: userSub.id, status: 'pending_payment' },
-      data: {
-        status: initialRemaining > 0 ? 'active' : 'exhausted',
-        usedCredits: initialCreditsUsed,
-        remainingCredits: initialRemaining,
-        startsAt: now,
-        expiresAt
-      }
-    });
-
-    if (subTransitioned.count > 0) {
-      wonAtomicTransition = true;
-      activatedSub = await prisma.userSubscription.findUnique({ where: { id: userSub.id } });
-
-      await prisma.subscriptionCreditLedger.create({
+    const txResult = await prisma.$transaction(async (tx) => {
+      const subTransitioned = await tx.userSubscription.updateMany({
+        where: { id: userSub.id, status: 'pending_payment' },
         data: {
-          userSubscriptionId: activatedSub.id,
-          action: 'CREDITED',
-          creditsDelta: activatedSub.totalCredits,
-          balanceAfter: activatedSub.totalCredits,
-          note: `Purchased ${activatedSub.planName} (${cleanOrderId})`
+          status: initialRemaining > 0 ? 'active' : 'exhausted',
+          usedCredits: initialCreditsUsed,
+          remainingCredits: initialRemaining,
+          startsAt: now,
+          expiresAt
         }
       });
 
-      if (hasInitialBooking && !activatedSub.initialBookingId) {
-        const mentorProfileId = await getDefaultMentorProfileId();
-        const prevCount = await prisma.booking.count({
-          where: { studentId: activatedSub.userId, status: { not: 'cancelled' } }
+      if (subTransitioned.count === 0) {
+        const existingSub = await tx.userSubscription.findUnique({ where: { id: userSub.id } });
+        const existingBooking =
+          existingSub?.initialBookingId && !booking
+            ? await tx.booking.findUnique({ where: { id: existingSub.initialBookingId } })
+            : booking;
+        return { transitioned: false, sub: existingSub, booking: existingBooking };
+      }
+
+      let sub = await tx.userSubscription.findUnique({ where: { id: userSub.id } });
+      await tx.subscriptionCreditLedger.create({
+        data: {
+          userSubscriptionId: sub.id,
+          action: 'CREDITED',
+          creditsDelta: sub.totalCredits,
+          balanceAfter: sub.totalCredits,
+          note: `Purchased ${sub.planName} (${cleanOrderId})`
+        }
+      });
+
+      let createdInitialBooking = booking;
+      if (hasInitialBooking && !sub.initialBookingId) {
+        const prevCount = await tx.booking.count({
+          where: { studentId: sub.userId, status: { not: 'cancelled' } }
         });
 
-        const createdBooking = await prisma.booking.create({
+        const rawBooking = await tx.booking.create({
           data: {
-            studentId: activatedSub.userId,
+            studentId: sub.userId,
             mentorProfileId,
             sessionNumber: prevCount + 1,
             bookingMode: 'subscription_credit',
-            userSubscriptionId: activatedSub.id,
-            planCode: activatedSub.planCode,
+            userSubscriptionId: sub.id,
+            planCode: sub.planCode,
             name: initData.name || 'Mentee',
             email: initData.email || '',
             phone: initData.phone || '',
@@ -465,7 +543,7 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
             currentStage: initData.whereCurrently || null,
             institutionOrOrg: initData.institutionOrOrg || null,
             city: initData.city || null,
-            source: initData.source || `Subscription (${activatedSub.planName})`,
+            source: initData.source || `Subscription (${sub.planName})`,
             referredBy: initData.referredBy || null,
             topic: initData.topic,
             concern: initData.topic,
@@ -477,44 +555,47 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
             status: 'confirmed',
             paymentRequired: true,
             paymentStatus: 'paid',
-            paymentMode: `${paymentMethod} (${activatedSub.planCode})`,
+            paymentMode: `${paymentMethod} (${sub.planCode})`,
             paymentTime: paidTime
           }
         });
 
-        const slotTok = deriveSlotUpdateToken(createdBooking.id);
-        booking = await prisma.booking.update({
-          where: { id: createdBooking.id },
+        const slotTok = issueSlotUpdateToken(rawBooking.id);
+        createdInitialBooking = await tx.booking.update({
+          where: { id: rawBooking.id },
           data: { slotUpdateTokenHash: hashToken(slotTok) }
         });
 
-        activatedSub = await prisma.userSubscription.update({
-          where: { id: activatedSub.id },
-          data: { initialBookingId: booking.id }
+        sub = await tx.userSubscription.update({
+          where: { id: sub.id },
+          data: { initialBookingId: createdInitialBooking.id }
         });
 
-        await prisma.subscriptionCreditLedger.create({
+        await tx.subscriptionCreditLedger.create({
           data: {
-            userSubscriptionId: activatedSub.id,
+            userSubscriptionId: sub.id,
             action: 'CONSUMED',
-            bookingId: booking.id,
+            bookingId: createdInitialBooking.id,
             creditsDelta: -1,
             balanceAfter: initialRemaining,
-            note: `Session #${booking.sessionNumber} auto-booked on plan purchase`
+            note: `Session #${createdInitialBooking.sessionNumber} auto-booked on plan purchase`
           }
         });
       }
-    } else {
-      activatedSub = await prisma.userSubscription.findUnique({ where: { id: userSub.id } });
-      if (activatedSub?.initialBookingId && !booking) {
-        booking = await prisma.booking.findUnique({ where: { id: activatedSub.initialBookingId } });
-      }
+
+      return { transitioned: true, sub, booking: createdInitialBooking };
+    });
+
+    if (txResult.transitioned) {
+      wonAtomicTransition = true;
     }
+    activatedSub = txResult.sub;
+    booking = txResult.booking;
   }
 
   // 6. Transition Single Booking to paid & confirmed
   if (booking && !['paid', 'refunded'].includes(booking.paymentStatus) && booking.status !== 'cancelled') {
-    const slotTok = deriveSlotUpdateToken(booking.id);
+    const slotTok = issueSlotUpdateToken(booking.id);
     const updatedCount = await prisma.booking.updateMany({
       where: { id: booking.id, paymentStatus: { notIn: ['paid', 'refunded'] }, status: { not: 'cancelled' } },
       data: {
@@ -539,7 +620,9 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
       userSubscriptionId: activatedSub?.id || null,
       status: 'confirmed'
     });
-    await ensureBookingCalendarAndMeet(formatBooking(booking));
+    await ensureBookingCalendarAndMeet(formatBooking(booking)).catch((err) =>
+      console.warn('[Payment] Calendar/Meet sync notice:', err.message)
+    );
     booking = await prisma.booking.findUnique({ where: { id: booking.id } });
   }
 
@@ -553,10 +636,12 @@ async function reconcileOrderPayment(orderId, verifiedBySource = 'verify_endpoin
       booking: formattedBooking,
       subscription: formattedSub,
       transaction: formattedTx
-    });
+    }).catch((err) => console.warn('[Payment] Success email notice:', err.message));
 
     if (formattedBooking && formattedBooking.status === 'confirmed') {
-      await sendBookingConfirmationEmails(formattedBooking, { stage: 'confirmed' });
+      await sendBookingConfirmationEmails(formattedBooking, { stage: 'confirmed' }).catch((err) =>
+        console.warn('[Payment] Booking confirmation email notice:', err.message)
+      );
     }
   }
 
@@ -608,7 +693,7 @@ router.get('/config', optionalAuth, async (req, res, next) => {
 });
 
 // @route   POST /api/payment/validate-coupon
-router.post('/validate-coupon', optionalAuth, async (req, res) => {
+router.post('/validate-coupon', paymentLimiter, optionalAuth, async (req, res) => {
   try {
     await ensureDefaultPlans();
     const settings = await getPaymentSettings();
@@ -657,6 +742,9 @@ router.post('/validate-coupon', optionalAuth, async (req, res) => {
 // @route   POST /api/payment/create-order
 router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next) => {
   let acquiredLock = null;
+  let createdPendingBookingId = null;
+  let createdPendingSubId = null;
+  let orderPersisted = false;
   try {
     await ensureDefaultPlans();
     const settings = await getPaymentSettings();
@@ -718,7 +806,10 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
       purpose = 'subscription_purchase';
       baseAmount = Number(selectedPlan.price);
       resolvedAmount = baseAmount;
-    } else if (purpose === 'support_contribution' || (customAmount && Number(customAmount) >= 1)) {
+    } else if (
+      rawPurpose === 'support_contribution' ||
+      (!rawPurpose && customAmount !== undefined && Number(customAmount) >= 1)
+    ) {
       purpose = 'support_contribution';
       baseAmount = Number(customAmount);
       resolvedAmount = baseAmount;
@@ -767,6 +858,69 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
     ]);
     const effectiveIdempKey = rawIdempKey || `IDEMP_${dedupFingerprint}`;
 
+    // STEP 1: CHECK FOR EXISTING ORDER/TX BEFORE ACQUIRING SLOT LOCK (fixes broken idempotency!)
+    if (!(appliedCouponInfo && appliedCouponInfo.isFreeWithCoupon)) {
+      const existingOrder = await prisma.paymentOrder.findFirst({
+        where: {
+          ...(user ? { userId: user.id } : {}),
+          OR: [
+            { idempotencyKey: effectiveIdempKey },
+            {
+              dedupFingerprint,
+              createdAt: { gte: new Date(Date.now() - 5 * 60 * 1000) },
+              status: { in: ['CREATED', 'PENDING', 'PAID'] }
+            },
+            ...(bookingId ? [{ bookingId, status: { in: ['CREATED', 'PENDING', 'PAID'] } }] : [])
+          ]
+        },
+        include: { transactions: { orderBy: { createdAt: 'desc' }, take: 1 } },
+        orderBy: { createdAt: 'desc' }
+      });
+
+      const latestTx = existingOrder?.transactions?.[0] || null;
+      if (existingOrder && latestTx) {
+        try {
+          const reconciled = await reconcileOrderPayment(latestTx.cashfreeOrderId, 'precheck_reconcile');
+          if (reconciled.isPaid) {
+            return res.status(200).json({
+              success: true,
+              alreadyPaid: true,
+              message: 'Payment for this session/plan has already been completed!',
+              data: {
+                alreadyPaid: true,
+                bookingId: reconciled.booking?.id || existingOrder.bookingId,
+                subscriptionId: reconciled.subscription?.id || existingOrder.userSubscriptionId,
+                orderId: latestTx.cashfreeOrderId,
+                amount: Number(existingOrder.expectedAmount),
+                environment: process.env.CASHFREE_ENVIRONMENT || 'PRODUCTION'
+              }
+            });
+          }
+
+          if (
+            reconciled.orderStatus === 'ACTIVE' &&
+            latestTx.cashfreePaymentSessionId &&
+            Number(existingOrder.expectedAmount) === Number(resolvedAmount)
+          ) {
+            return res.status(200).json({
+              success: true,
+              reusedExistingOrder: true,
+              data: {
+                bookingId: existingOrder.bookingId,
+                subscriptionId: existingOrder.userSubscriptionId,
+                orderId: latestTx.cashfreeOrderId,
+                paymentSessionId: latestTx.cashfreePaymentSessionId,
+                amount: Number(existingOrder.expectedAmount),
+                environment: process.env.CASHFREE_ENVIRONMENT || 'PRODUCTION'
+              }
+            });
+          }
+        } catch (precheckErr) {
+          console.warn('Pre-check on existing Cashfree order warning:', precheckErr.message);
+        }
+      }
+    }
+
     const requiresSessionSlot =
       purpose === 'single_booking' ||
       (purpose === 'subscription_purchase' && bookingData.topic && String(bookingData.topic).trim());
@@ -793,124 +947,136 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
 
     const mentorProfileId = await getDefaultMentorProfileId();
 
-    // 100% DISCOUNT COUPON -> INSTANT ACTIVATION
+    // 100% DISCOUNT COUPON -> INSTANT ACTIVATION (requires user; redeems coupon AFTER booking/sub creation)
     if (appliedCouponInfo && appliedCouponInfo.isFreeWithCoupon) {
+      if (!user) {
+        return res.status(400).json({
+          success: false,
+          error: 'A signed-in mentee account is required to apply a 100% discount coupon.'
+        });
+      }
+
       const couponOrderId = `COUPON_${appliedCouponInfo.code}_${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
       const now = new Date();
       let activatedSub = null;
       let confirmedBooking = null;
 
-      await recordCouponRedemption({ couponCode: appliedCouponInfo.code, user });
-
-      if (purpose === 'subscription_purchase' && selectedPlan && user) {
+      if (purpose === 'subscription_purchase' && selectedPlan) {
         const durationDays = selectedPlan.durationDays || (selectedPlan.code === 'QUARTERLY_8' ? 90 : 30);
         const expiresAt = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
         const initialTopic = bookingData.topic ? String(bookingData.topic).trim() : '';
         const initialUsed = initialTopic ? 1 : 0;
         const initialRemaining = Math.max(0, selectedPlan.sessionsCount - initialUsed);
 
-        activatedSub = await prisma.userSubscription.create({
-          data: {
-            userId: user.id,
-            planId: selectedPlan.id,
-            planCode: selectedPlan.code,
-            planName: selectedPlan.name,
-            planType: selectedPlan.planType,
-            totalCredits: selectedPlan.sessionsCount,
-            usedCredits: initialUsed,
-            remainingCredits: initialRemaining,
-            amountPaid: 0,
-            couponCode: appliedCouponInfo.code,
-            discountAmount: appliedCouponInfo.discountAmount,
-            status: initialRemaining > 0 ? 'active' : 'exhausted',
-            startsAt: now,
-            expiresAt
-          }
-        });
-
-        await prisma.subscriptionCreditLedger.create({
-          data: {
-            userSubscriptionId: activatedSub.id,
-            action: 'CREDITED',
-            creditsDelta: selectedPlan.sessionsCount,
-            balanceAfter: selectedPlan.sessionsCount,
-            note: `Activated ${selectedPlan.name} with 100% Coupon (${appliedCouponInfo.code})`
-          }
-        });
-
-        if (initialTopic) {
-          const prevCount = await prisma.booking.count({
-            where: { studentId: user.id, status: { not: 'cancelled' } }
-          });
-
-          confirmedBooking = await prisma.booking.create({
+        const couponTx = await prisma.$transaction(async (tx) => {
+          let sub = await tx.userSubscription.create({
             data: {
-              studentId: user.id,
-              mentorProfileId,
-              sessionNumber: prevCount + 1,
-              bookingMode: 'subscription_credit',
-              userSubscriptionId: activatedSub.id,
+              userId: user.id,
+              planId: selectedPlan.id,
               planCode: selectedPlan.code,
-              name: user.name,
-              email: user.email,
-              phone: user.phone,
-              whatsapp: user.whatsapp || user.phone,
-              userType: user.userType || 'student',
-              age: user.age || null,
-              ageGroup: user.ageGroup || null,
-              isUnder18: Boolean(user.isUnder18),
-              parentName: user.parentName || null,
-              parentPhone: user.parentPhone || null,
-              parentEmail: user.parentEmail || null,
-              parentConsentConfirmed: Boolean(user.parentConsentConfirmed),
-              whereCurrently: user.whereCurrently || null,
-              currentStage: user.whereCurrently || null,
-              institutionOrOrg: user.institutionOrOrg || null,
-              city: user.city || null,
-              source: user.source || `Subscription Coupon (${appliedCouponInfo.code})`,
-              referredBy: user.referredBy || null,
-              topic: initialTopic,
-              concern: initialTopic,
-              usefulGoal: bookingData.usefulGoal || '',
-              preferredDate: bookingData.preferredDate ? new Date(bookingData.preferredDate) : null,
-              preferredTime: bookingData.preferredTime || null,
-              scheduledStartAt: slotWindow ? slotWindow.startDate : null,
-              scheduledEndAt: slotWindow ? slotWindow.endDate : null,
-              aiNotesConsent: Boolean(bookingData.aiNotesConsent),
-              aiNotesConsentAt: bookingData.aiNotesConsent ? now : null,
-              status: 'confirmed',
-              paymentRequired: false,
-              paymentStatus: 'paid',
+              planName: selectedPlan.name,
+              planType: selectedPlan.planType,
+              totalCredits: selectedPlan.sessionsCount,
+              usedCredits: initialUsed,
+              remainingCredits: initialRemaining,
+              amountPaid: 0,
               couponCode: appliedCouponInfo.code,
               discountAmount: appliedCouponInfo.discountAmount,
-              paymentMode: `COUPON (${appliedCouponInfo.code})`,
-              paymentTime: now
+              status: initialRemaining > 0 ? 'active' : 'exhausted',
+              startsAt: now,
+              expiresAt
             }
           });
 
-          activatedSub = await prisma.userSubscription.update({
-            where: { id: activatedSub.id },
-            data: { initialBookingId: confirmedBooking.id }
-          });
-
-          await prisma.subscriptionCreditLedger.create({
+          await tx.subscriptionCreditLedger.create({
             data: {
-              userSubscriptionId: activatedSub.id,
-              action: 'CONSUMED',
-              bookingId: confirmedBooking.id,
-              creditsDelta: -1,
-              balanceAfter: initialRemaining,
-              note: `Session #${confirmedBooking.sessionNumber} booked on plan activation`
+              userSubscriptionId: sub.id,
+              action: 'CREDITED',
+              creditsDelta: selectedPlan.sessionsCount,
+              balanceAfter: selectedPlan.sessionsCount,
+              note: `Activated ${selectedPlan.name} with 100% Coupon (${appliedCouponInfo.code})`
             }
           });
-        }
+
+          let b = null;
+          if (initialTopic) {
+            const prevCount = await tx.booking.count({
+              where: { studentId: user.id, status: { not: 'cancelled' } }
+            });
+
+            b = await tx.booking.create({
+              data: {
+                studentId: user.id,
+                mentorProfileId,
+                sessionNumber: prevCount + 1,
+                bookingMode: 'subscription_credit',
+                userSubscriptionId: sub.id,
+                planCode: selectedPlan.code,
+                name: user.name,
+                email: user.email,
+                phone: user.phone,
+                whatsapp: user.whatsapp || user.phone,
+                userType: user.userType || 'student',
+                age: user.age || null,
+                ageGroup: user.ageGroup || null,
+                isUnder18: Boolean(user.isUnder18),
+                parentName: user.parentName || null,
+                parentPhone: user.parentPhone || null,
+                parentEmail: user.parentEmail || null,
+                parentConsentConfirmed: Boolean(user.parentConsentConfirmed),
+                whereCurrently: user.whereCurrently || null,
+                currentStage: user.whereCurrently || null,
+                institutionOrOrg: user.institutionOrOrg || null,
+                city: user.city || null,
+                source: user.source || `Subscription Coupon (${appliedCouponInfo.code})`,
+                referredBy: user.referredBy || null,
+                topic: initialTopic,
+                concern: initialTopic,
+                usefulGoal: bookingData.usefulGoal || '',
+                preferredDate: bookingData.preferredDate ? new Date(bookingData.preferredDate) : null,
+                preferredTime: bookingData.preferredTime || null,
+                scheduledStartAt: slotWindow ? slotWindow.startDate : null,
+                scheduledEndAt: slotWindow ? slotWindow.endDate : null,
+                aiNotesConsent: Boolean(bookingData.aiNotesConsent),
+                aiNotesConsentAt: bookingData.aiNotesConsent ? now : null,
+                status: 'confirmed',
+                paymentRequired: false,
+                paymentStatus: 'paid',
+                couponCode: appliedCouponInfo.code,
+                discountAmount: appliedCouponInfo.discountAmount,
+                paymentMode: `COUPON (${appliedCouponInfo.code})`,
+                paymentTime: now
+              }
+            });
+
+            sub = await tx.userSubscription.update({
+              where: { id: sub.id },
+              data: { initialBookingId: b.id }
+            });
+
+            await tx.subscriptionCreditLedger.create({
+              data: {
+                userSubscriptionId: sub.id,
+                action: 'CONSUMED',
+                bookingId: b.id,
+                creditsDelta: -1,
+                balanceAfter: initialRemaining,
+                note: `Session #${b.sessionNumber} booked on plan activation`
+              }
+            });
+          }
+          return { sub, booking: b };
+        });
+
+        activatedSub = couponTx.sub;
+        confirmedBooking = couponTx.booking;
       } else {
-        const prevCount = user
-          ? await prisma.booking.count({ where: { studentId: user.id, status: { not: 'cancelled' } } })
-          : 0;
-        const resolvedUserType = user?.userType || bookingData.userType || 'student';
-        const parsedAge = user?.age || (bookingData.age ? Number(bookingData.age) : null);
-        const isUnder18 = Boolean(user?.isUnder18 ?? (resolvedUserType === 'student' && parsedAge && parsedAge < 18));
+        const prevCount = await prisma.booking.count({
+          where: { studentId: user.id, status: { not: 'cancelled' } }
+        });
+        const resolvedUserType = user.userType || bookingData.userType || 'student';
+        const parsedAge = user.age || (bookingData.age && Number.isInteger(Number(bookingData.age)) ? Number(bookingData.age) : null);
+        const isUnder18 = Boolean(user.isUnder18 ?? (resolvedUserType === 'student' && parsedAge && parsedAge < 18));
 
         confirmedBooking = await prisma.booking.create({
           data: {
@@ -923,19 +1089,19 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
             name: customerName,
             email: customerEmail,
             phone: customerPhone,
-            whatsapp: user?.whatsapp || bookingData.whatsapp || customerPhone,
+            whatsapp: user.whatsapp || bookingData.whatsapp || customerPhone,
             userType: resolvedUserType,
             age: parsedAge,
-            ageGroup: user?.ageGroup || bookingData.ageGroup || 'other',
+            ageGroup: user.ageGroup || bookingData.ageGroup || 'other',
             isUnder18,
-            parentName: user?.parentName || bookingData.parentName || null,
-            parentPhone: user?.parentPhone || bookingData.parentPhone || null,
-            parentEmail: user?.parentEmail || bookingData.parentEmail || null,
-            parentConsentConfirmed: Boolean(user?.parentConsentConfirmed ?? bookingData.parentConsentConfirmed),
-            whereCurrently: user?.whereCurrently || bookingData.whereCurrently || '',
-            currentStage: user?.whereCurrently || bookingData.whereCurrently || '',
-            institutionOrOrg: user?.institutionOrOrg || bookingData.institutionOrOrg || '',
-            city: user?.city || bookingData.city || '',
+            parentName: user.parentName || bookingData.parentName || null,
+            parentPhone: user.parentPhone || bookingData.parentPhone || null,
+            parentEmail: user.parentEmail || bookingData.parentEmail || null,
+            parentConsentConfirmed: Boolean(user.parentConsentConfirmed ?? bookingData.parentConsentConfirmed),
+            whereCurrently: user.whereCurrently || bookingData.whereCurrently || '',
+            currentStage: user.whereCurrently || bookingData.whereCurrently || '',
+            institutionOrOrg: user.institutionOrOrg || bookingData.institutionOrOrg || '',
+            city: user.city || bookingData.city || '',
             topic: bookingData.topic || bookingData.concern || 'Mentoring Session',
             concern: bookingData.topic || bookingData.concern || 'Mentoring Session',
             usefulGoal: bookingData.usefulGoal || '',
@@ -945,8 +1111,8 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
             scheduledEndAt: slotWindow ? slotWindow.endDate : null,
             aiNotesConsent: Boolean(bookingData.aiNotesConsent),
             aiNotesConsentAt: bookingData.aiNotesConsent ? now : null,
-            source: user?.source || bookingData.source || '',
-            referredBy: user?.referredBy || bookingData.referredBy || '',
+            source: user.source || bookingData.source || '',
+            referredBy: user.referredBy || bookingData.referredBy || '',
             status: 'confirmed',
             paymentRequired: false,
             paymentStatus: 'paid',
@@ -958,6 +1124,14 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
         });
       }
 
+      // Redeem coupon after booking/subscription exists (links bookingId cleanly)
+      await recordCouponRedemption({
+        couponCode: appliedCouponInfo.code,
+        user,
+        bookingId: confirmedBooking?.id || null
+      });
+      orderPersisted = true;
+
       if (acquiredLock && (confirmedBooking || activatedSub)) {
         await bindAndConfirmSlotLock({
           lockId: acquiredLock.id || acquiredLock._id,
@@ -968,9 +1142,13 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
       }
 
       if (confirmedBooking && confirmedBooking.status === 'confirmed') {
-        await ensureBookingCalendarAndMeet(formatBooking(confirmedBooking));
-        confirmedBooking = await prisma.booking.findUnique({ where: { id: confirmedBooking.id } });
-        await sendBookingConfirmationEmails(formatBooking(confirmedBooking), { stage: 'confirmed' });
+        await ensureBookingCalendarAndMeet(formatBooking(confirmedBooking)).catch((err) =>
+          console.warn('[Payment] Calendar/Meet sync notice:', err.message)
+        );
+        confirmedBooking = (await prisma.booking.findUnique({ where: { id: confirmedBooking.id } })) || confirmedBooking;
+        await sendBookingConfirmationEmails(formatBooking(confirmedBooking), { stage: 'confirmed' }).catch((err) =>
+          console.warn('[Payment] Coupon booking email notice:', err.message)
+        );
       }
 
       return res.status(200).json({
@@ -983,74 +1161,13 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
           couponWaived: true,
           bookingId: confirmedBooking?.id || null,
           subscriptionId: activatedSub?.id || null,
-          booking: formatBooking(confirmedBooking),
+          booking: confirmedBooking ? { ...sanitizeBookingForStudent(confirmedBooking), userId: confirmedBooking.studentId } : null,
           subscription: formatSub(activatedSub),
           orderId: couponOrderId,
           amount: 0,
           environment: process.env.CASHFREE_ENVIRONMENT || 'PRODUCTION'
         }
       });
-    }
-
-    // STEP 1: CHECK FOR EXISTING ORDER/TX (IDEMPOTENCY & LIVE PRE-CHECK)
-    const existingOrder = await prisma.paymentOrder.findFirst({
-      where: {
-        ...(user ? { userId: user.id } : {}),
-        OR: [
-          { idempotencyKey: effectiveIdempKey },
-          {
-            dedupFingerprint,
-            createdAt: { gte: new Date(Date.now() - 5 * 60 * 1000) },
-            status: { in: ['CREATED', 'PENDING', 'PAID'] }
-          },
-          ...(bookingId ? [{ bookingId, status: { in: ['CREATED', 'PENDING', 'PAID'] } }] : [])
-        ]
-      },
-      include: { transactions: { orderBy: { createdAt: 'desc' }, take: 1 } },
-      orderBy: { createdAt: 'desc' }
-    });
-
-    const latestTx = existingOrder?.transactions?.[0] || null;
-    if (existingOrder && latestTx) {
-      try {
-        const reconciled = await reconcileOrderPayment(latestTx.cashfreeOrderId, 'precheck_reconcile');
-        if (reconciled.isPaid) {
-          return res.status(200).json({
-            success: true,
-            alreadyPaid: true,
-            message: 'Payment for this session/plan has already been completed!',
-            data: {
-              alreadyPaid: true,
-              bookingId: reconciled.booking?.id || existingOrder.bookingId,
-              subscriptionId: reconciled.subscription?.id || existingOrder.userSubscriptionId,
-              orderId: latestTx.cashfreeOrderId,
-              amount: Number(existingOrder.expectedAmount),
-              environment: process.env.CASHFREE_ENVIRONMENT || 'PRODUCTION'
-            }
-          });
-        }
-
-        if (
-          reconciled.orderStatus === 'ACTIVE' &&
-          latestTx.cashfreePaymentSessionId &&
-          Number(existingOrder.expectedAmount) === Number(resolvedAmount)
-        ) {
-          return res.status(200).json({
-            success: true,
-            reusedExistingOrder: true,
-            data: {
-              bookingId: existingOrder.bookingId,
-              subscriptionId: existingOrder.userSubscriptionId,
-              orderId: latestTx.cashfreeOrderId,
-              paymentSessionId: latestTx.cashfreePaymentSessionId,
-              amount: Number(existingOrder.expectedAmount),
-              environment: process.env.CASHFREE_ENVIRONMENT || 'PRODUCTION'
-            }
-          });
-        }
-      } catch (precheckErr) {
-        console.warn('Pre-check on existing Cashfree order warning:', precheckErr.message);
-      }
     }
 
     // STEP 2: CREATE OR PREPARE TARGET RECORD
@@ -1102,6 +1219,7 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
             : null
         }
       });
+      createdPendingSubId = userSub.id;
       entityShortId = userSub.id.replace(/-/g, '').slice(-8);
     } else if (purpose !== 'support_contribution') {
       if (bookingId) {
@@ -1133,12 +1251,15 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
           data: { paymentRequired: true, paymentStatus: 'pending' }
         });
       } else {
-        const prevCount = user
-          ? await prisma.booking.count({ where: { studentId: user.id, status: { not: 'cancelled' } } })
-          : 0;
-        const resolvedUserType = user?.userType || bookingData.userType || 'student';
-        const parsedAge = user?.age || (bookingData.age ? Number(bookingData.age) : null);
-        const isUnder18 = Boolean(user?.isUnder18 ?? (resolvedUserType === 'student' && parsedAge && parsedAge < 18));
+        if (!user) {
+          return res.status(401).json({ success: false, error: 'A signed-in mentee account is required to book a session.' });
+        }
+        const prevCount = await prisma.booking.count({
+          where: { studentId: user.id, status: { not: 'cancelled' } }
+        });
+        const resolvedUserType = user.userType || bookingData.userType || 'student';
+        const parsedAge = user.age || (bookingData.age && Number.isInteger(Number(bookingData.age)) ? Number(bookingData.age) : null);
+        const isUnder18 = Boolean(user.isUnder18 ?? (resolvedUserType === 'student' && parsedAge && parsedAge < 18));
 
         booking = await prisma.booking.create({
           data: {
@@ -1151,19 +1272,19 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
             name: customerName,
             email: customerEmail,
             phone: customerPhone,
-            whatsapp: user?.whatsapp || bookingData.whatsapp || customerPhone,
+            whatsapp: user.whatsapp || bookingData.whatsapp || customerPhone,
             userType: resolvedUserType,
             age: parsedAge,
-            ageGroup: user?.ageGroup || bookingData.ageGroup || 'other',
+            ageGroup: user.ageGroup || bookingData.ageGroup || 'other',
             isUnder18,
-            parentName: user?.parentName || bookingData.parentName || null,
-            parentPhone: user?.parentPhone || bookingData.parentPhone || null,
-            parentEmail: user?.parentEmail || bookingData.parentEmail || null,
-            parentConsentConfirmed: Boolean(user?.parentConsentConfirmed ?? bookingData.parentConsentConfirmed),
-            whereCurrently: user?.whereCurrently || bookingData.whereCurrently || '',
-            currentStage: user?.whereCurrently || bookingData.whereCurrently || '',
-            institutionOrOrg: user?.institutionOrOrg || bookingData.institutionOrOrg || '',
-            city: user?.city || bookingData.city || '',
+            parentName: user.parentName || bookingData.parentName || null,
+            parentPhone: user.parentPhone || bookingData.parentPhone || null,
+            parentEmail: user.parentEmail || bookingData.parentEmail || null,
+            parentConsentConfirmed: Boolean(user.parentConsentConfirmed ?? bookingData.parentConsentConfirmed),
+            whereCurrently: user.whereCurrently || bookingData.whereCurrently || '',
+            currentStage: user.whereCurrently || bookingData.whereCurrently || '',
+            institutionOrOrg: user.institutionOrOrg || bookingData.institutionOrOrg || '',
+            city: user.city || bookingData.city || '',
             topic: bookingData.topic || bookingData.concern || 'Mentoring Session',
             concern: bookingData.topic || bookingData.concern || 'Mentoring Session',
             usefulGoal: bookingData.usefulGoal || '',
@@ -1173,8 +1294,8 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
             scheduledEndAt: slotWindow ? slotWindow.endDate : null,
             aiNotesConsent: Boolean(bookingData.aiNotesConsent),
             aiNotesConsentAt: bookingData.aiNotesConsent ? new Date() : null,
-            source: user?.source || bookingData.source || '',
-            referredBy: user?.referredBy || bookingData.referredBy || '',
+            source: user.source || bookingData.source || '',
+            referredBy: user.referredBy || bookingData.referredBy || '',
             paymentRequired: true,
             paymentStatus: 'pending',
             couponCode: appliedCouponInfo ? appliedCouponInfo.code : null,
@@ -1182,7 +1303,8 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
             status: 'pending'
           }
         });
-        const slotTok = deriveSlotUpdateToken(booking.id);
+        createdPendingBookingId = booking.id;
+        const slotTok = issueSlotUpdateToken(booking.id);
         booking = await prisma.booking.update({
           where: { id: booking.id },
           data: { slotUpdateTokenHash: hashToken(slotTok) }
@@ -1227,9 +1349,10 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
           : 'Unfoldinn Mentoring Session'
     });
 
+    // Store exact effectiveIdempKey (no random suffix mismatch!)
     const createdOrder = await prisma.paymentOrder.create({
       data: {
-        idempotencyKey: `${effectiveIdempKey}_${randomSuffix}`,
+        idempotencyKey: effectiveIdempKey,
         dedupFingerprint,
         userId: user ? user.id : null,
         purpose,
@@ -1259,6 +1382,7 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
         status: 'PENDING'
       }
     });
+    orderPersisted = true;
 
     res.status(201).json({
       success: true,
@@ -1274,8 +1398,26 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
       }
     });
   } catch (error) {
-    if (acquiredLock) {
-      await releaseSlotLock({ lockId: acquiredLock.id || acquiredLock._id });
+    if (!orderPersisted) {
+      if (acquiredLock) {
+        await releaseSlotLock({ lockId: acquiredLock.id || acquiredLock._id }).catch(() => null);
+      }
+      if (createdPendingBookingId) {
+        await prisma.booking
+          .updateMany({
+            where: { id: createdPendingBookingId, status: 'pending', paymentStatus: 'pending' },
+            data: { status: 'cancelled', paymentStatus: 'failed' }
+          })
+          .catch(() => null);
+      }
+      if (createdPendingSubId) {
+        await prisma.userSubscription
+          .updateMany({
+            where: { id: createdPendingSubId, status: 'pending_payment' },
+            data: { status: 'cancelled' }
+          })
+          .catch(() => null);
+      }
     }
     console.error('Cashfree Create Order Error:', error?.response?.data || error.message);
     res.status(error.statusCode || 500).json({
@@ -1287,7 +1429,7 @@ router.post('/create-order', paymentLimiter, optionalAuth, async (req, res, next
 });
 
 // @route   POST /api/payment/verify
-router.post('/verify', optionalAuth, async (req, res) => {
+router.post('/verify', paymentLimiter, optionalAuth, async (req, res) => {
   try {
     const { orderId, bookingId } = req.body;
     const user = req.user || null;
@@ -1323,11 +1465,7 @@ router.post('/verify', optionalAuth, async (req, res) => {
     }
 
     const result = await reconcileOrderPayment(targetOrderId, 'verify_endpoint');
-    const safeBooking = result.booking ? { ...result.booking } : null;
-    if (safeBooking) {
-      delete safeBooking.notes;
-      delete safeBooking.slotUpdateTokenHash;
-    }
+    const safeBooking = result.booking ? { ...sanitizeBookingForStudent(result.booking), userId: result.booking.userId } : null;
 
     res.status(200).json({
       success: true,
@@ -1348,7 +1486,7 @@ router.post('/verify', optionalAuth, async (req, res) => {
 });
 
 // @route   PATCH /api/payment/slot-preference/:bookingId
-router.patch('/slot-preference/:bookingId', optionalAuth, async (req, res, next) => {
+router.patch('/slot-preference/:bookingId', paymentLimiter, optionalAuth, async (req, res, next) => {
   try {
     const { preferredDate, preferredTime, topic, slotUpdateToken } = req.body;
     if (!preferredDate || !preferredTime) {
@@ -1363,15 +1501,15 @@ router.patch('/slot-preference/:bookingId', optionalAuth, async (req, res, next)
       return res.status(404).json({ success: false, error: 'Booking record not found.' });
     }
 
-    const isOwnerByUser = req.user && booking.studentId && String(booking.studentId) === String(req.user.id);
-    const expectedToken = deriveSlotUpdateToken(booking.id);
-    let isOwnerByToken = false;
-    if (slotUpdateToken && String(slotUpdateToken).length === expectedToken.length) {
-      isOwnerByToken = crypto.timingSafeEqual(
-        Buffer.from(String(slotUpdateToken)),
-        Buffer.from(expectedToken)
-      );
+    if (['completed', 'cancelled'].includes(booking.status)) {
+      return res.status(400).json({
+        success: false,
+        error: `Cannot reschedule a booking that is already ${booking.status}.`
+      });
     }
+
+    const isOwnerByUser = req.user && booking.studentId && String(booking.studentId) === String(req.user.id);
+    const isOwnerByToken = verifySlotUpdateToken(slotUpdateToken, booking);
     const isAdmin = Boolean(req.admin);
 
     if (!isOwnerByUser && !isOwnerByToken && !isAdmin) {
@@ -1406,16 +1544,18 @@ router.patch('/slot-preference/:bookingId', optionalAuth, async (req, res, next)
     let updated = await prisma.booking.update({ where: { id: booking.id }, data: updateData });
 
     if (updated.status === 'confirmed') {
-      await updateBookingCalendarEvent(formatBooking(updated));
-      updated = await prisma.booking.findUnique({ where: { id: booking.id } });
+      await updateBookingCalendarEvent(formatBooking(updated)).catch((err) =>
+        console.warn('[Payment] Calendar reschedule notice:', err.message)
+      );
+      updated = (await prisma.booking.findUnique({ where: { id: booking.id } })) || updated;
     }
 
     const formatted = formatBooking(updated);
-    await sendBookingStatusUpdateEmail(formatted, 'slot_preference_saved');
+    await sendBookingStatusUpdateEmail(formatted, 'slot_preference_saved').catch((err) =>
+      console.warn('[Payment] Slot update email notice:', err.message)
+    );
 
-    const safeBooking = { ...formatted };
-    delete safeBooking.notes;
-    delete safeBooking.slotUpdateTokenHash;
+    const safeBooking = { ...sanitizeBookingForStudent(updated), userId: updated.studentId };
 
     res.status(200).json({
       success: true,
@@ -1446,12 +1586,9 @@ router.post('/webhook', async (req, res) => {
       return res.status(401).json({ success: false, error: 'Unauthorized: Missing webhook signature headers' });
     }
 
-    const webhookTimeMs = Number(timestamp);
-    if (!isNaN(webhookTimeMs) && webhookTimeMs > 1000000000000) {
-      if (Math.abs(Date.now() - webhookTimeMs) > 10 * 60 * 1000) {
-        console.warn('Rejected Cashfree webhook: Timestamp outside 10-minute replay window');
-        return res.status(401).json({ success: false, error: 'Unauthorized: Webhook timestamp expired' });
-      }
+    if (!isWebhookTimestampValid(timestamp)) {
+      console.warn('Rejected Cashfree webhook: Invalid or expired webhook timestamp');
+      return res.status(401).json({ success: false, error: 'Unauthorized: Webhook timestamp invalid or expired' });
     }
 
     if (!verifyWebhookSignature(signature, rawBody, timestamp)) {
@@ -1492,22 +1629,29 @@ router.post('/webhook', async (req, res) => {
       select: { id: true }
     });
 
-    await prisma.webhookEvent.create({
-      data: {
-        eventKey,
-        paymentTransactionId: txRef?.id || null,
-        cashfreeOrderId: orderId,
-        cashfreePaymentId: String(cfPaymentId),
-        eventType,
-        signatureVerified: true,
-        webhookTimestamp: String(timestamp),
-        processedResult,
-        payloadSummary: {
-          orderAmount: eventData?.data?.order?.order_amount,
-          paymentStatus: eventData?.data?.payment?.payment_status
+    try {
+      await prisma.webhookEvent.create({
+        data: {
+          eventKey,
+          paymentTransactionId: txRef?.id || null,
+          cashfreeOrderId: orderId,
+          cashfreePaymentId: String(cfPaymentId),
+          eventType,
+          signatureVerified: true,
+          webhookTimestamp: String(timestamp),
+          processedResult,
+          payloadSummary: {
+            orderAmount: eventData?.data?.order?.order_amount,
+            paymentStatus: eventData?.data?.payment?.payment_status
+          }
         }
+      });
+    } catch (webhookSaveErr) {
+      if (webhookSaveErr.code === 'P2002') {
+        return res.status(200).json({ received: true, duplicateEvent: true });
       }
-    });
+      throw webhookSaveErr;
+    }
 
     res.status(200).json({ received: true, status: processedResult });
   } catch (error) {
@@ -1528,6 +1672,7 @@ router.get('/admin/settings', protectAdmin, async (req, res, next) => {
       recentPaymentBookings,
       plans,
       subscriptions,
+      totalActiveSubscriptionsCount,
       recentTransactions,
       duplicateAlerts,
       coupons,
@@ -1554,6 +1699,7 @@ router.get('/admin/settings', protectAdmin, async (req, res, next) => {
         orderBy: { createdAt: 'desc' },
         take: 100
       }),
+      prisma.userSubscription.count({ where: { status: 'active' } }),
       prisma.paymentTransaction.findMany({
         include: { paymentOrder: true },
         orderBy: { createdAt: 'desc' },
@@ -1578,7 +1724,7 @@ router.get('/admin/settings', protectAdmin, async (req, res, next) => {
       paidBookings: paidBookingsCount,
       freeBookings: freeBookingsCount,
       totalPaidBookings: paidBookingsCount,
-      totalActiveSubscriptions: subscriptions.filter((s) => s.status === 'active').length,
+      totalActiveSubscriptions: totalActiveSubscriptionsCount,
       pendingPayments: pendingPaymentBookings,
       totalRevenue,
       duplicateAlertsCount: duplicateAlerts.length
@@ -1682,7 +1828,7 @@ router.put('/admin/settings', protectAdmin, async (req, res, next) => {
 
     if (sessionFee !== undefined) {
       const numericFee = Number(sessionFee);
-      if (isNaN(numericFee) || numericFee < 0) {
+      if (!Number.isFinite(numericFee) || numericFee < 0) {
         return res.status(400).json({ success: false, error: 'Session fee must be a valid non-negative number' });
       }
       await prisma.setting.upsert({
@@ -1702,6 +1848,17 @@ router.put('/admin/settings', protectAdmin, async (req, res, next) => {
 
     await invalidateCacheKeys(RedisKeys.settingsCache());
     const updated = await getPaymentSettings({ bypassCache: true });
+
+    await recordAuditLog({
+      actorId: req.admin.id,
+      actorRole: req.admin.role || 'admin',
+      action: 'PAYMENT_SETTINGS_UPDATED',
+      entityType: 'Setting',
+      afterState: updated,
+      ip: getClientIp(req),
+      userAgent: req.headers['user-agent']
+    });
+
     res.status(200).json({
       success: true,
       message: 'Payment settings updated successfully',
@@ -1744,12 +1901,21 @@ router.post('/admin/coupons', protectAdmin, async (req, res, next) => {
       });
     }
 
+    const resolvedType = discountType === 'FLAT' ? 'FLAT' : 'PERCENTAGE';
     const numVal = Number(discountValue);
-    if (isNaN(numVal) || numVal < 1) {
+    if (!Number.isFinite(numVal) || numVal < 1) {
       return res.status(400).json({ success: false, error: 'Discount value must be at least 1.' });
     }
-    if (discountType === 'PERCENTAGE' && numVal > 100) {
+    if (resolvedType === 'PERCENTAGE' && numVal > 100) {
       return res.status(400).json({ success: false, error: 'Percentage discount cannot exceed 100%.' });
+    }
+
+    let parsedExpiresAt = null;
+    if (expiresAt) {
+      parsedExpiresAt = parseValidDate(expiresAt);
+      if (!parsedExpiresAt) {
+        return res.status(400).json({ success: false, error: 'Invalid expiresAt date format.' });
+      }
     }
 
     const existing = await prisma.coupon.findUnique({ where: { code: cleanCode } });
@@ -1761,14 +1927,25 @@ router.post('/admin/coupons', protectAdmin, async (req, res, next) => {
       data: {
         code: cleanCode,
         description: description ? String(description).trim() : '',
-        discountType: discountType === 'FLAT' ? 'FLAT' : 'PERCENTAGE',
+        discountType: resolvedType,
         discountValue: numVal,
         applicableTo: ['ALL', 'SINGLE_SESSION', 'SUBSCRIPTION'].includes(applicableTo) ? applicableTo : 'ALL',
-        maxUses: maxUses && Number(maxUses) > 0 ? Number(maxUses) : null,
-        maxUsesPerUser: maxUsesPerUser !== undefined && Number(maxUsesPerUser) >= 0 ? Number(maxUsesPerUser) : 1,
-        expiresAt: expiresAt ? new Date(expiresAt) : null,
+        maxUses: maxUses && Number(maxUses) > 0 ? Math.floor(Number(maxUses)) : null,
+        maxUsesPerUser: maxUsesPerUser !== undefined && Number(maxUsesPerUser) >= 0 ? Math.floor(Number(maxUsesPerUser)) : 1,
+        expiresAt: parsedExpiresAt,
         isActive: Boolean(isActive)
       }
+    });
+
+    await recordAuditLog({
+      actorId: req.admin.id,
+      actorRole: req.admin.role || 'admin',
+      action: 'COUPON_CREATED',
+      entityType: 'Coupon',
+      entityId: coupon.id,
+      afterState: { code: coupon.code, discountType: coupon.discountType, discountValue: Number(coupon.discountValue) },
+      ip: getClientIp(req),
+      userAgent: req.headers['user-agent']
     });
 
     res.status(201).json({
@@ -1783,18 +1960,57 @@ router.post('/admin/coupons', protectAdmin, async (req, res, next) => {
 
 router.patch('/admin/coupons/:id', protectAdmin, async (req, res, next) => {
   try {
+    const existing = await prisma.coupon.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'Coupon not found' });
+    }
+
     const { isActive, description, discountType, discountValue, applicableTo, maxUses, maxUsesPerUser, expiresAt } = req.body;
     const data = {};
     if (typeof isActive === 'boolean') data.isActive = isActive;
     if (description !== undefined) data.description = String(description).trim();
+    const effectiveType = discountType && ['PERCENTAGE', 'FLAT'].includes(discountType) ? discountType : existing.discountType;
     if (discountType && ['PERCENTAGE', 'FLAT'].includes(discountType)) data.discountType = discountType;
-    if (discountValue !== undefined && Number(discountValue) >= 1) data.discountValue = Number(discountValue);
+
+    if (discountValue !== undefined) {
+      const numVal = Number(discountValue);
+      if (!Number.isFinite(numVal) || numVal < 1) {
+        return res.status(400).json({ success: false, error: 'Discount value must be a valid number >= 1.' });
+      }
+      if (effectiveType === 'PERCENTAGE' && numVal > 100) {
+        return res.status(400).json({ success: false, error: 'Percentage discount cannot exceed 100%.' });
+      }
+      data.discountValue = numVal;
+    } else if (data.discountType === 'PERCENTAGE' && Number(existing.discountValue) > 100) {
+      return res.status(400).json({ success: false, error: 'Percentage discount cannot exceed 100%.' });
+    }
+
     if (applicableTo && ['ALL', 'SINGLE_SESSION', 'SUBSCRIPTION'].includes(applicableTo)) data.applicableTo = applicableTo;
-    if (maxUses !== undefined) data.maxUses = maxUses && Number(maxUses) > 0 ? Number(maxUses) : null;
-    if (maxUsesPerUser !== undefined) data.maxUsesPerUser = Number(maxUsesPerUser) >= 0 ? Number(maxUsesPerUser) : 1;
-    if (expiresAt !== undefined) data.expiresAt = expiresAt ? new Date(expiresAt) : null;
+    if (maxUses !== undefined) data.maxUses = maxUses && Number(maxUses) > 0 ? Math.floor(Number(maxUses)) : null;
+    if (maxUsesPerUser !== undefined) data.maxUsesPerUser = Number(maxUsesPerUser) >= 0 ? Math.floor(Number(maxUsesPerUser)) : 1;
+    if (expiresAt !== undefined) {
+      if (!expiresAt) {
+        data.expiresAt = null;
+      } else {
+        const parsed = parseValidDate(expiresAt);
+        if (!parsed) return res.status(400).json({ success: false, error: 'Invalid expiresAt date.' });
+        data.expiresAt = parsed;
+      }
+    }
 
     const coupon = await prisma.coupon.update({ where: { id: req.params.id }, data });
+
+    await recordAuditLog({
+      actorId: req.admin.id,
+      actorRole: req.admin.role || 'admin',
+      action: 'COUPON_UPDATED',
+      entityType: 'Coupon',
+      entityId: coupon.id,
+      afterState: data,
+      ip: getClientIp(req),
+      userAgent: req.headers['user-agent']
+    });
+
     res.status(200).json({
       success: true,
       message: `Coupon "${coupon.code}" updated.`,
@@ -1811,13 +2027,34 @@ router.patch('/admin/coupons/:id', protectAdmin, async (req, res, next) => {
 router.delete('/admin/coupons/:id', protectAdmin, async (req, res, next) => {
   try {
     const deleted = await prisma.coupon.delete({ where: { id: req.params.id } });
+    await recordAuditLog({
+      actorId: req.admin.id,
+      actorRole: req.admin.role || 'admin',
+      action: 'COUPON_DELETED',
+      entityType: 'Coupon',
+      entityId: deleted.id,
+      beforeState: { code: deleted.code },
+      ip: getClientIp(req),
+      userAgent: req.headers['user-agent']
+    });
     res.status(200).json({ success: true, message: `Coupon "${deleted.code}" deleted.` });
   } catch (error) {
     if (error.code === 'P2025') {
       return res.status(404).json({ success: false, error: 'Coupon not found' });
     }
+    if (error.code === 'P2003') {
+      return res.status(409).json({
+        success: false,
+        error: 'Cannot delete a coupon that has existing redemptions. Deactivate it instead (isActive: false).'
+      });
+    }
     next(error);
   }
 });
+
+router.reconcileOrderPayment = reconcileOrderPayment;
+router.isWebhookTimestampValid = isWebhookTimestampValid;
+router.issueSlotUpdateToken = issueSlotUpdateToken;
+router.verifySlotUpdateToken = verifySlotUpdateToken;
 
 module.exports = router;

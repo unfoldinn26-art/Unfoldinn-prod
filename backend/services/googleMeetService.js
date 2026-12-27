@@ -10,10 +10,28 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+let cachedEncKey = null;
+let cachedEncSecret = null;
+
 function getEncryptionKey() {
   const secret = process.env.GOOGLE_TOKEN_ENCRYPTION_KEY || process.env.JWT_SECRET;
   if (!secret) throw new Error('Set GOOGLE_TOKEN_ENCRYPTION_KEY or JWT_SECRET before storing Google credentials.');
-  return crypto.scryptSync(secret, 'si_google_oauth_aes256_salt_v1', 32);
+  if (cachedEncKey && cachedEncSecret === secret) {
+    return cachedEncKey;
+  }
+  cachedEncKey = crypto.scryptSync(secret, 'si_google_oauth_aes256_salt_v1', 32);
+  cachedEncSecret = secret;
+  return cachedEncKey;
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function encryptSecret(plaintext) {
@@ -58,6 +76,43 @@ function getGoogleOAuthConfig() {
   };
 }
 
+const ALLOWED_REDIRECT_HOSTS = new Set([
+  'unfoldinn.com',
+  'www.unfoldinn.com',
+  'second-innings.in',
+  'www.second-innings.in',
+  'second-innings-indol.vercel.app',
+  'localhost',
+  '127.0.0.1'
+]);
+
+function isAllowedRedirectUri(uri) {
+  try {
+    const parsed = new URL(String(uri || '').trim());
+    const isLocal = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+    if (!isLocal && parsed.protocol !== 'https:') return false;
+    if (isLocal && parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+
+    const allowedHosts = new Set(ALLOWED_REDIRECT_HOSTS);
+    if (process.env.FRONTEND_URL) {
+      try {
+        allowedHosts.add(new URL(process.env.FRONTEND_URL).hostname);
+      } catch (_) {}
+    }
+    if (process.env.GOOGLE_REDIRECT_URI) {
+      try {
+        allowedHosts.add(new URL(process.env.GOOGLE_REDIRECT_URI).hostname);
+      } catch (_) {}
+    }
+
+    if (!allowedHosts.has(parsed.hostname)) return false;
+    if (!parsed.pathname.endsWith('/api/admin/google/callback')) return false;
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 /**
  * Resolve the exact OAuth Redirect URI matching Google Cloud Console registration.
  * - Local dev: http://localhost:5000/api/admin/google/callback
@@ -66,7 +121,13 @@ function getGoogleOAuthConfig() {
 function resolveRedirectUri(req, customRedirectUri) {
   const config = getGoogleOAuthConfig();
   if (customRedirectUri && typeof customRedirectUri === 'string') {
-    return customRedirectUri.trim();
+    const trimmed = customRedirectUri.trim();
+    if (!isAllowedRedirectUri(trimmed)) {
+      const err = new Error('Invalid or unauthorized Google OAuth redirect URI.');
+      err.statusCode = 400;
+      throw err;
+    }
+    return trimmed;
   }
   if (config.explicitRedirectUri) {
     return config.explicitRedirectUri;
@@ -204,28 +265,37 @@ async function handleAdminGoogleCallback({ code, state }) {
   }
 
   const expectedHash = crypto.createHash('sha256').update(String(decoded.nonce)).digest('hex');
-  const hashMatches = crypto.timingSafeEqual(
-    Buffer.from(expectedHash, 'hex'),
-    Buffer.from(integration.pendingOAuthStateHash, 'hex')
-  );
+  const expectedBuf = Buffer.from(expectedHash, 'hex');
+  const storedBuf = Buffer.from(String(integration.pendingOAuthStateHash), 'hex');
+  const hashMatches =
+    expectedBuf.length === storedBuf.length &&
+    expectedBuf.length > 0 &&
+    crypto.timingSafeEqual(expectedBuf, storedBuf);
 
   if (!hashMatches) {
     throw new Error('OAuth state mismatch detected. Request rejected.');
   }
 
-  const redirectUri = decoded.redirectUri || integration.pendingOAuthRedirectUri;
-
-  // Consume nonce immediately to prevent replay
-  await prisma.googleIntegration.update({
-    where: { key: INTEGRATION_KEY },
+  // Atomically consume nonce to prevent replay races
+  const consumed = await prisma.googleIntegration.updateMany({
+    where: {
+      key: INTEGRATION_KEY,
+      pendingOAuthStateHash: expectedHash,
+      pendingOAuthStateExpiresAt: { gt: new Date() }
+    },
     data: {
       pendingOAuthStateHash: null,
       pendingOAuthStateExpiresAt: null
     }
   });
+  if (consumed.count !== 1) {
+    throw new Error('OAuth session already consumed or expired. Please try again.');
+  }
+
+  const redirectUri = decoded.redirectUri || integration.pendingOAuthRedirectUri;
 
   // Exchange authorization code for tokens
-  const tokenResp = await fetch('https://oauth2.googleapis.com/token', {
+  const tokenResp = await fetchWithTimeout('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -255,7 +325,7 @@ async function handleAdminGoogleCallback({ code, state }) {
   let connectedEmail = '';
   let connectedName = '';
   try {
-    const userResp = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+    const userResp = await fetchWithTimeout('https://www.googleapis.com/oauth2/v3/userinfo', {
       headers: { Authorization: `Bearer ${tokenData.access_token}` }
     });
     if (userResp.ok) {
@@ -402,7 +472,12 @@ async function getValidAccessToken() {
     integration.tokenExpiryDate &&
     new Date(integration.tokenExpiryDate).getTime() - Date.now() > 2 * 60 * 1000
   ) {
-    const cachedToken = decryptSecret(integration.accessTokenEncrypted);
+    let cachedToken = null;
+    try {
+      cachedToken = decryptSecret(integration.accessTokenEncrypted);
+    } catch (decErr) {
+      console.warn('[GoogleMeetService] Failed to decrypt cached access token, will refresh:', decErr.message);
+    }
     if (cachedToken) {
       return {
         accessToken: cachedToken,
@@ -430,7 +505,7 @@ async function getValidAccessToken() {
   }
 
   try {
-    const resp = await fetch('https://oauth2.googleapis.com/token', {
+    const resp = await fetchWithTimeout('https://oauth2.googleapis.com/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
@@ -498,11 +573,25 @@ async function getValidAccessToken() {
  * Parse booking's preferredDate and preferredTime into exact start/end Date objects in Asia/Kolkata (+05:30)
  */
 function computeSessionWindow(booking) {
+  const timezone = booking.timezone || 'Asia/Kolkata';
   if (booking.scheduledStartAt && booking.scheduledEndAt) {
-    return { start: new Date(booking.scheduledStartAt), end: new Date(booking.scheduledEndAt) };
+    const startDate = new Date(booking.scheduledStartAt);
+    const endDate = new Date(booking.scheduledEndAt);
+    if (!Number.isNaN(startDate.getTime()) && !Number.isNaN(endDate.getTime())) {
+      const durationMinutes = Math.max(1, Math.round((endDate.getTime() - startDate.getTime()) / 60000));
+      return {
+        start: startDate,
+        end: endDate,
+        startDate,
+        endDate,
+        startIso: startDate.toISOString(),
+        endIso: endDate.toISOString(),
+        timezone,
+        durationMinutes
+      };
+    }
   }
   const durationMinutes = Number(booking.duration) > 0 ? Number(booking.duration) : 45;
-  const timezone = booking.timezone || 'Asia/Kolkata';
 
   // Determine base YYYY-MM-DD in IST
   let datePart = null;
@@ -584,6 +673,8 @@ function computeSessionWindow(booking) {
   const endDate = new Date(startDate.getTime() + durationMinutes * 60 * 1000);
 
   return {
+    start: startDate,
+    end: endDate,
     startDate,
     endDate,
     startIso: startDate.toISOString(),
@@ -754,7 +845,7 @@ async function ensureBookingCalendarAndMeet(bookingDocOrId) {
   // Bounded retry loop for transient 429/5xx errors
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
-      const resp = await fetch(
+      const resp = await fetchWithTimeout(
         `https://www.googleapis.com/calendar/v3/calendars/${calendarId}/events?conferenceDataVersion=1&sendUpdates=all`,
         {
           method: 'POST',
@@ -811,7 +902,7 @@ async function ensureBookingCalendarAndMeet(bookingDocOrId) {
     pollAttempt += 1;
     await sleep(700 * pollAttempt);
     try {
-      const pollResp = await fetch(
+      const pollResp = await fetchWithTimeout(
         `https://www.googleapis.com/calendar/v3/calendars/${calendarId}/events/${encodeURIComponent(
           eventData.id
         )}?conferenceDataVersion=1`,
@@ -896,7 +987,7 @@ async function updateBookingCalendarEvent(bookingDocOrId) {
   const shortRef = `#${bookingId.slice(-6).toUpperCase()}`;
 
   try {
-    const resp = await fetch(
+    const resp = await fetchWithTimeout(
       `https://www.googleapis.com/calendar/v3/calendars/${calendarId}/events/${encodeURIComponent(
         booking.calendarEventId
       )}?conferenceDataVersion=1&sendUpdates=all`,
@@ -988,7 +1079,7 @@ async function cancelBookingCalendarEvent(bookingDocOrId) {
   const calendarId = encodeURIComponent(tokenInfo.calendarId || 'primary');
 
   try {
-    const resp = await fetch(
+    const resp = await fetchWithTimeout(
       `https://www.googleapis.com/calendar/v3/calendars/${calendarId}/events/${encodeURIComponent(
         booking.calendarEventId
       )}?sendUpdates=all`,

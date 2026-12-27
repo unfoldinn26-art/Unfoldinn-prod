@@ -3,15 +3,18 @@ const router = express.Router();
 const { prisma } = require('../config/prisma');
 const { RedisKeys, invalidateCacheKeys } = require('../config/redis');
 const { withId, getDefaultMentorProfileId } = require('../utils/prismaCompat');
-const { sendBookingConfirmationEmails } = require('../services/emailService');
+const { enqueueAndTryDeliver } = require('../services/notificationQueue');
 const { ensureBookingCalendarAndMeet } = require('../services/googleMeetService');
-const {
-  acquireAtomicSlotLock,
-  bindAndConfirmSlotLock,
-  releaseSlotLock
-} = require('../services/slotLockService');
+const { acquireAtomicSlotLock, releaseSlotLock } = require('../services/slotLockService');
+const { recordAuditLog } = require('../services/auditAndConsentService');
 const { protectUser, protectAdmin, optionalAdmin } = require('../middleware/auth');
-const { computeDedupFingerprint } = require('../middleware/security');
+const { computeDedupFingerprint, paymentLimiter, getClientIp } = require('../middleware/security');
+const {
+  parsePagination,
+  parseStrictInt,
+  parseStrictNumber,
+  sanitizeBookingForStudent
+} = require('../utils/validators');
 
 const DEFAULT_PLANS = [
   {
@@ -99,7 +102,10 @@ function formatSub(s) {
   };
 }
 
+let plansBootstrapped = false;
+
 async function ensureDefaultPlans() {
+  if (plansBootstrapped) return;
   const count = await prisma.subscriptionPlan.count();
   if (count === 0) {
     const feeSetting = await prisma.setting.findUnique({ where: { key: 'sessionFee' } });
@@ -114,6 +120,7 @@ async function ensureDefaultPlans() {
       });
     }
   }
+  plansBootstrapped = true;
 }
 
 // @route   GET /api/subscriptions/plans
@@ -145,8 +152,9 @@ router.get('/plans', optionalAdmin, async (req, res, next) => {
 // @route   POST /api/subscriptions/book-with-credit
 // @desc    Book a session instantaneously using 1 active Subscription Credit (Zero gateway checkout)
 // @access  Private (User)
-router.post('/book-with-credit', protectUser, async (req, res, next) => {
+router.post('/book-with-credit', paymentLimiter, protectUser, async (req, res, next) => {
   let acquiredLock = null;
+  let transactionCommitted = false;
   try {
     const user = req.user;
     if (!user.onboardingCompleted || !user.phone) {
@@ -188,13 +196,7 @@ router.post('/book-with-credit', protectUser, async (req, res, next) => {
         success: true,
         duplicatePrevented: true,
         message: 'Session already confirmed!',
-        data: (() => {
-          const safeBooking = { ...existingRecentBooking, _id: existingRecentBooking.id, userId: existingRecentBooking.studentId };
-          delete safeBooking.notes;
-          delete safeBooking.slotUpdateTokenHash;
-          delete safeBooking.calendarLastError;
-          return safeBooking;
-        })()
+        data: { ...sanitizeBookingForStudent(existingRecentBooking), userId: existingRecentBooking.studentId }
       });
     }
 
@@ -226,9 +228,9 @@ router.post('/book-with-credit', protectUser, async (req, res, next) => {
     });
     acquiredLock = slotReservation.lock;
     const slotWindow = slotReservation.slotWindow;
-    const mentorProfileId = await getDefaultMentorProfileId();
+    const mentorProfileId = slotReservation.mentorProfileId || (await getDefaultMentorProfileId());
 
-    // Atomic PostgreSQL transaction: decrement credit, create booking, write ledger entry
+    // Atomic PostgreSQL transaction: decrement credit, create booking, bind SlotLock, write ledger entry
     const { booking: createdBooking, updatedSub } = await prisma.$transaction(async (tx) => {
       const dec = await tx.userSubscription.updateMany({
         where: {
@@ -298,6 +300,17 @@ router.post('/book-with-credit', protectUser, async (req, res, next) => {
         }
       });
 
+      // Bind acquired SlotLock inside the same transaction so it is never detached or lost
+      await tx.slotLock.update({
+        where: { id: String(acquiredLock.id || acquiredLock._id) },
+        data: {
+          bookingId: booking.id,
+          userSubscriptionId: subAfter.id,
+          status: 'confirmed',
+          expiresAt: null
+        }
+      });
+
       await tx.subscriptionCreditLedger.create({
         data: {
           userSubscriptionId: subAfter.id,
@@ -320,26 +333,26 @@ router.post('/book-with-credit', protectUser, async (req, res, next) => {
       return { booking, updatedSub: finalSub };
     });
 
-    await bindAndConfirmSlotLock({
-      lockId: acquiredLock.id || acquiredLock._id,
-      bookingId: createdBooking.id,
-      userSubscriptionId: updatedSub.id,
-      status: 'confirmed'
-    });
+    transactionCommitted = true;
 
     let booking = createdBooking;
-    await ensureBookingCalendarAndMeet({ ...booking, _id: booking.id, userId: booking.studentId });
-    booking = await prisma.booking.findUnique({ where: { id: booking.id } });
+    await ensureBookingCalendarAndMeet({ ...booking, _id: booking.id, userId: booking.studentId }).catch((err) =>
+      console.warn('[Subscriptions] Calendar/Meet sync notice:', err.message)
+    );
+    booking = (await prisma.booking.findUnique({ where: { id: booking.id } })) || createdBooking;
 
-    const formattedBooking = { ...booking, _id: booking.id, userId: booking.studentId };
-    sendBookingConfirmationEmails(formattedBooking, {
-      stage: 'confirmed'
-    }).catch((err) => console.warn('[Subscriptions] Async email notice:', err.message));
+    const safeBooking = { ...sanitizeBookingForStudent(booking), userId: booking.studentId };
+    await enqueueAndTryDeliver({
+      idempotencyKey: `booking_confirmed_credit:${booking.id}`,
+      jobType: 'BOOKING_CONFIRMED',
+      recipient: booking.email || process.env.ADMIN_NOTIFICATION_EMAIL || 'unfoldinn26@gmail.com',
+      payload: { booking: safeBooking, stage: 'confirmed' }
+    }).catch((err) => console.warn('[Subscriptions] Notification queue notice:', err.message));
 
     res.status(201).json({
       success: true,
       message: `Session #${booking.sessionNumber} confirmed using 1 credit from your ${updatedSub.planName}!`,
-      data: formattedBooking,
+      data: safeBooking,
       subscription: formatSub(updatedSub),
       emailNotifications: {
         userNotified: true,
@@ -347,7 +360,8 @@ router.post('/book-with-credit', protectUser, async (req, res, next) => {
       }
     });
   } catch (error) {
-    if (acquiredLock) {
+    // Only release the lock if the booking transaction did NOT commit
+    if (acquiredLock && !transactionCommitted) {
       await releaseSlotLock({ lockId: acquiredLock.id || acquiredLock._id });
     }
     if (error.statusCode) {
@@ -387,6 +401,42 @@ router.put('/plans/:id', protectAdmin, async (req, res, next) => {
       }
     }
 
+    if (updates.price !== undefined) {
+      const price = parseStrictNumber(updates.price, { min: 1, max: 500000 });
+      if (price === null) {
+        return res.status(400).json({ success: false, error: 'Plan price must be a positive number (>= 1).' });
+      }
+      updates.price = price;
+    }
+    if (updates.originalPrice !== undefined && updates.originalPrice !== null) {
+      const orig = parseStrictNumber(updates.originalPrice, { min: 0, max: 500000 });
+      if (orig === null) {
+        return res.status(400).json({ success: false, error: 'Original price must be a non-negative number.' });
+      }
+      updates.originalPrice = orig;
+    }
+    if (updates.sessionsCount !== undefined) {
+      const sc = parseStrictInt(updates.sessionsCount, { min: 1, max: 200 });
+      if (sc === null) {
+        return res.status(400).json({ success: false, error: 'sessionsCount must be a positive integer.' });
+      }
+      updates.sessionsCount = sc;
+    }
+    if (updates.durationDays !== undefined) {
+      const dd = parseStrictInt(updates.durationDays, { min: 1, max: 730 });
+      if (dd === null) {
+        return res.status(400).json({ success: false, error: 'durationDays must be a positive integer.' });
+      }
+      updates.durationDays = dd;
+    }
+    if (updates.sortOrder !== undefined) {
+      const so = parseStrictInt(updates.sortOrder, { min: 0, max: 1000 });
+      if (so === null) {
+        return res.status(400).json({ success: false, error: 'sortOrder must be a non-negative integer.' });
+      }
+      updates.sortOrder = so;
+    }
+
     const plan = await prisma.subscriptionPlan.update({
       where: { id: req.params.id },
       data: updates
@@ -400,6 +450,17 @@ router.put('/plans/:id', protectAdmin, async (req, res, next) => {
       });
       await invalidateCacheKeys(RedisKeys.settingsCache());
     }
+
+    await recordAuditLog({
+      actorId: req.admin.id,
+      actorRole: req.admin.role || 'admin',
+      action: 'SUBSCRIPTION_PLAN_UPDATED',
+      entityType: 'SubscriptionPlan',
+      entityId: plan.id,
+      afterState: updates,
+      ip: getClientIp(req),
+      userAgent: req.headers['user-agent']
+    });
 
     res.status(200).json({
       success: true,
@@ -415,23 +476,28 @@ router.put('/plans/:id', protectAdmin, async (req, res, next) => {
 });
 
 // @route   GET /api/subscriptions/admin/all
-// @desc    Get all user subscriptions & credit ledgers (Admin)
+// @desc    Get all user subscriptions & credit ledgers (Admin, paginated)
 // @access  Private (Admin)
 router.get('/admin/all', protectAdmin, async (req, res, next) => {
   try {
-    const subscriptions = await prisma.userSubscription.findMany({
-      include: {
-        user: {
-          select: { id: true, name: true, email: true, phone: true, city: true, institutionOrOrg: true, whereCurrently: true }
+    const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 200 });
+    const [total, subscriptions] = await Promise.all([
+      prisma.userSubscription.count(),
+      prisma.userSubscription.findMany({
+        include: {
+          user: {
+            select: { id: true, name: true, email: true, phone: true, city: true, institutionOrOrg: true, whereCurrently: true }
+          },
+          creditLedger: {
+            orderBy: { timestamp: 'desc' },
+            take: 20
+          }
         },
-        creditLedger: {
-          orderBy: { timestamp: 'desc' },
-          take: 20
-        }
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 200
-    });
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit
+      })
+    ]);
 
     const formatted = subscriptions.map((s) => ({
       ...formatSub(s),
@@ -441,6 +507,9 @@ router.get('/admin/all', protectAdmin, async (req, res, next) => {
     res.status(200).json({
       success: true,
       count: formatted.length,
+      total,
+      page,
+      limit,
       data: formatted
     });
   } catch (error) {
