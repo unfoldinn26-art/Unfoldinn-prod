@@ -3,17 +3,19 @@
 import { useState, useEffect, useRef } from 'react';
 import { ArrowRight, Mail, User, ShieldCheck, Lock } from 'lucide-react';
 import GoogleSignInButton from './GoogleSignInButton';
+import AppleSignInButton from './AppleSignInButton';
 import Captcha from './Captcha';
 import HoneypotField from './HoneypotField';
 import { useUserAuth } from '../context/UserAuthContext';
 
 /**
  * Editorial Auth Card (Sign-In & Sign-Up)
- * Supports Google Sign-In, Passwordless 6-digit Email OTP, AND Password Sign-In (so legacy password accounts are never locked out).
+ * Supports Google Sign-In, Apple Sign-In, Passwordless 6-digit Email OTP, AND Password Sign-In (so legacy password accounts are never locked out).
  */
 export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'login' }) {
   const {
     loginWithGoogle,
+    loginWithApple,
     loginWithEmail,
     requestEmailOtp,
     verifyEmailOtpAndLogin
@@ -58,6 +60,19 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
       onAuthenticated?.(res);
     } catch (err) {
       setError(err.message || 'Failed to sign in with Google');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAppleSuccess = async (payload) => {
+    setError('');
+    setSubmitting(true);
+    try {
+      const res = await loginWithApple(payload);
+      onAuthenticated?.(res);
+    } catch (err) {
+      setError(err.message || 'Failed to sign in with Apple');
     } finally {
       setSubmitting(false);
     }
@@ -243,14 +258,25 @@ export default function InteractiveAuthCards({ onAuthenticated, defaultMode = 'l
               </button>
             </div>
 
-            <GoogleSignInButton
-              onSuccess={handleGoogleSuccess}
-              onError={(msg) => setError(msg)}
-              onFallbackClick={() => {
-                setError('Google sign-in is unavailable right now — please use your email below.');
-                emailInputRef.current?.focus();
-              }}
-            />
+            <div className="space-y-2.5">
+              <GoogleSignInButton
+                onSuccess={handleGoogleSuccess}
+                onError={(msg) => setError(msg)}
+                onFallbackClick={() => {
+                  setError('Google sign-in is unavailable right now — please use your email below.');
+                  emailInputRef.current?.focus();
+                }}
+              />
+              <AppleSignInButton
+                disabled={submitting}
+                onSuccess={handleAppleSuccess}
+                onError={(msg) => setError(msg)}
+                onFallbackClick={() => {
+                  setError('Apple sign-in is not configured yet — please use Google or your email below.');
+                  emailInputRef.current?.focus();
+                }}
+              />
+            </div>
 
             <div className="relative flex items-center justify-center">
               <div className="w-full h-px bg-line" />

@@ -4,6 +4,7 @@ import { createContext, useContext, useState, useEffect, useCallback, useMemo } 
 import {
   getCurrentUserProfile,
   googleAuthLogin,
+  appleAuthLogin,
   logoutUserAccount,
   sendEmailVerificationOtp,
   verifyEmailVerificationOtp,
@@ -67,6 +68,15 @@ export function UserAuthProvider({ children }) {
   const loginWithGoogle = useCallback(
     async ({ credential, accessToken }) => {
       const res = await googleAuthLogin({ credential, accessToken });
+      applyAuthPayload(res);
+      return res;
+    },
+    [applyAuthPayload]
+  );
+
+  const loginWithApple = useCallback(
+    async ({ identityToken, authorizationCode, user: appleUser, nonce }) => {
+      const res = await appleAuthLogin({ identityToken, authorizationCode, user: appleUser, nonce });
       applyAuthPayload(res);
       return res;
     },
@@ -144,6 +154,7 @@ export function UserAuthProvider({ children }) {
       isAuthenticated: Boolean(user),
       isOnboarded: Boolean(user?.onboardingCompleted),
       loginWithGoogle,
+      loginWithApple,
       requestEmailOtp,
       verifyEmailOtpAndLogin,
       loginWithEmail,
@@ -161,6 +172,7 @@ export function UserAuthProvider({ children }) {
       sessionCount,
       loading,
       loginWithGoogle,
+      loginWithApple,
       requestEmailOtp,
       verifyEmailOtpAndLogin,
       loginWithEmail,

@@ -94,6 +94,13 @@ export async function googleAuthLogin({ credential, accessToken }) {
   });
 }
 
+export async function appleAuthLogin({ identityToken, authorizationCode, user, nonce }) {
+  return fetchAPI('/auth/apple', {
+    method: 'POST',
+    body: JSON.stringify({ identityToken, authorizationCode, user, nonce })
+  });
+}
+
 export async function logoutUserAccount() {
   return fetchAPI('/auth/logout', { method: 'POST' });
 }

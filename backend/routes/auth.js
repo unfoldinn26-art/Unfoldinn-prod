@@ -237,6 +237,195 @@ router.post('/google', authLimiter, async (req, res) => {
   }
 });
 
+let cachedAppleKeys = null;
+let cachedAppleKeysAt = 0;
+const APPLE_JWKS_TTL_MS = 60 * 60 * 1000;
+
+async function fetchAppleJwks(forceRefresh = false) {
+  if (!forceRefresh && cachedAppleKeys && Date.now() - cachedAppleKeysAt < APPLE_JWKS_TTL_MS) {
+    return cachedAppleKeys;
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const resp = await fetch('https://appleid.apple.com/auth/keys', { signal: controller.signal });
+    if (!resp.ok) {
+      throw new Error('Failed to fetch Apple public signing keys');
+    }
+    const data = await resp.json();
+    if (!Array.isArray(data?.keys) || data.keys.length === 0) {
+      throw new Error('Apple JWKS response was empty');
+    }
+    cachedAppleKeys = data.keys;
+    cachedAppleKeysAt = Date.now();
+    return cachedAppleKeys;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function getAllowedAppleAudiences() {
+  const raw = [
+    process.env.APPLE_CLIENT_ID || '',
+    process.env.APPLE_ALLOWED_AUDIENCES || ''
+  ]
+    .join(',')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return Array.from(new Set(raw));
+}
+
+async function verifyAppleCredential({ identityToken, nonce, user: appleUserPayload }) {
+  if (!identityToken || typeof identityToken !== 'string') {
+    throw new Error('An Apple identity token is required');
+  }
+
+  const audiences = getAllowedAppleAudiences();
+  if (audiences.length === 0) {
+    throw new Error('Apple Sign-In is not configured on the server (APPLE_CLIENT_ID missing)');
+  }
+
+  const decodedComplete = jwt.decode(identityToken, { complete: true });
+  const kid = decodedComplete?.header?.kid;
+  const alg = decodedComplete?.header?.alg;
+  if (!kid || alg !== 'RS256') {
+    throw new Error('Invalid Apple identity token header');
+  }
+
+  let keys = await fetchAppleJwks(false);
+  let jwk = keys.find((k) => k.kid === kid && k.alg === 'RS256');
+  if (!jwk) {
+    keys = await fetchAppleJwks(true);
+    jwk = keys.find((k) => k.kid === kid && k.alg === 'RS256');
+  }
+  if (!jwk) {
+    throw new Error('Matching Apple signing key not found');
+  }
+
+  const publicKey = crypto.createPublicKey({ key: jwk, format: 'jwk' });
+  const payload = jwt.verify(identityToken, publicKey, {
+    algorithms: ['RS256'],
+    issuer: 'https://appleid.apple.com',
+    audience: audiences.length === 1 ? audiences[0] : audiences
+  });
+
+  if (!payload?.sub) {
+    throw new Error('Apple identity token missing subject identifier');
+  }
+
+  if (nonce) {
+    const expectedHashed = crypto.createHash('sha256').update(String(nonce)).digest('hex');
+    if (payload.nonce !== expectedHashed && payload.nonce !== String(nonce)) {
+      throw new Error('Apple identity token nonce mismatch');
+    }
+  }
+
+  if (payload.email && (payload.email_verified === false || payload.email_verified === 'false')) {
+    throw new Error('Apple account email is not verified');
+  }
+
+  const rawEmail = payload.email || appleUserPayload?.email || '';
+  const email = rawEmail ? String(rawEmail).trim().toLowerCase() : '';
+  const firstName = appleUserPayload?.name?.firstName ? String(appleUserPayload.name.firstName).trim() : '';
+  const lastName = appleUserPayload?.name?.lastName ? String(appleUserPayload.name.lastName).trim() : '';
+  const combinedName = [firstName, lastName].filter(Boolean).join(' ').trim();
+
+  return {
+    appleId: String(payload.sub),
+    email,
+    name: combinedName || (email ? email.split('@')[0] : 'Unfoldinn Member')
+  };
+}
+
+// @route   POST /api/auth/apple
+// @desc    Sign in or sign up with Sign in with Apple
+// @access  Public
+router.post('/apple', authLimiter, async (req, res) => {
+  try {
+    const { identityToken, credential, idToken, nonce, user: appleUserPayload } = req.body || {};
+    const tokenString = identityToken || idToken || credential;
+    const appleProfile = await verifyAppleCredential({
+      identityToken: tokenString,
+      nonce,
+      user: appleUserPayload
+    });
+
+    const orClauses = [{ appleId: appleProfile.appleId }];
+    if (appleProfile.email) {
+      orClauses.push({ email: appleProfile.email });
+    }
+
+    let user = await prisma.user.findFirst({
+      where: { OR: orClauses }
+    });
+
+    if (!user) {
+      if (!appleProfile.email) {
+        return res.status(400).json({
+          success: false,
+          error: 'Apple did not share an email address for your new account. Please allow email sharing or sign in with Google or Email.'
+        });
+      }
+
+      user = await prisma.user.create({
+        data: {
+          appleId: appleProfile.appleId,
+          email: appleProfile.email,
+          name: appleProfile.name,
+          avatar: '',
+          authProvider: 'apple',
+          onboardingCompleted: false,
+          lastLoginAt: new Date()
+        }
+      });
+      sendWelcomeEmail(sanitizeUser(user)).catch((err) =>
+        console.error('[Auth] Welcome email warning:', err.message)
+      );
+    } else {
+      if (!user.isActive || user.deletedAt) {
+        return res.status(403).json({
+          success: false,
+          error: 'This account is inactive or has been deleted.'
+        });
+      }
+      if (isAccountLocked(user)) {
+        return res.status(423).json({
+          success: false,
+          error: 'Your account is temporarily locked due to security checks. Please try again later.'
+        });
+      }
+      const updateData = { lastLoginAt: new Date() };
+      if (!user.appleId) updateData.appleId = appleProfile.appleId;
+      if (appleProfile.name && (!user.name || user.name === 'Unfoldinn Member') && appleProfile.name !== 'Unfoldinn Member') {
+        updateData.name = appleProfile.name;
+      }
+      if (user.authProvider && user.authProvider !== 'apple' && user.authProvider !== 'both') {
+        updateData.authProvider = 'both';
+      }
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: updateData
+      });
+    }
+
+    const subSummary = await getUserSubscriptionSummary(user.id);
+    const token = generateUserToken(user.id, user.tokenVersion || 0);
+
+    res.status(200).json({
+      success: true,
+      token,
+      user: sanitizeUser(user),
+      ...subSummary
+    });
+  } catch (error) {
+    return res.status(401).json({
+      success: false,
+      error: error.message || 'Apple authentication failed'
+    });
+  }
+});
+
 // @route   POST /api/auth/email/send-otp
 // @desc    Send 6-digit Email OTP verification code for email login/signup (anti-enumeration safe)
 // @access  Public (Rate-limited)
