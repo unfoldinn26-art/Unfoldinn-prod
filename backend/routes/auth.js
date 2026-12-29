@@ -230,6 +230,9 @@ router.post('/google', authLimiter, async (req, res) => {
       ...subSummary
     });
   } catch (error) {
+    if (error?.name?.startsWith('Prisma') || String(error?.code || '').startsWith('P')) {
+      return next(error);
+    }
     return res.status(401).json({
       success: false,
       error: error.message || 'Google authentication failed'
@@ -419,6 +422,9 @@ router.post('/apple', authLimiter, async (req, res) => {
       ...subSummary
     });
   } catch (error) {
+    if (error?.name?.startsWith('Prisma') || String(error?.code || '').startsWith('P')) {
+      return next(error);
+    }
     return res.status(401).json({
       success: false,
       error: error.message || 'Apple authentication failed'

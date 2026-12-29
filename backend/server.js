@@ -124,6 +124,17 @@ app.use(ipJailCheckMiddleware);
 // Enforce server-to-server shared secret key (INTERNAL_API_SECRET)
 app.use(requireInternalApiKeyMiddleware);
 
+// Ensure newly introduced columns (e.g. users.appleId) exist in Neon on cold start
+app.use(async (req, res, next) => {
+  try {
+    const { ensureRuntimeSchemaColumns } = require('./config/prisma');
+    await ensureRuntimeSchemaColumns();
+  } catch (_) {
+    // Non-fatal: handled downstream if DB is unreachable
+  }
+  next();
+});
+
 // Health Check Route
 app.get('/api/health', async (req, res) => {
   const { prisma } = require('./config/prisma');

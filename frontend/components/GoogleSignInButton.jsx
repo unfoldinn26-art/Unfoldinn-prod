@@ -49,7 +49,7 @@ export default function GoogleSignInButton({
         });
 
         const availableWidth = outerRef.current?.clientWidth || 320;
-        const buttonWidth = Math.max(200, Math.min(340, Math.floor(availableWidth)));
+        const buttonWidth = Math.max(200, Math.min(400, Math.floor(availableWidth)));
 
         buttonContainerRef.current.innerHTML = '';
         window.google.accounts.id.renderButton(buttonContainerRef.current, {
@@ -57,7 +57,7 @@ export default function GoogleSignInButton({
           size: 'large',
           width: buttonWidth,
           text: 'continue_with',
-          shape: 'pill'
+          shape: 'rectangular'
         });
         setGsiReady(true);
         setScriptFailed(false);
@@ -116,9 +116,19 @@ export default function GoogleSignInButton({
     return (
       <div ref={outerRef} className="w-full flex flex-col items-center">
         <div
-          ref={buttonContainerRef}
-          className="min-h-[44px] flex justify-center w-full [&_iframe]:!rounded-full [&_iframe]:!bg-transparent overflow-hidden"
-        />
+          className={`w-full flex justify-center overflow-hidden rounded-full border transition-colors ${
+            gsiReady
+              ? isDark
+                ? 'h-[40px] bg-[#131314] border-white/15'
+                : 'h-[40px] bg-white border-slate-200/80'
+              : 'h-0 opacity-0 pointer-events-none border-transparent'
+          }`}
+        >
+          <div
+            ref={buttonContainerRef}
+            className="flex justify-center items-center w-full h-[40px] overflow-hidden [&_iframe]:!m-0 [&_iframe]:!bg-transparent"
+          />
+        </div>
         {!gsiReady && (
           <button
             type="button"

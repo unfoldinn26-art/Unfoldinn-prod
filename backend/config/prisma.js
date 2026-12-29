@@ -111,9 +111,37 @@ function toApiResponse(val) {
   return val;
 }
 
+let runtimeSchemaReadyPromise = null;
+
+/**
+ * Idempotently ensure recently added optional columns/indexes exist in Neon PostgreSQL
+ * so serverless deployments never fail with P2022 if `prisma db push` has not been run manually.
+ */
+async function ensureRuntimeSchemaColumns() {
+  if (!process.env.DATABASE_URL) return;
+  if (runtimeSchemaReadyPromise) return runtimeSchemaReadyPromise;
+
+  runtimeSchemaReadyPromise = (async () => {
+    try {
+      await prisma.$executeRawUnsafe(
+        `ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "appleId" TEXT;`
+      );
+      await prisma.$executeRawUnsafe(
+        `CREATE UNIQUE INDEX IF NOT EXISTS "users_appleId_key" ON "users"("appleId");`
+      );
+    } catch (err) {
+      runtimeSchemaReadyPromise = null;
+      console.warn('[PostgreSQL Runtime Schema Sync]:', err.message);
+    }
+  })();
+
+  return runtimeSchemaReadyPromise;
+}
+
 module.exports = {
   prisma,
   Prisma,
   ensurePostgresEngineConstraints,
+  ensureRuntimeSchemaColumns,
   toApiResponse
 };

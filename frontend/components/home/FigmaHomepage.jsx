@@ -274,8 +274,8 @@ function ClarityPromptButton({ item, active, onActivate, reducedMotion }) {
         onMouseEnter={onActivate}
         className={`group relative flex min-h-[68px] sm:min-h-[84px] w-full items-center justify-between rounded-[15px] border px-4 py-3 sm:px-5 sm:py-4 transition-all duration-500 sm:h-[93px] sm:px-[29px] ${
           active
-            ? 'border-[#e39a5d] bg-[linear-gradient(120deg,#ffffff_0%,#fffaf0_55%,rgba(255,231,154,0.42)_100%)] shadow-[0_12px_28px_-6px_rgba(227,154,93,0.18)] dark:border-[#f6b47d] dark:bg-[#241f35]'
-            : 'border-[#e5dfef] bg-white hover:border-[#e39a5d]/80 hover:bg-[linear-gradient(120deg,#ffffff_0%,#fffaf0_55%,rgba(255,231,154,0.38)_100%)] dark:border-[#4b4268] dark:bg-[#1d192b]'
+            ? 'border-[#e39a5d] bg-[linear-gradient(120deg,#ffffff_0%,#fffaf0_55%,rgba(255,231,154,0.42)_100%)] shadow-[0_12px_28px_-6px_rgba(227,154,93,0.18)] dark:border-[#f6b47d] dark:bg-[linear-gradient(120deg,#26203a_0%,#2d2438_58%,rgba(246,180,125,0.22)_100%)] dark:shadow-[0_12px_28px_-6px_rgba(0,0,0,0.45)]'
+            : 'border-[#e5dfef] bg-white hover:border-[#e39a5d]/80 hover:bg-[linear-gradient(120deg,#ffffff_0%,#fffaf0_55%,rgba(255,231,154,0.38)_100%)] dark:border-[#4b4268] dark:bg-[#1d192b] dark:hover:border-[#f6b47d]/70 dark:hover:bg-[linear-gradient(120deg,#241f36_0%,#2b2338_58%,rgba(246,180,125,0.18)_100%)]'
         }`}
       >
         <div className="pr-3">
@@ -720,16 +720,10 @@ export default function FigmaHomepage() {
           <div className="grid grid-cols-1 gap-8 md:grid-cols-3 md:gap-12">
             {KEY_FEATURES.map((feat) => (
               <div key={feat.title} className="flex items-start gap-3.5">
-                <div className="relative mt-0.5 flex h-[30px] w-[30px] shrink-0 items-center justify-center">
-                  <img loading="lazy" decoding="async"
-                    src={feat.iconOuter}
-                    alt=""
-                    width={feat.iconOuterW}
-                    height={feat.iconOuterH}
-                    aria-hidden="true"
-                    className="absolute"
-                  />
-                  <img loading="lazy" decoding="async"
+                <div className="relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#e5dfef] bg-[#f5f0ff]/90 dark:border-[#4b4268] dark:bg-[#26203a]">
+                  <img
+                    loading="lazy"
+                    decoding="async"
                     src={feat.iconInner}
                     alt=""
                     width={feat.iconInnerW}
