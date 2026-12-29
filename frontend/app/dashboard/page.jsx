@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { motion } from 'framer-motion';
 import {
   Calendar,
   Clock,
@@ -405,64 +406,136 @@ function MenteeDashboardContent() {
           </div>
         )}
 
-        {/* Swiss Hairline Key Metrics Strip (No Nested Cards) */}
+        {/* Elevated Interactive KPI Cards */}
         <section aria-label="Mentoring overview" className="mb-6">
-          <div className="hairline-grid grid-cols-1 sm:grid-cols-3 rounded-2xl overflow-hidden shadow-sm">
-            <div className="bg-white p-4 sm:p-5 flex items-baseline justify-between gap-3">
-              <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
-                  Mentoring Sessions
-                </p>
-                <p className="font-wix-display text-2xl sm:text-3xl font-semibold text-ink mt-1 tabular-nums">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Card 1: Mentoring Sessions */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('sessions')}
+              onPointerMove={(e) => {
+                if (e.pointerType === 'touch') return;
+                const r = e.currentTarget.getBoundingClientRect();
+                e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`);
+                e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`);
+              }}
+              className="spotlight-card group text-left rounded-2xl border border-line dark:border-white/10 bg-white dark:bg-[#1a1628] p-5 shadow-sm hover:border-[#D97724]/50 dark:hover:border-[#f6b47d]/45 flex flex-col justify-between gap-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f5f0ff] dark:bg-[#2a2342] text-[#765c9c] dark:text-[#c7b1ea]">
+                    <Calendar className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted dark:text-[#b4acc6]">
+                    Mentoring Sessions
+                  </span>
+                </div>
+                <span className="rounded-full bg-paper-2 dark:bg-white/5 border border-line/60 dark:border-white/10 px-2.5 py-0.5 text-[11px] font-medium text-ink-2 dark:text-[#d7d1e4] tabular-nums">
+                  {completedCount} completed
+                </span>
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="font-wix-display text-3xl font-semibold text-ink dark:text-white tabular-nums leading-none">
                   {sessions.length}
                 </p>
+                <span className="text-xs font-medium text-muted dark:text-[#b4acc6] group-hover:text-ink dark:group-hover:text-white transition-colors">
+                  View history →
+                </span>
               </div>
-              <span className="text-xs font-medium text-ink-2 tabular-nums">
-                {completedCount} completed
-              </span>
-            </div>
+            </button>
 
-            <div className="bg-white p-4 sm:p-5 flex items-baseline justify-between gap-3">
-              <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
-                  Session Credits
-                </p>
-                <p className="font-wix-display text-2xl sm:text-3xl font-semibold text-sprout-deep mt-1 tabular-nums">
+            {/* Card 2: Session Credits */}
+            <button
+              type="button"
+              onClick={() => (remainingCredits > 0 ? router.push('/book') : setActiveTab('plans'))}
+              onPointerMove={(e) => {
+                if (e.pointerType === 'touch') return;
+                const r = e.currentTarget.getBoundingClientRect();
+                e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`);
+                e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`);
+              }}
+              className="spotlight-card group text-left rounded-2xl border border-line dark:border-white/10 bg-white dark:bg-[#1a1628] p-5 shadow-sm hover:border-[#D97724]/50 dark:hover:border-[#f6b47d]/45 flex flex-col justify-between gap-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sprout-soft dark:bg-emerald-500/15 text-sprout-deep dark:text-emerald-300">
+                    <Layers className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted dark:text-[#b4acc6]">
+                    Session Credits
+                  </span>
+                </div>
+                <span className="rounded-full bg-paper-2 dark:bg-white/5 border border-line/60 dark:border-white/10 px-2.5 py-0.5 text-[11px] font-medium text-ink-2 dark:text-[#d7d1e4] truncate max-w-[140px]">
+                  {activeSubscription ? activeSubscription.planName : 'Pay-per-session'}
+                </span>
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <p
+                  className={`font-wix-display text-3xl font-semibold tabular-nums leading-none ${
+                    remainingCredits > 0
+                      ? 'text-sprout-deep dark:text-emerald-300'
+                      : 'text-ink dark:text-white'
+                  }`}
+                >
                   {remainingCredits}
                 </p>
+                <span className="text-xs font-medium text-muted dark:text-[#b4acc6] group-hover:text-ink dark:group-hover:text-white transition-colors">
+                  {remainingCredits > 0 ? 'Redeem now →' : 'Add credits →'}
+                </span>
               </div>
-              <span className="text-xs font-medium text-ink-2 text-right truncate max-w-[160px]">
-                {activeSubscription ? activeSubscription.planName : 'Pay-per-session'}
-              </span>
-            </div>
+            </button>
 
-            <div className="bg-white p-4 sm:p-5 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
-                  Mentorship Plan
-                </p>
-                <p className="text-sm font-medium text-ink mt-1.5 truncate">
-                  {activeSubscription
-                    ? `Active until ${formatIstShortDate(activeSubscription.expiresAt)}`
-                    : '4 Sessions / Month available'}
-                </p>
+            {/* Card 3: Mentorship Plan */}
+            <div
+              onPointerMove={(e) => {
+                if (e.pointerType === 'touch') return;
+                const r = e.currentTarget.getBoundingClientRect();
+                e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`);
+                e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`);
+              }}
+              className="spotlight-card rounded-2xl border border-line dark:border-white/10 bg-white dark:bg-[#1a1628] p-5 shadow-sm hover:border-[#D97724]/50 dark:hover:border-[#f6b47d]/45 flex flex-col justify-between gap-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-100/80 dark:bg-[#D97724]/20 text-[#B56727] dark:text-[#f6b47d]">
+                    <Star className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted dark:text-[#b4acc6]">
+                    Mentorship Plan
+                  </span>
+                </div>
+                <span className="rounded-full bg-amber-100/80 dark:bg-[#D97724]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#9A4E10] dark:text-[#f6b47d]">
+                  {activeSubscription ? 'Active' : 'Popular'}
+                </span>
               </div>
-              {activeSubscription ? (
-                <Link
-                  href="/book"
-                  className="inline-flex min-h-[44px] items-center text-xs font-semibold text-signal-deep hover:underline shrink-0"
-                >
-                  Use Credit →
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('plans')}
-                  className="inline-flex min-h-[44px] items-center text-xs font-semibold text-signal-deep hover:underline shrink-0"
-                >
-                  View Plans →
-                </button>
-              )}
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-wix-display text-base font-semibold text-ink dark:text-white truncate">
+                    {activeSubscription ? activeSubscription.planName : '4 Sessions / Month'}
+                  </p>
+                  <p className="text-[11px] text-muted dark:text-[#b4acc6] truncate mt-0.5">
+                    {activeSubscription
+                      ? `Valid until ${formatIstShortDate(activeSubscription.expiresAt)}`
+                      : 'Structured monthly guidance'}
+                  </p>
+                </div>
+                {activeSubscription ? (
+                  <Link
+                    href="/book"
+                    className="inline-flex items-center gap-1 rounded-full bg-[#29253a] dark:bg-[#f6b47d] px-3.5 py-1.5 text-xs font-semibold text-white dark:text-[#1e1b2e] hover:opacity-90 transition-opacity shrink-0"
+                  >
+                    Use Credit →
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('plans')}
+                    className="inline-flex items-center gap-1 rounded-full bg-amber-100/90 dark:bg-[#f6b47d]/20 border border-[#D97724]/30 dark:border-[#f6b47d]/35 px-3.5 py-1.5 text-xs font-semibold text-[#9A4E10] dark:text-[#f6b47d] hover:bg-amber-200/80 dark:hover:bg-[#f6b47d]/30 transition-colors shrink-0"
+                  >
+                    View Plans →
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </section>
@@ -504,11 +577,11 @@ function MenteeDashboardContent() {
           </section>
         )}
 
-        {/* Accessible Workspace Tabs */}
+        {/* Accessible Workspace Tabs — Segmented Pill Rail with Sliding Indicator */}
         <div
           role="tablist"
           aria-label="Mentee dashboard sections"
-          className="flex items-center gap-1 border-b border-line mb-6 overflow-x-auto no-scrollbar"
+          className="mb-6 flex items-center gap-1 rounded-2xl border border-line/80 dark:border-white/10 bg-white/85 dark:bg-[#181426] p-1.5 shadow-sm overflow-x-auto no-scrollbar"
         >
           {tabs.map((tab, idx) => {
             const Icon = tab.icon;
@@ -527,25 +600,36 @@ function MenteeDashboardContent() {
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
                 onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                className={`inline-flex min-h-[44px] items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap ${
+                className={`relative inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   active
-                    ? 'border-ink text-ink'
-                    : 'border-transparent text-muted hover:text-ink'
+                    ? 'text-white dark:text-[#1e1b2e]'
+                    : 'text-muted hover:text-ink dark:text-[#b4acc6] dark:hover:text-white'
                 }`}
               >
+                {active && (
+                  <motion.span
+                    layoutId="dashboard-active-tab"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-xl bg-[#29253a] dark:bg-[#f6b47d] shadow-sm"
+                  />
+                )}
                 <Icon
-                  className={`w-4 h-4 ${active ? 'text-signal-deep' : 'text-muted'}`}
+                  className={`relative z-10 w-4 h-4 transition-colors ${
+                    active ? 'text-[#f6b47d] dark:text-[#1e1b2e]' : 'text-muted dark:text-[#988fb0]'
+                  }`}
                   aria-hidden="true"
                 />
-                <span>{tab.label}</span>
+                <span className="relative z-10">{tab.label}</span>
                 {tab.count !== null && tab.count > 0 && (
                   <span
-                    className={`px-1.5 py-0.5 rounded-full font-mono text-[10px] leading-none tabular-nums ${
+                    className={`relative z-10 px-1.5 py-0.5 rounded-full font-mono text-[10px] leading-none tabular-nums ${
                       tab.highlightCount
-                        ? 'bg-signal-soft text-signal-deep font-bold'
+                        ? active
+                          ? 'bg-white/20 text-white dark:bg-[#1e1b2e]/20 dark:text-[#1e1b2e] font-bold'
+                          : 'bg-signal-soft dark:bg-[#D97724]/25 text-signal-deep dark:text-[#f6b47d] font-bold'
                         : active
-                        ? 'bg-ink text-paper'
-                        : 'bg-paper-2 text-ink-2'
+                        ? 'bg-white/20 text-white dark:bg-[#1e1b2e]/20 dark:text-[#1e1b2e]'
+                        : 'bg-paper-2 dark:bg-white/10 text-ink-2 dark:text-[#d7d1e4]'
                     }`}
                   >
                     {tab.count}
