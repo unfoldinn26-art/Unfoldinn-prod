@@ -21,6 +21,7 @@ import {
   getAvailableBookingSlots,
   generateIdempotencyKey
 } from '../../../lib/api';
+import { StatusCardSkeleton } from '../../../components/ui/Skeleton';
 import { openCashfreeCheckout } from '../../../lib/cashfreeClient';
 import { useUserAuth } from '../../../context/UserAuthContext';
 import AppleSlotPicker from '../../../components/AppleSlotPicker';
@@ -236,17 +237,7 @@ function PaymentStatusContent() {
   };
 
   if (state.loading) {
-    return (
-      <div className="min-h-screen bg-paper pt-36 pb-24 flex items-center justify-center">
-        <div className="card-editorial bg-white p-10 md:p-14 max-w-lg w-full text-center">
-          <Loader2 className="w-12 h-12 text-terracotta animate-spin mx-auto mb-6" />
-          <h1 className="font-serif text-3xl text-ink mb-3">Verifying Your Payment...</h1>
-          <p className="text-charcoal text-sm leading-relaxed">
-            Please wait a moment while we confirm your transaction and update your Mentee Account.
-          </p>
-        </div>
-      </div>
-    );
+    return <StatusCardSkeleton />;
   }
 
   const loginReturnUrl = `/book/status?${new URLSearchParams({
@@ -534,13 +525,7 @@ function PaymentStatusContent() {
 
 export default function PaymentStatusPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-paper pt-36 pb-24 flex items-center justify-center">
-          <Loader2 className="w-10 h-10 text-terracotta animate-spin" />
-        </div>
-      }
-    >
+    <Suspense fallback={<StatusCardSkeleton />}>
       <PaymentStatusContent />
     </Suspense>
   );

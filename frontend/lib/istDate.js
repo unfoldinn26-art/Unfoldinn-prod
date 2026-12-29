@@ -106,3 +106,34 @@ export function getUpcomingIstDays(count = 14) {
 
   return days;
 }
+
+/**
+ * Format any date or timestamp as a short IST calendar date (e.g. "27 Dec 2026").
+ */
+export function formatIstDate(value, fallback = '—') {
+  if (!value) return fallback;
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return fallback;
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: IST_TIMEZONE,
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  }).format(d);
+}
+
+/**
+ * Format any date or timestamp as a short IST date + time (e.g. "27 Dec, 08:21 pm").
+ */
+export function formatIstDateTime(value, fallback = '') {
+  if (!value) return fallback;
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return fallback;
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: IST_TIMEZONE,
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit'
+  }).format(d);
+}

@@ -65,10 +65,43 @@ function sanitizeAdmin(admin) {
   return copy;
 }
 
+function formatBooking(b) {
+  if (!b) return null;
+  return {
+    ...b,
+    _id: b.id,
+    userId: b.studentId,
+    discountAmount: b.discountAmount !== undefined ? Number(b.discountAmount) : 0
+  };
+}
+
+function formatSub(s) {
+  if (!s) return null;
+  return {
+    ...s,
+    _id: s.id,
+    amountPaid: Number(s.amountPaid || 0),
+    discountAmount: Number(s.discountAmount || 0)
+  };
+}
+
+function formatPlan(p) {
+  if (!p) return null;
+  return {
+    ...p,
+    _id: p.id,
+    price: Number(p.price),
+    originalPrice: p.originalPrice !== null && p.originalPrice !== undefined ? Number(p.originalPrice) : null
+  };
+}
+
 module.exports = {
   withId,
   withIds,
   getDefaultMentorProfileId,
   sanitizeUser,
-  sanitizeAdmin
+  sanitizeAdmin,
+  formatBooking,
+  formatSub,
+  formatPlan
 };

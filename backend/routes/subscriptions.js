@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { prisma } = require('../config/prisma');
 const { RedisKeys, invalidateCacheKeys } = require('../config/redis');
-const { withId, getDefaultMentorProfileId } = require('../utils/prismaCompat');
+const { withId, getDefaultMentorProfileId, formatPlan, formatSub } = require('../utils/prismaCompat');
 const { enqueueAndTryDeliver } = require('../services/notificationQueue');
 const { ensureBookingCalendarAndMeet } = require('../services/googleMeetService');
 const { acquireAtomicSlotLock, releaseSlotLock } = require('../services/slotLockService');
@@ -81,26 +81,6 @@ const DEFAULT_PLANS = [
     sortOrder: 3
   }
 ];
-
-function formatPlan(p) {
-  if (!p) return null;
-  return {
-    ...p,
-    _id: p.id,
-    price: Number(p.price),
-    originalPrice: p.originalPrice !== null && p.originalPrice !== undefined ? Number(p.originalPrice) : null
-  };
-}
-
-function formatSub(s) {
-  if (!s) return null;
-  return {
-    ...s,
-    _id: s.id,
-    amountPaid: Number(s.amountPaid || 0),
-    discountAmount: Number(s.discountAmount || 0)
-  };
-}
 
 let plansBootstrapped = false;
 

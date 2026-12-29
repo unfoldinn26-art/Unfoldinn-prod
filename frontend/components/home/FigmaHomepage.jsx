@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowUpRight, CheckCircle2, ChevronDown, Compass, Sparkles, Star, Users, ChevronRight } from 'lucide-react';
 import LogoIntroOverlay from './LogoIntroOverlay';
+import BlurImage from '../ui/BlurImage';
 
 // Authoritative Figma Smart Animate transitions extracted from get_interaction_context (1:3444)
 const FIGMA_EASE_OUT_500 = { duration: 0.5, ease: [0.16, 1, 0.3, 1] };
@@ -585,11 +586,12 @@ export default function FigmaHomepage() {
                           className="pointer-events-none absolute -top-2.5 -left-2.5 h-[96px] w-[96px] rounded-tl-[52px] bg-[#9692af] sm:-top-3 sm:-left-3 sm:h-[148px] sm:w-[148px] sm:rounded-tl-[74px]"
                         />
                         <div className="relative h-full w-full overflow-hidden rounded-tl-[48px] rounded-tr-[10px] rounded-br-[10px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm sm:rounded-tl-[67px]">
-                          <img
+                          <BlurImage
                             loading="eager"
-                            decoding="async"
+                            fetchPriority="high"
                             src="/images/hero/hero-collage-1.webp"
                             alt="Mentoring conversation with young people"
+                            wrapperClassName="h-full w-full"
                             className="h-full w-full object-cover object-[72%_18%]"
                           />
                         </div>
@@ -605,11 +607,12 @@ export default function FigmaHomepage() {
                         transition={FIGMA_GENTLE_SPRING}
                         className="col-span-5 overflow-hidden rounded-tl-[10px] rounded-tr-[48px] rounded-br-[10px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm sm:rounded-tr-[67px]"
                       >
-                        <img
+                        <BlurImage
                           loading="eager"
-                          decoding="async"
+                          fetchPriority="high"
                           src="/images/hero/hero-collage-2.webp"
                           alt="Reflective student thinking outdoors"
+                          wrapperClassName="h-full w-full"
                           className="h-full w-full object-cover object-top"
                         />
                       </motion.div>
@@ -627,11 +630,11 @@ export default function FigmaHomepage() {
                         transition={FIGMA_GENTLE_SPRING}
                         className="relative col-span-5 aspect-square overflow-hidden rounded-tl-[10px] rounded-tr-[10px] rounded-br-[10px] rounded-bl-[34px] bg-[#f1f5f9] shadow-sm"
                       >
-                        <img
+                        <BlurImage
                           loading="eager"
-                          decoding="async"
                           src="/images/hero/hero-collage-3.webp"
                           alt="Students discussing ideas around table"
+                          wrapperClassName="h-full w-full"
                           className="h-full w-full object-cover object-top"
                         />
                         <img
@@ -661,11 +664,11 @@ export default function FigmaHomepage() {
                           className="pointer-events-none absolute -right-2.5 -bottom-2.5 h-[104px] w-[104px] rounded-br-[52px] bg-[#29253a] sm:-right-3.5 sm:-bottom-3 sm:h-[161px] sm:w-[161px] sm:rounded-br-[74px]"
                         />
                         <div className="relative h-full w-full overflow-hidden rounded-tl-[10px] rounded-tr-[10px] rounded-br-[44px] rounded-bl-[10px] bg-[#f1f5f9] shadow-sm sm:rounded-br-[60.5px]">
-                          <img
+                          <BlurImage
                             loading="eager"
-                            decoding="async"
                             src="/images/hero/hero-collage-4.webp"
                             alt="Two students listening attentively"
+                            wrapperClassName="h-full w-full sm:min-h-[168px]"
                             className="h-full w-full object-cover sm:min-h-[168px]"
                           />
                         </div>
@@ -902,9 +905,10 @@ export default function FigmaHomepage() {
               transition={FIGMA_GENTLE_640}
               className="group h-[210px] sm:h-[320px] overflow-hidden rounded-[16px] border border-[#f5f5f5] bg-[#f5f5f5] shadow-[0_1px_2px_rgba(0,0,0,0.05)] sm:h-[352px]"
             >
-              <img loading="lazy" decoding="async"
+              <BlurImage
                 src="/images/uncertain/uncertain-left.webp"
                 alt="Young person looking out over the city"
+                wrapperClassName="h-full w-full"
                 className="h-full w-full object-cover object-bottom grayscale transition-all duration-700 group-hover:scale-105 group-hover:grayscale-0"
               />
             </motion.div>
@@ -947,9 +951,10 @@ export default function FigmaHomepage() {
               transition={FIGMA_GENTLE_640}
               className="group mx-auto hidden lg:block h-[197px] w-full max-w-[256px] overflow-hidden rounded-[16px] border border-[#f5f5f5] bg-[#f5f5f5] shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
             >
-              <img loading="lazy" decoding="async"
+              <BlurImage
                 src="/images/uncertain/uncertain-right.webp"
                 alt="Students reviewing choices together"
+                wrapperClassName="h-full w-full"
                 className="h-full w-full object-cover grayscale transition-all duration-700 group-hover:scale-105 group-hover:grayscale-0"
               />
             </motion.div>
@@ -1035,9 +1040,10 @@ export default function FigmaHomepage() {
                 transition={FIGMA_GENTLE_1280}
                 className="absolute top-0 left-0 h-[142px] w-[142px] overflow-hidden rounded-[19.5px] border-[4px] border-white bg-white shadow-[0_8px_16px_-2px_rgba(0,0,0,0.12)] sm:left-[4%] sm:h-[195px] sm:w-[195px] sm:border-[5px]"
               >
-                <img loading="lazy" decoding="async"
+                <BlurImage
                   src="/images/clarity/clarity-1.webp"
                   alt="Family and mentor discussion illustration"
+                  wrapperClassName="h-full w-full"
                   className="h-full w-full object-cover"
                 />
               </motion.div>
@@ -1048,9 +1054,10 @@ export default function FigmaHomepage() {
                 transition={FIGMA_GENTLE_1280}
                 className="absolute top-[16px] right-0 h-[116px] w-[116px] overflow-hidden rounded-[19.5px] border-[4px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:top-[22px] sm:right-[2%] sm:h-[150px] sm:w-[150px] sm:border-[5px]"
               >
-                <img loading="lazy" decoding="async"
+                <BlurImage
                   src="/images/clarity/clarity-2.webp"
                   alt="Finding perspective spotlight illustration"
+                  wrapperClassName="h-full w-full"
                   className="h-full w-full object-cover"
                 />
               </motion.div>
@@ -1061,9 +1068,10 @@ export default function FigmaHomepage() {
                 transition={FIGMA_GENTLE_1280}
                 className="absolute top-[152px] left-[48%] h-[82px] w-[84px] overflow-hidden rounded-[16px] border-[4px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:top-[186px] sm:left-[54%] sm:h-[99px] sm:w-[101px] sm:rounded-[19.5px] sm:border-[5px]"
               >
-                <img loading="lazy" decoding="async"
+                <BlurImage
                   src="/images/clarity/clarity-3.webp"
                   alt="Opening new horizons illustration"
+                  wrapperClassName="h-full w-full"
                   className="h-full w-full object-cover"
                 />
               </motion.div>
@@ -1074,9 +1082,10 @@ export default function FigmaHomepage() {
                 transition={FIGMA_GENTLE_1280}
                 className="absolute top-[162px] right-0 h-[86px] w-[88px] overflow-hidden rounded-[16px] border-[4px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:top-[198px] sm:-right-6 sm:h-[108px] sm:w-[110px] sm:rounded-[19.5px] sm:border-[5px]"
               >
-                <img loading="lazy" decoding="async"
+                <BlurImage
                   src="/images/clarity/clarity-4.webp"
                   alt="Self-understanding mirror illustration"
+                  wrapperClassName="h-full w-full"
                   className="h-full w-full object-cover"
                 />
               </motion.div>
@@ -1087,9 +1096,10 @@ export default function FigmaHomepage() {
                 transition={FIGMA_GENTLE_1280}
                 className="absolute bottom-[68px] left-0 h-[140px] w-[140px] overflow-hidden rounded-[19.5px] border-[4px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:bottom-[82px] sm:left-[2%] sm:h-[189px] sm:w-[189px] sm:border-[5px]"
               >
-                <img loading="lazy" decoding="async"
+                <BlurImage
                   src="/images/clarity/clarity-5.webp"
                   alt="Student standing at crossroads illustration"
+                  wrapperClassName="h-full w-full"
                   className="h-full w-full object-cover"
                 />
               </motion.div>
@@ -1100,9 +1110,10 @@ export default function FigmaHomepage() {
                 transition={FIGMA_GENTLE_1280}
                 className="absolute right-0 -bottom-2 h-[144px] w-[144px] overflow-hidden rounded-[19.5px] border-[4px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:-bottom-3 sm:h-[191px] sm:w-[190px] sm:border-[5px]"
               >
-                <img loading="lazy" decoding="async"
+                <BlurImage
                   src="/images/clarity/clarity-6.webp"
                   alt="Speaking with confidence in classroom"
+                  wrapperClassName="h-full w-full"
                   className="h-full w-full object-cover"
                 />
               </motion.div>
@@ -1265,9 +1276,10 @@ export default function FigmaHomepage() {
                 className="relative mx-auto w-full max-w-[397px]"
               >
                 <div className="overflow-hidden rounded-t-[198px] rounded-b-[26px] bg-[#eee6ff]">
-                  <img loading="lazy" decoding="async"
+                  <BlurImage
                     src="/images/founder/deepak-sogani.webp"
                     alt="Deepak Sogani smiling"
+                    wrapperClassName="h-[340px] w-full sm:h-[544px]"
                     className="h-[340px] w-full object-cover sm:h-[544px]"
                   />
                 </div>
@@ -1434,7 +1446,7 @@ export default function FigmaHomepage() {
                 ? `${process.env.NEXT_PUBLIC_MEDIA_BASE_URL.replace(/\/+$/, '')}/videos/unfoldinn-loop.mp4?v=scrub`
                 : 'https://media.unfoldinn.com/videos/unfoldinn-loop.mp4?v=scrub'
             }
-            poster="/images/hero/hero-banner.webp"
+            poster="/images/founder/group-featured.webp"
             muted
             playsInline
             preload="metadata"
@@ -1737,11 +1749,10 @@ export default function FigmaHomepage() {
                     const cardInner = (
                       <>
                         {s.img && !s.img.startsWith('/images/students/') ? (
-                          <img
+                          <BlurImage
                             src={s.img}
                             alt={s.name}
-                            loading="lazy"
-                            decoding="async"
+                            wrapperClassName="h-full w-full"
                             className="h-full w-full object-cover opacity-85 grayscale transition-all duration-700 group-hover:scale-105 group-hover:grayscale-0"
                           />
                         ) : (

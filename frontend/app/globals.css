@@ -170,6 +170,19 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active,
+  .btn-editorial:active,
+  .btn-editorial-outline:active,
+  .btn-primary:active,
+  .btn-outline:active {
+    transform: none;
+  }
+
+  .skeleton-shimmer {
+    animation: none;
+  }
 }
 
 /* ========================================================================= */
@@ -573,5 +586,57 @@ html.dark .admin-portal input:focus,
 html.dark .admin-portal textarea:focus,
 html.dark .admin-portal select:focus {
   border-color: #D97724;
+}
+
+/* Instant tactile press feedback */
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]),
+.btn-editorial,
+.btn-editorial-outline,
+.btn-primary,
+.btn-outline {
+  transition: transform 90ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease, background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+button:not(:disabled):active,
+[role="button"]:not([aria-disabled="true"]):active,
+.btn-editorial:active,
+.btn-editorial-outline:active,
+.btn-primary:active,
+.btn-outline:active {
+  transform: scale(0.97);
+}
+
+/* Skeleton shimmer */
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background-color: rgba(41, 37, 58, 0.08);
+  background-image: linear-gradient(
+    90deg,
+    rgba(41, 37, 58, 0) 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    rgba(41, 37, 58, 0) 100%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.45s ease-in-out infinite;
+}
+
+html.dark .skeleton-shimmer,
+.admin-portal .skeleton-shimmer {
+  background-color: rgba(255, 255, 255, 0.07);
+  background-image: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.09) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
 }
 

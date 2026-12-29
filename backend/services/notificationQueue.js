@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { prisma } = require('../config/prisma');
+const { withTimeout } = require('../utils/asyncUtils');
 const {
   sendBookingConfirmationEmails,
   sendPaymentSuccessEmails,
@@ -10,16 +11,6 @@ const {
 } = require('./emailService');
 
 const LEASE_DURATION_MS = 2 * 60 * 1000; // 2-minute worker lease
-
-function withTimeout(promise, ms, label) {
-  let timer;
-  // Prevent unhandled rejection if the underlying promise rejects after timeout
-  Promise.resolve(promise).catch(() => {});
-  const timeoutPromise = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
-  });
-  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
-}
 
 function getBackoffMs(attemptNumber) {
   const schedule = [60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000];

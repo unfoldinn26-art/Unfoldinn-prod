@@ -19,6 +19,8 @@ import {
 import HoneypotField from '../../components/HoneypotField';
 import Captcha from '../../components/Captcha';
 import { submitTestimonial } from '../../lib/api';
+import { VoicesGridSkeleton } from '../../components/ui/Skeleton';
+import BlurImage from '../../components/ui/BlurImage';
 
 function slugify(name) {
   return String(name || '')
@@ -306,11 +308,10 @@ function VoicesPageContent() {
                       className="relative w-full aspect-[4/5] overflow-hidden bg-[#29253a] text-left cursor-pointer"
                     >
                       {v.photoUrl ? (
-                        <img
+                        <BlurImage
                           src={v.photoUrl}
                           alt={v.name}
-                          loading="lazy"
-                          decoding="async"
+                          wrapperClassName="h-full w-full"
                           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                         />
                       ) : (
@@ -390,9 +391,11 @@ function VoicesPageContent() {
           >
             <div className="md:col-span-5 aspect-[4/5] md:aspect-auto bg-[#29253a] relative">
               {activeVoice.photoUrl ? (
-                <img
+                <BlurImage
                   src={activeVoice.photoUrl}
                   alt={activeVoice.name}
+                  loading="eager"
+                  wrapperClassName="w-full h-full"
                   className="w-full h-full object-cover"
                 />
               ) : (
@@ -566,13 +569,7 @@ function VoicesPageContent() {
 
 export default function VoicesPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-[70vh] flex items-center justify-center">
-          <div className="w-8 h-8 border-2 border-[#2E2A45] border-t-transparent rounded-full animate-spin" />
-        </div>
-      }
-    >
+    <Suspense fallback={<VoicesGridSkeleton />}>
       <VoicesPageContent />
     </Suspense>
   );

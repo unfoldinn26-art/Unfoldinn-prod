@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { prisma } = require('../config/prisma');
-const { getDefaultMentorProfileId } = require('../utils/prismaCompat');
+const { getDefaultMentorProfileId, formatBooking } = require('../utils/prismaCompat');
 const {
   sendBookingStatusUpdateEmail,
   sendSevenDayFollowUpEmail
@@ -39,16 +39,6 @@ const {
 const VALID_BOOKING_STATUSES = ['pending', 'confirmed', 'completed', 'cancelled'];
 const VALID_PAYMENT_STATUSES = ['not_required', 'pending', 'paid', 'failed', 'refunded', 'credit_redeemed'];
 const VALID_ACTION_STATUSES = ['not-started', 'pending', 'in-progress', 'done', 'completed'];
-
-function formatBooking(b) {
-  if (!b) return null;
-  return {
-    ...b,
-    _id: b.id,
-    userId: b.studentId,
-    discountAmount: b.discountAmount !== undefined ? Number(b.discountAmount) : 0
-  };
-}
 
 function formatBookingForCaller(b, isAdmin) {
   if (!b) return null;

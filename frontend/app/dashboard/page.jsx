@@ -19,6 +19,7 @@ import {
   Star
 } from 'lucide-react';
 import { useUserAuth } from '../../context/UserAuthContext';
+import { DashboardSkeleton } from '../../components/ui/Skeleton';
 import {
   getMySessionsAndSubscriptions,
   updateMySessionReflection,
@@ -225,19 +226,24 @@ function MenteeDashboardContent() {
   };
 
   const handleSaveReflection = async (sessionId) => {
+    const previousSessions = sessions;
+    const draftSnapshot = { ...reflectionDraft };
     setSavingReflection(true);
-    setReflectionSavedMsg('');
+    setReflectionSavedMsg('Progress saved');
     setReflectionErrorMsg('');
+    setSessions((prev) =>
+      prev.map((s) => (s.id === sessionId ? { ...s, menteeReflection: draftSnapshot } : s))
+    );
     try {
-      await updateMySessionReflection(sessionId, reflectionDraft);
-      setReflectionSavedMsg('Progress saved');
-      await loadDashboardData();
+      await updateMySessionReflection(sessionId, draftSnapshot);
       if (reflectionTimerRef.current) clearTimeout(reflectionTimerRef.current);
       reflectionTimerRef.current = setTimeout(() => {
         setEditingSessionId(null);
         setReflectionSavedMsg('');
       }, 900);
     } catch (err) {
+      setSessions(previousSessions);
+      setReflectionSavedMsg('');
       setReflectionErrorMsg(err.message || 'Could not save reflection. Please try again.');
     } finally {
       setSavingReflection(false);
@@ -305,14 +311,7 @@ function MenteeDashboardContent() {
   };
 
   if (authLoading || !user) {
-    return (
-      <div className="min-h-screen bg-paper pt-28 pb-20 flex items-center justify-center">
-        <div className="text-center space-y-2">
-          <div className="w-6 h-6 border-2 border-ink border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs text-muted font-mono uppercase tracking-wider">Loading workspace...</p>
-        </div>
-      </div>
-    );
+    return <DashboardSkeleton />;
   }
 
   const latestActionSession = sessions.find((s) => s.actionAgreed && s.status !== 'cancelled');
@@ -1071,21 +1070,40 @@ function MenteeDashboardContent() {
         {/* TAB 4: DIRECT MENTOR MESSAGES */}
         {activeTab === 'messages' && (
           <div role="tabpanel" id="panel-messages" aria-labelledby="tab-messages">
-            <MenteeMessagesPanel threads={messageThreads} onRefresh={loadDashboardData} />
+            <MenteeMessagesPanel
+              threads={messageThreads}
+              onThreadsChange={setMessageThreads}
+              onRefresh={loadDashboardData}
+            />
           </div>
         )}
 
         {/* TAB 5: IN-APP NOTIFICATIONS */}
         {activeTab === 'notifications' && (
           <div role="tabpanel" id="panel-notifications" aria-labelledby="tab-notifications">
-            <MenteeNotificationsPanel notifications={notifications} onRefresh={loadDashboardData} />
+            <MenteeNotificationsPanel
+              notifications={notifications}
+              onNotificationsChange={(updater) => {
+                setNotifications((prev) => {
+                  const next = typeof updater === 'function' ? updater(prev) : updater;
+                  setUnreadNotifications(next.filter((n) => !n.isRead).length);
+                  return next;
+                });
+              }}
+              onRefresh={loadDashboardData}
+            />
           </div>
         )}
 
         {/* TAB 6: SESSION REVIEW */}
         {activeTab === 'reviews' && (
           <div role="tabpanel" id="panel-reviews" aria-labelledby="tab-reviews">
-            <MenteeReviewPanel myReviews={myReviews} sessions={sessions} onRefresh={loadDashboardData} />
+            <MenteeReviewPanel
+              myReviews={myReviews}
+              sessions={sessions}
+              onReviewsChange={setMyReviews}
+              onRefresh={loadDashboardData}
+            />
           </div>
         )}
 
@@ -1193,13 +1211,7 @@ function MenteeDashboardContent() {
 
 export default function MenteeDashboardPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-paper pt-28 pb-20 flex items-center justify-center">
-          <div className="w-6 h-6 border-2 border-ink border-t-transparent rounded-full animate-spin" />
-        </div>
-      }
-    >
+    <Suspense fallback={<DashboardSkeleton />}>
       <MenteeDashboardContent />
     </Suspense>
   );

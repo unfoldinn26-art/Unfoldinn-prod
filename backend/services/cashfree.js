@@ -1,19 +1,11 @@
 const { Cashfree, CFEnvironment } = require('cashfree-pg');
+const { withTimeout } = require('../utils/asyncUtils');
 
 const CASHFREE_CREATE_TIMEOUT_MS = 6500;
 const CASHFREE_FETCH_TIMEOUT_MS = 5000;
 
 let cachedClient = null;
 let cachedClientKey = null;
-
-function withTimeout(promise, ms, label) {
-  let timer;
-  Promise.resolve(promise).catch(() => {});
-  const timeoutPromise = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
-  });
-  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
-}
 
 /**
  * Cashfree Payment Gateway Service (Singleton Client)

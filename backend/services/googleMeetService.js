@@ -1,14 +1,11 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { prisma } = require('../config/prisma');
+const { sleep } = require('../utils/asyncUtils');
 
 const INTEGRATION_KEY = 'primary_mentor_calendar';
 const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
 const REQUIRED_SCOPES = [CALENDAR_SCOPE, 'openid', 'email', 'profile'];
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 let cachedEncKey = null;
 let cachedEncSecret = null;

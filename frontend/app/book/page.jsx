@@ -18,6 +18,7 @@ import { useUserAuth } from '../../context/UserAuthContext';
 import InteractiveAuthCards from '../../components/InteractiveAuthCards';
 import AppleSlotPicker from '../../components/AppleSlotPicker';
 import { formatIstDateDisplay, STANDARD_TIME_SLOTS } from '../../lib/istDate';
+import { BookingPageSkeleton } from '../../components/ui/Skeleton';
 import {
   ArrowRight,
   ArrowLeft,
@@ -393,11 +394,7 @@ function BookPageContent() {
   };
 
   if (authLoading) {
-    return (
-      <div className="min-h-[70vh] flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-[#2E2A45] border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
+    return <BookingPageSkeleton />;
   }
 
   // =========================================================================
@@ -1078,13 +1075,7 @@ function BookPageContent() {
 
 export default function BookPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-[70vh] flex items-center justify-center">
-          <div className="w-8 h-8 border-2 border-[#2E2A45] border-t-transparent rounded-full animate-spin" />
-        </div>
-      }
-    >
+    <Suspense fallback={<BookingPageSkeleton />}>
       <BookPageContent />
     </Suspense>
   );

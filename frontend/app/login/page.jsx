@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import InteractiveAuthCards from '../../components/InteractiveAuthCards';
 import { useUserAuth } from '../../context/UserAuthContext';
 import { safeNextPath } from '../../lib/safeUrl';
+import { AuthCardSkeleton } from '../../components/ui/Skeleton';
 
 function LoginPageContent() {
   const router = useRouter();
@@ -45,13 +46,7 @@ function LoginPageContent() {
 
 export default function LoginPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-paper flex items-center justify-center">
-          <div className="w-7 h-7 border-2 border-ink border-t-transparent rounded-full animate-spin" />
-        </div>
-      }
-    >
+    <Suspense fallback={<AuthCardSkeleton />}>
       <LoginPageContent />
     </Suspense>
   );

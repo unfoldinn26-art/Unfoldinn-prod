@@ -19,18 +19,8 @@ import {
   deleteNewsletterSubscriber
 } from '../../../lib/adminApi';
 import { escapeCsvCell } from '../../../lib/safeUrl';
-
-function formatIstDate(val) {
-  if (!val) return '—';
-  const d = new Date(val);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('en-IN', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'Asia/Kolkata'
-  });
-}
+import { TableSkeleton } from '../../../components/ui/Skeleton';
+import { formatIstDate } from '../../../lib/istDate';
 
 export default function NewsletterPage() {
   const [subscribers, setSubscribers] = useState([]);
@@ -179,9 +169,8 @@ export default function NewsletterPage() {
 
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
         {loading ? (
-          <div className="p-12 text-center">
-            <div className="w-8 h-8 border-4 border-[#D97724] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-            <p className="text-slate-500 text-xs">Loading subscribers...</p>
+          <div className="p-6">
+            <TableSkeleton rows={6} />
           </div>
         ) : subscribers.length === 0 ? (
           <div className="p-12 text-center text-gray-500">

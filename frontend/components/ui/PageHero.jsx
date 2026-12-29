@@ -1,5 +1,6 @@
 import { Reveal, RevealGroup, RevealItem } from './Reveal';
 import Breadcrumbs from './Breadcrumbs';
+import BlurImage from './BlurImage';
 
 /**
  * Shared interior-page hero styled to match the Figma Unfoldinn theme:
@@ -66,13 +67,15 @@ export default function PageHero({
 
           {image && (
             <div className="lg:col-span-5">
-              <div className="overflow-hidden rounded-[24px] border-[4px] border-white/80 bg-white shadow-[0_14px_30px_-8px_rgba(41,37,58,0.16)] aspect-[4/3]">
-                <img
-                  src={image}
-                  alt={imageAlt}
-                  className="h-full w-full object-cover"
-                />
-              </div>
+              <BlurImage
+                src={image}
+                alt={imageAlt}
+                loading="eager"
+                fetchPriority="high"
+                wrapperClassName="rounded-[24px] border-[4px] border-white/80 shadow-[0_14px_30px_-8px_rgba(41,37,58,0.16)]"
+                aspectClass="aspect-[4/3]"
+                className="h-full w-full object-cover"
+              />
             </div>
           )}
         </div>

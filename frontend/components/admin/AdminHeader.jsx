@@ -3,15 +3,8 @@
 import { useState, useEffect } from 'react';
 import { Menu } from 'lucide-react';
 import { logoutAdmin } from '../../lib/adminApi';
-import { useAdminContext } from './AdminShell';
+import { useAdminContext, getInitials } from './AdminShell';
 import ThemeToggle from '../ThemeToggle';
-
-function getInitials(name) {
-  const parts = String(name || 'Admin').trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'A';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
 
 export default function AdminHeader({ admin: adminProp, title, onMenuClick }) {
   const ctx = useAdminContext();

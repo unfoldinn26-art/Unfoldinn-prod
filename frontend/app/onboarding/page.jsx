@@ -23,6 +23,7 @@ import {
 import { useUserAuth } from '../../context/UserAuthContext';
 import { safeNextPath } from '../../lib/safeUrl';
 import AvatarCropperModal from '../../components/AvatarCropperModal';
+import { AuthCardSkeleton } from '../../components/ui/Skeleton';
 
 const ROLE_OPTIONS = [
   { value: 'student', label: 'Student / Young Adult', sub: 'Exploring studies, career, or next steps', icon: GraduationCap },
@@ -250,11 +251,7 @@ function OnboardingContent() {
   const firstName = (user?.name || formData.name || 'Friend').split(' ')[0];
 
   if (loading || !isAuthenticated) {
-    return (
-      <div className="min-h-[70vh] flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-[#2E2A45] border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
+    return <AuthCardSkeleton />;
   }
 
   // =========================================================================
@@ -780,13 +777,7 @@ function OnboardingContent() {
 
 export default function OnboardingPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-[70vh] flex items-center justify-center">
-          <div className="w-8 h-8 border-2 border-[#2E2A45] border-t-transparent rounded-full animate-spin" />
-        </div>
-      }
-    >
+    <Suspense fallback={<AuthCardSkeleton />}>
       <OnboardingContent />
     </Suspense>
   );

@@ -19,19 +19,9 @@ import {
   submitSessionReview
 } from '../../lib/api';
 import { isSafeActionUrl } from '../../lib/safeUrl';
+import { formatIstDateTime } from '../../lib/istDate';
 
-function formatIstDateTime(value) {
-  if (!value) return '';
-  return new Intl.DateTimeFormat('en-IN', {
-    timeZone: 'Asia/Kolkata',
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit'
-  }).format(new Date(value));
-}
-
-export function MenteeMessagesPanel({ threads = [], onRefresh }) {
+export function MenteeMessagesPanel({ threads = [], onThreadsChange, onRefresh }) {
   const [selectedThreadId, setSelectedThreadId] = useState(threads[0]?.id || null);
   const [subject, setSubject] = useState('');
   const [newMessage, setNewMessage] = useState('');
@@ -54,7 +44,11 @@ export function MenteeMessagesPanel({ threads = [], onRefresh }) {
       setNewMessage('');
       setSubject('');
       if (res?.data?.id) setSelectedThreadId(res.data.id);
-      await onRefresh?.();
+      if (res?.data && onThreadsChange) {
+        onThreadsChange((prev) => [res.data, ...prev]);
+      } else {
+        await onRefresh?.();
+      }
     } catch (err) {
       setError(err.message || 'Could not send message.');
     } finally {
@@ -65,13 +59,53 @@ export function MenteeMessagesPanel({ threads = [], onRefresh }) {
   const handleSendReply = async (e) => {
     e.preventDefault();
     if (!activeThread || !replyText.trim()) return;
+    const draft = replyText.trim();
+    const prevThreads = threads;
+    const tempId = `temp-msg-${Date.now()}`;
+    const optimisticMsg = {
+      id: tempId,
+      senderType: 'mentee',
+      body: draft,
+      createdAt: new Date().toISOString()
+    };
+
     setSending(true);
     setError('');
+    setReplyText('');
+
+    if (onThreadsChange) {
+      onThreadsChange((prev) =>
+        prev.map((t) =>
+          t.id === activeThread.id
+            ? {
+                ...t,
+                messages: [...(t.messages || []), optimisticMsg],
+                updatedAt: optimisticMsg.createdAt
+              }
+            : t
+        )
+      );
+    }
+
     try {
-      await sendMessageInThread(activeThread.id, replyText.trim());
-      setReplyText('');
-      await onRefresh?.();
+      const res = await sendMessageInThread(activeThread.id, draft);
+      if (onThreadsChange && res?.data) {
+        onThreadsChange((prev) =>
+          prev.map((t) =>
+            t.id === activeThread.id
+              ? {
+                  ...t,
+                  messages: (t.messages || []).map((m) => (m.id === tempId ? res.data : m))
+                }
+              : t
+          )
+        );
+      } else if (!onThreadsChange) {
+        await onRefresh?.();
+      }
     } catch (err) {
+      if (onThreadsChange) onThreadsChange(prevThreads);
+      setReplyText(draft);
       setError(err.message || 'Could not send reply.');
     } finally {
       setSending(false);
@@ -198,17 +232,27 @@ export function MenteeMessagesPanel({ threads = [], onRefresh }) {
   );
 }
 
-export function MenteeNotificationsPanel({ notifications = [], onRefresh }) {
+export function MenteeNotificationsPanel({ notifications = [], onNotificationsChange, onRefresh }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const handleMarkRead = async (id) => {
-    setBusy(true);
+    const prevNotifications = notifications;
     setError('');
+    if (onNotificationsChange) {
+      onNotificationsChange((list) =>
+        list.map((n) => (n.id === id ? { ...n, isRead: true } : n))
+      );
+    } else {
+      setBusy(true);
+    }
     try {
       await markNotificationRead(id);
-      await onRefresh?.();
+      if (!onNotificationsChange) {
+        await onRefresh?.();
+      }
     } catch (err) {
+      if (onNotificationsChange) onNotificationsChange(prevNotifications);
       setError(err.message || 'Could not update notification.');
     } finally {
       setBusy(false);
@@ -216,12 +260,20 @@ export function MenteeNotificationsPanel({ notifications = [], onRefresh }) {
   };
 
   const handleMarkAll = async () => {
-    setBusy(true);
+    const prevNotifications = notifications;
     setError('');
+    if (onNotificationsChange) {
+      onNotificationsChange((list) => list.map((n) => ({ ...n, isRead: true })));
+    } else {
+      setBusy(true);
+    }
     try {
       await markAllNotificationsRead();
-      await onRefresh?.();
+      if (!onNotificationsChange) {
+        await onRefresh?.();
+      }
     } catch (err) {
+      if (onNotificationsChange) onNotificationsChange(prevNotifications);
       setError(err.message || 'Could not mark notifications as read.');
     } finally {
       setBusy(false);
@@ -306,7 +358,7 @@ export function MenteeNotificationsPanel({ notifications = [], onRefresh }) {
   );
 }
 
-export function MenteeReviewPanel({ myReviews = [], sessions = [], onRefresh }) {
+export function MenteeReviewPanel({ myReviews = [], sessions = [], onReviewsChange, onRefresh }) {
   const completedSessions = sessions.filter((s) => s.status === 'completed');
   const [selectedBookingId, setSelectedBookingId] = useState(completedSessions[0]?._id || completedSessions[0]?.id || '');
   const [rating, setRating] = useState(5);
@@ -327,20 +379,44 @@ export function MenteeReviewPanel({ myReviews = [], sessions = [], onRefresh }) 
       setError('Complete a mentoring session before submitting a review.');
       return;
     }
+    const prevReviews = myReviews;
+    const draftComment = comment;
+    const tempId = `temp-review-${Date.now()}`;
+    const optimisticReview = {
+      id: tempId,
+      bookingId: effectiveBookingId,
+      rating,
+      comment: draftComment,
+      isPublic,
+      createdAt: new Date().toISOString()
+    };
+
     setSubmitting(true);
     setError('');
-    setSavedMsg('');
+    setSavedMsg('Review submitted!');
+    setComment('');
+
+    if (onReviewsChange) {
+      onReviewsChange((prev) => [optimisticReview, ...prev.filter((r) => r.bookingId !== effectiveBookingId)]);
+    }
+
     try {
       const res = await submitSessionReview({
         bookingId: effectiveBookingId,
         rating,
-        comment,
+        comment: draftComment,
         isPublic
       });
-      setSavedMsg(res.message || 'Review submitted!');
-      setComment('');
-      await onRefresh?.();
+      if (res?.message) setSavedMsg(res.message);
+      if (onReviewsChange && res?.data) {
+        onReviewsChange((prev) => prev.map((r) => (r.id === tempId ? res.data : r)));
+      } else if (!onReviewsChange) {
+        await onRefresh?.();
+      }
     } catch (err) {
+      if (onReviewsChange) onReviewsChange(prevReviews);
+      setComment(draftComment);
+      setSavedMsg('');
       setError(err.message || 'Could not submit review.');
     } finally {
       setSubmitting(false);

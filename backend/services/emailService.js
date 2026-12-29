@@ -3,6 +3,7 @@ const { Resend } = require('resend');
 const nodemailer = require('nodemailer');
 const jwt = require('jsonwebtoken');
 const { prisma } = require('../config/prisma');
+const { sleep } = require('../utils/asyncUtils');
 
 // Configuration getters so runtime environment changes or test overrides are respected
 function getEmailConfig() {
@@ -71,10 +72,6 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function isTransientResendError(err) {

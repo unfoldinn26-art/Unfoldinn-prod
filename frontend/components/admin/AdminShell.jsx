@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { getMe } from '../../lib/adminApi';
 import AdminSidebar from './AdminSidebar';
 import AdminHeader from './AdminHeader';
+import { AdminShellSkeleton } from '../ui/Skeleton';
 
 const AdminContext = createContext({
   admin: null,
@@ -14,6 +15,13 @@ const AdminContext = createContext({
 
 export function useAdminContext() {
   return useContext(AdminContext);
+}
+
+export function getInitials(name) {
+  const parts = String(name || 'Admin').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'A';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
 const PATH_MAP = {
@@ -91,12 +99,7 @@ export default function AdminShell({ children }) {
   );
 
   if (isLoading) {
-    return (
-      <div className="admin-portal min-h-screen bg-[#0B0F17] flex flex-col items-center justify-center">
-        <div className="w-10 h-10 border-4 border-white/10 border-t-amber rounded-full animate-spin mb-3" />
-        <p className="text-xs font-mono uppercase tracking-widest text-slate-400">Loading Founder Portal...</p>
-      </div>
-    );
+    return <AdminShellSkeleton />;
   }
 
   if (isLoginPage) {
