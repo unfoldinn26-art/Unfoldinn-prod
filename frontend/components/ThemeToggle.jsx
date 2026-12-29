@@ -17,7 +17,7 @@ export default function ThemeToggle({ variant = 'icon', className = '' }) {
         <div className="inline-flex p-0.5 rounded-lg border border-line bg-paper">
           <button
             type="button"
-            onClick={() => setTheme('light')}
+            onClick={(e) => setTheme('light', e)}
             className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-mono transition-all duration-200 ${
               !isDark
                 ? 'bg-ink text-paper shadow-sm font-semibold'
@@ -30,7 +30,7 @@ export default function ThemeToggle({ variant = 'icon', className = '' }) {
           </button>
           <button
             type="button"
-            onClick={() => setTheme('dark')}
+            onClick={(e) => setTheme('dark', e)}
             className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-mono transition-all duration-200 ${
               isDark
                 ? 'bg-ink text-paper shadow-sm font-semibold'
@@ -51,7 +51,7 @@ export default function ThemeToggle({ variant = 'icon', className = '' }) {
     return (
       <button
         type="button"
-        onClick={toggleTheme}
+        onClick={(e) => toggleTheme(e)}
         aria-label={isDark ? 'Switch to Light mode' : 'Switch to Dark mode'}
         className={`group inline-flex items-center gap-2 text-[0.8125rem] text-muted hover:text-ink transition-colors min-h-[36px] ${className}`}
       >
@@ -73,16 +73,22 @@ export default function ThemeToggle({ variant = 'icon', className = '' }) {
   return (
     <button
       type="button"
-      onClick={toggleTheme}
+      onClick={(e) => toggleTheme(e)}
       aria-label={isDark ? 'Switch to Light mode' : 'Switch to Dark mode'}
       title={isDark ? 'Switch to Light mode' : 'Switch to Dark mode'}
-      className={`relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-line bg-paper/90 hover:border-ink/40 text-ink transition-all duration-300 ease-editorial active:scale-95 shadow-sm ${className}`}
+      className={`relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-line bg-paper/90 hover:border-ink/40 text-ink transition-all duration-300 ease-editorial active:scale-95 shadow-sm overflow-hidden ${className}`}
     >
-      {mounted && isDark ? (
-        <Sun className="h-4 w-4 text-signal transition-transform duration-300 rotate-0 hover:rotate-45" />
-      ) : (
-        <Moon className="h-4 w-4 text-muted hover:text-ink transition-transform duration-300 -rotate-12 hover:rotate-0" />
-      )}
+      <span
+        className={`inline-flex items-center justify-center transition-transform duration-300 ${
+          mounted && isDark ? 'rotate-0 scale-100' : '-rotate-12 scale-100'
+        }`}
+      >
+        {mounted && isDark ? (
+          <Sun className="h-4 w-4 text-signal" />
+        ) : (
+          <Moon className="h-4 w-4 text-muted hover:text-ink" />
+        )}
+      </span>
     </button>
   );
 }

@@ -421,7 +421,9 @@ div[id*="g_id"] iframe {
   display: flex;
   width: max-content;
   will-change: transform;
-  animation: unfoldinn-marquee 26s linear infinite;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  animation: unfoldinn-marquee 28s linear infinite;
 }
 
 .unfoldinn-marquee-track:hover {
@@ -638,5 +640,72 @@ html.dark .skeleton-shimmer,
     rgba(255, 255, 255, 0.09) 50%,
     rgba(255, 255, 255, 0) 100%
   );
+}
+
+/* Circular View Transition for Theme Switching */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* Cursor-tracked radial spotlight for interactive cards (desktop pointer only) */
+.spotlight-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .spotlight-card::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 240ms ease;
+    background: radial-gradient(
+      260px circle at var(--mx, 50%) var(--my, 50%),
+      rgba(217, 119, 36, 0.13),
+      transparent 70%
+    );
+  }
+
+  html.dark .spotlight-card::before {
+    background: radial-gradient(
+      260px circle at var(--mx, 50%) var(--my, 50%),
+      rgba(246, 180, 125, 0.16),
+      transparent 70%
+    );
+  }
+
+  .spotlight-card:hover::before {
+    opacity: 1;
+  }
+
+  .spotlight-card:hover {
+    transform: translateY(-2px);
+  }
+}
+
+/* Floating glassmorphic UI panel */
+.floating-panel {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(41, 37, 58, 0.1);
+  box-shadow: 0 20px 50px -12px rgba(41, 37, 58, 0.22);
+}
+
+html.dark .floating-panel {
+  background: rgba(22, 19, 34, 0.88);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.55);
 }
 

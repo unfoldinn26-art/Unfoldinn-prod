@@ -50,8 +50,8 @@ export default function BlurImage({
         fetchPriority={fetchPriority}
         onLoad={handleLoad}
         onError={handleError}
-        className={`${className} transition-[filter,transform,opacity] duration-500 ease-out will-change-[filter,transform] ${
-          loaded ? 'blur-0 scale-100 opacity-100' : 'blur-md scale-[1.03] opacity-90'
+        className={`${className} transition-[filter,transform,opacity] duration-500 ease-out ${
+          loaded ? 'opacity-100' : 'blur-md scale-[1.03] opacity-90 will-change-[filter,transform]'
         }`.trim()}
         {...rest}
       />

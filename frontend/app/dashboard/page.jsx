@@ -19,7 +19,10 @@ import {
   Star
 } from 'lucide-react';
 import { useUserAuth } from '../../context/UserAuthContext';
-import { DashboardSkeleton } from '../../components/ui/Skeleton';
+import { useToast } from '../../context/ToastContext';
+import { DashboardSkeleton, TableSkeleton } from '../../components/ui/Skeleton';
+import HoldToConfirmButton from '../../components/ui/HoldToConfirmButton';
+import ActionButton from '../../components/ui/ActionButton';
 import {
   getMySessionsAndSubscriptions,
   updateMySessionReflection,
@@ -67,6 +70,7 @@ function formatIstShortDate(value) {
 function MenteeDashboardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { toast } = useToast();
   const requestedTab = searchParams.get('tab');
   const {
     user,
@@ -236,6 +240,7 @@ function MenteeDashboardContent() {
     );
     try {
       await updateMySessionReflection(sessionId, draftSnapshot);
+      toast('Reflection progress saved', { variant: 'success' });
       if (reflectionTimerRef.current) clearTimeout(reflectionTimerRef.current);
       reflectionTimerRef.current = setTimeout(() => {
         setEditingSessionId(null);
@@ -244,7 +249,9 @@ function MenteeDashboardContent() {
     } catch (err) {
       setSessions(previousSessions);
       setReflectionSavedMsg('');
-      setReflectionErrorMsg(err.message || 'Could not save reflection. Please try again.');
+      const msg = err.message || 'Could not save reflection. Please try again.';
+      setReflectionErrorMsg(msg);
+      toast(msg, { variant: 'error' });
     } finally {
       setSavingReflection(false);
     }
@@ -558,8 +565,8 @@ function MenteeDashboardContent() {
             className="space-y-4"
           >
             {loadingData ? (
-              <div className="rounded-2xl border border-line bg-white p-10 text-center text-sm text-ink-2">
-                Loading your mentoring sessions...
+              <div className="rounded-2xl border border-line bg-white dark:bg-[#1d192b] p-6">
+                <TableSkeleton rows={3} />
               </div>
             ) : sessions.length === 0 ? (
               <div className="rounded-2xl border border-line bg-white p-8 sm:p-12 text-center max-w-2xl mx-auto space-y-4">
@@ -1140,14 +1147,14 @@ function MenteeDashboardContent() {
                 <span>Sign Out</span>
               </button>
 
-              <button
-                type="button"
+              <ActionButton
+                status={dpdpExporting ? 'loading' : 'idle'}
+                idleLabel="Download My Data"
+                loadingLabel="Preparing Summary..."
                 onClick={handleDownloadMyData}
                 disabled={dpdpExporting}
                 className="btn-editorial-outline disabled:opacity-50"
-              >
-                {dpdpExporting ? 'Preparing Summary...' : 'Download My Data'}
-              </button>
+              />
 
               {!confirmEraseOpen ? (
                 <button
@@ -1179,14 +1186,15 @@ function MenteeDashboardContent() {
                     className="min-h-[40px] px-3 py-1.5 rounded-full bg-white text-ink text-xs border border-line focus:outline-none focus:ring-2 focus:ring-signal/40 min-w-[200px]"
                   />
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
+                    <HoldToConfirmButton
                       disabled={dpdpErasing || eraseConfirmEmail.trim().toLowerCase() !== String(user.email || '').trim().toLowerCase()}
-                      onClick={handleEraseMyAccount}
-                      className="min-h-[40px] px-4 py-1.5 rounded-full bg-signal-deep text-white text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
-                    >
-                      {dpdpErasing ? 'Erasing...' : 'Yes, Erase'}
-                    </button>
+                      loading={dpdpErasing}
+                      onConfirm={handleEraseMyAccount}
+                      label="Hold to Erase"
+                      holdingLabel="Keep holding..."
+                      loadingLabel="Erasing..."
+                      className="min-h-[40px] px-4 py-1.5 bg-signal-deep text-white text-xs whitespace-nowrap"
+                    />
                     <button
                       type="button"
                       onClick={() => {

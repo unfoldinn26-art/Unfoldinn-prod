@@ -114,6 +114,16 @@ export default function Navbar() {
               </Link>
             )}
 
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('unfoldinn:open-command'))}
+              aria-label="Open quick navigation menu"
+              title="Quick jump (⌘K / Ctrl+K)"
+              className="hidden md:inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-paper/90 px-3 font-mono text-[11px] text-muted hover:border-ink/40 hover:text-ink transition-colors shadow-sm"
+            >
+              <span>⌘K</span>
+            </button>
+
             <ThemeToggle variant="icon" className="inline-flex" />
 
             <Link

@@ -19,6 +19,8 @@ import InteractiveAuthCards from '../../components/InteractiveAuthCards';
 import AppleSlotPicker from '../../components/AppleSlotPicker';
 import { formatIstDateDisplay, STANDARD_TIME_SLOTS } from '../../lib/istDate';
 import { BookingPageSkeleton } from '../../components/ui/Skeleton';
+import InteractiveCard from '../../components/ui/InteractiveCard';
+import SelectionStack from '../../components/ui/SelectionStack';
 import {
   ArrowRight,
   ArrowLeft,
@@ -688,6 +690,33 @@ function BookPageContent() {
           </div>
         </div>
 
+        {/* Live Selection Stacking pills */}
+        <SelectionStack
+          items={[
+            sessionForm.topic && {
+              id: 'topic',
+              label: 'Topic',
+              value: sessionForm.topic,
+              onSelect: () => setStepIdx(0),
+              onClear: () => setSessionForm((p) => ({ ...p, topic: '' }))
+            },
+            sessionForm.preferredDate && {
+              id: 'date',
+              label: 'Date',
+              value: formatIstDateDisplay(sessionForm.preferredDate, { month: 'short' }),
+              onSelect: () => setStepIdx(2),
+              onClear: () => setSessionForm((p) => ({ ...p, preferredDate: '', preferredTime: '' }))
+            },
+            sessionForm.preferredTime && {
+              id: 'slot',
+              label: 'Slot',
+              value: sessionForm.preferredTime,
+              onSelect: () => setStepIdx(2),
+              onClear: () => setSessionForm((p) => ({ ...p, preferredTime: '' }))
+            }
+          ]}
+        />
+
         {/* Interactive Question Card */}
         <div className="rounded-3xl bg-white dark:bg-[#1B182C] border border-slate-200/80 dark:border-white/10 shadow-xl p-6 sm:p-8 space-y-6">
           <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#1E1B2E] dark:text-white leading-snug">
@@ -743,22 +772,17 @@ function BookPageContent() {
                 {(isReturningSession ? [...FOLLOWUP_PROMPTS, ...TOPIC_PROMPTS] : TOPIC_PROMPTS).map((prompt) => {
                   const active = sessionForm.topic === prompt;
                   return (
-                    <button
+                    <InteractiveCard
                       key={prompt}
-                      type="button"
+                      selected={active}
                       onClick={() => {
                         setSessionForm((p) => ({ ...p, topic: prompt }));
                         setStatus((s) => ({ ...s, error: null }));
                       }}
-                      className={`p-3.5 rounded-2xl border-2 text-left text-xs sm:text-sm font-medium transition-all flex items-start justify-between gap-2 ${
-                        active
-                          ? 'border-[#D97724] bg-amber-50/70 dark:bg-[#D97724]/15 text-[#1E1B2E] dark:text-white shadow-sm'
-                          : 'border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:border-[#2E2A45]/40'
-                      }`}
+                      className="text-xs sm:text-sm font-medium"
                     >
-                      <span>{prompt}</span>
-                      {active && <Check size={15} className="text-[#D97724] shrink-0 mt-0.5" />}
-                    </button>
+                      {prompt}
+                    </InteractiveCard>
                   );
                 })}
               </div>

@@ -1739,84 +1739,94 @@ export default function FigmaHomepage() {
                 onTouchEnd={() => setMarqueePaused(false)}
                 className="overflow-hidden lg:col-span-7"
               >
-                <div
-                  className="unfoldinn-marquee-track gap-[15px]"
-                  style={{
-                    animationPlayState: marqueePaused ? 'paused' : 'running',
-                  }}
-                >
-                  {[...testimonials, ...testimonials].map((s, idx) => {
-                    const cardInner = (
-                      <>
-                        {s.img && !s.img.startsWith('/images/students/') ? (
-                          <BlurImage
-                            src={s.img}
-                            alt={s.name}
-                            wrapperClassName="h-full w-full"
-                            className="h-full w-full object-cover opacity-85 grayscale transition-all duration-700 group-hover:scale-105 group-hover:grayscale-0"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#3a3354] via-[#29253a] to-[#1e1a2b]">
-                            <span className="font-wix-display text-5xl font-semibold text-white/20">
-                              {String(s.name || 'U').charAt(0)}
-                            </span>
-                          </div>
-                        )}
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#29253a] via-[#29253a]/35 to-transparent" />
+                {(() => {
+                  const repeatCount = Math.max(1, Math.ceil(4 / Math.max(testimonials.length, 1)));
+                  const baseSet = Array.from({ length: repeatCount }, () => testimonials).flat();
+                  const loopItems = [...baseSet, ...baseSet];
 
-                        {/* Top-right 24px circular arrow indicator (opens postUrl if provided) */}
-                        <div className="absolute top-4 right-4 flex h-[24px] w-[24px] items-center justify-center rounded-full bg-white/20 backdrop-blur-sm transition-transform duration-300 group-hover:scale-110 group-hover:bg-white/35">
-                          <img loading="lazy" decoding="async"
-                            src="/icons/arrow-up-right-white.svg"
-                            alt=""
-                            width={12}
-                            height={12}
-                            aria-hidden="true"
-                          />
-                        </div>
+                  return (
+                    <div
+                      className="unfoldinn-marquee-track gap-[15px] pr-[15px]"
+                      style={{
+                        animationPlayState: marqueePaused ? 'paused' : 'running',
+                      }}
+                    >
+                      {loopItems.map((s, idx) => {
+                        const storySlug = encodeURIComponent(
+                          String(s.name || '')
+                            .toLowerCase()
+                            .trim()
+                            .replace(/[^a-z0-9]+/g, '-')
+                            .replace(/(^-|-$)/g, '')
+                        );
+                        const isDuplicate = idx >= baseSet.length;
 
-                        {/* Bottom copy & subtle indicator dots (Qualification removed so card text stays even) */}
-                        <div className="absolute inset-x-4 bottom-4">
-                          <p className="line-clamp-3 font-wix-text text-[11.5px] leading-[1.45] text-[#e5dfef]">
-                            &ldquo;{s.quote}&rdquo;
-                          </p>
-                          <div className="mt-2.5 flex items-center justify-between gap-2">
-                            <div className="font-wix-display text-[14.5px] font-semibold leading-tight text-white">
-                              {s.name}
+                        return (
+                          <Link
+                            key={`${s.name}-${idx}`}
+                            href={`/voices?story=${storySlug}`}
+                            aria-label={isDuplicate ? undefined : `Read ${s.name}'s full story`}
+                            aria-hidden={isDuplicate ? 'true' : undefined}
+                            tabIndex={isDuplicate ? -1 : undefined}
+                            style={{ WebkitBackfaceVisibility: 'hidden', backfaceVisibility: 'hidden' }}
+                            className="group relative block h-[276px] w-[211px] shrink-0 overflow-hidden rounded-[20px] bg-[#29253a] text-white shadow-sm isolate"
+                          >
+                            {s.img && !s.img.startsWith('/images/students/') ? (
+                              <img
+                                src={s.img}
+                                alt={s.name}
+                                loading="eager"
+                                decoding="async"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = 'none';
+                                }}
+                                className="absolute inset-0 h-full w-full object-cover opacity-90 grayscale transition-all duration-700 group-hover:scale-105 group-hover:grayscale-0"
+                              />
+                            ) : (
+                              <div className="absolute inset-0 flex h-full w-full items-center justify-center bg-gradient-to-br from-[#3a3354] via-[#29253a] to-[#1e1a2b]">
+                                <span className="font-wix-display text-5xl font-semibold text-white/20">
+                                  {String(s.name || 'U').charAt(0)}
+                                </span>
+                              </div>
+                            )}
+
+                            <div className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-[#29253a] via-[#29253a]/40 to-transparent" />
+
+                            {/* Top-right 24px circular arrow indicator */}
+                            <div className="absolute top-4 right-4 z-20 flex h-[24px] w-[24px] items-center justify-center rounded-full bg-white/25 transition-transform duration-300 group-hover:scale-110 group-hover:bg-white/40">
+                              <img
+                                loading="eager"
+                                decoding="async"
+                                src="/icons/arrow-up-right-white.svg"
+                                alt=""
+                                width={12}
+                                height={12}
+                                aria-hidden="true"
+                              />
                             </div>
-                            <div aria-hidden="true" className="flex items-center gap-1 shrink-0">
-                              <span className="h-1.5 w-3 rounded-full bg-[#ffe79a]" />
-                              <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
-                              <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
+
+                            {/* Bottom copy & subtle indicator dots */}
+                            <div className="absolute inset-x-4 bottom-4 z-20">
+                              <p className="line-clamp-3 font-wix-text text-[11.5px] leading-[1.45] text-[#e5dfef]">
+                                &ldquo;{s.quote}&rdquo;
+                              </p>
+                              <div className="mt-2.5 flex items-center justify-between gap-2">
+                                <div className="font-wix-display text-[14.5px] font-semibold leading-tight text-white">
+                                  {s.name}
+                                </div>
+                                <div aria-hidden="true" className="flex items-center gap-1 shrink-0">
+                                  <span className="h-1.5 w-3 rounded-full bg-[#ffe79a]" />
+                                  <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
+                                  <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
+                                </div>
+                              </div>
                             </div>
-                          </div>
-                        </div>
-                      </>
-                    );
-
-                    const storySlug = encodeURIComponent(
-                      String(s.name || '')
-                        .toLowerCase()
-                        .trim()
-                        .replace(/[^a-z0-9]+/g, '-')
-                        .replace(/(^-|-$)/g, '')
-                    );
-
-                    const isDuplicate = idx >= testimonials.length;
-                    return (
-                      <Link
-                        key={`${s.name}-${idx}`}
-                        href={`/voices?story=${storySlug}`}
-                        aria-label={isDuplicate ? undefined : `Read ${s.name}'s full story`}
-                        aria-hidden={isDuplicate ? 'true' : undefined}
-                        tabIndex={isDuplicate ? -1 : undefined}
-                        className="group relative block h-[276px] w-[211px] shrink-0 overflow-hidden rounded-[20px] bg-[#29253a] text-white shadow-sm"
-                      >
-                        {cardInner}
-                      </Link>
-                    );
-                  })}
-                </div>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>
