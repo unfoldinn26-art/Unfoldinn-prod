@@ -505,7 +505,7 @@ export default function FigmaHomepage() {
                   </span>
                 </div>
 
-                <h1 className="mt-[26px] max-w-[577px] font-wix-display text-[2.5rem] font-medium leading-[1.18] tracking-[-0.05em] text-[#29253a] sm:text-[3.35rem] lg:text-[60px] lg:leading-[77.22px] lg:tracking-[-3.12px]">
+                <h1 className="mt-[26px] max-w-[600px] font-wix-display text-phi-h1 font-medium text-[#29253a]">
                   You don&rsquo;t have to
                   <br className="hidden sm:inline" /> figure it all out
                   <br className="hidden sm:inline" />{' '}
@@ -877,7 +877,7 @@ export default function FigmaHomepage() {
               className="pointer-events-none absolute top-[28px] -left-[80px] hidden h-[1.5px] w-[80px] bg-[#d4e89b] lg:block"
             />
 
-            <h2 className="max-w-[1015px] font-wix-display text-[2.25rem] font-medium leading-[1.06] tracking-[-0.04em] text-[#29253a] sm:text-[3.25rem] lg:text-[60px] lg:leading-[62.4px] lg:tracking-[-2.4px] dark:text-white">
+            <h2 className="max-w-[1015px] font-wix-display text-phi-h2 font-medium text-[#29253a] dark:text-white">
               When the way forward feels{' '}
               <span className="relative inline-block">
                 <span className="relative z-10">uncertain.</span>
@@ -971,7 +971,7 @@ export default function FigmaHomepage() {
               <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#765c9c] dark:text-[#c7b1ea]">
                 Start where you are
               </p>
-              <h2 className="mt-3.5 font-wix-display text-[2.25rem] font-medium leading-[1.06] tracking-[-0.04em] text-[#29253a] sm:text-[3.25rem] lg:text-[60px] lg:leading-[62.4px] lg:tracking-[-2.4px] dark:text-white">
+              <h2 className="mt-3.5 font-wix-display text-phi-h2 font-medium text-[#29253a] dark:text-white">
                 What would you like{' '}
                 <span className="relative inline-block">
                   <span className="relative z-10">clarity</span>
@@ -1145,7 +1145,7 @@ export default function FigmaHomepage() {
               <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#765c9c] dark:text-[#c7b1ea]">
                 Why conversation matters
               </p>
-              <h2 className="mt-4 max-w-[584px] font-wix-display text-[2.25rem] font-medium leading-[1.06] tracking-[-0.04em] text-[#29253a] sm:text-[3.25rem] lg:text-[60px] lg:leading-[62.4px] lg:tracking-[-2.4px] dark:text-white">
+              <h2 className="mt-4 max-w-[584px] font-wix-display text-phi-h2 font-medium text-[#29253a] dark:text-white">
                 Sometimes, a different perspective changes everything.
               </h2>
               <p className="mt-6 max-w-[394px] font-wix-text text-[16px] leading-[27.2px] text-[#686579] dark:text-[#c9c3d5]">
@@ -1291,7 +1291,7 @@ export default function FigmaHomepage() {
               <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#765c9c] dark:text-[#c7b1ea]">
                 Meet Deepak Sogani
               </p>
-              <h2 className="mt-3.5 max-w-[657px] font-wix-display text-[2.5rem] font-medium leading-[1.06] tracking-[-0.04em] text-[#29253a] sm:text-[3.5rem] lg:text-[60px] lg:leading-[62.4px] lg:tracking-[-2.4px] dark:text-white">
+              <h2 className="mt-3.5 max-w-[657px] font-wix-display text-phi-h2 font-medium text-[#29253a] dark:text-white">
                 Experience, offered with{' '}
                 <span className="relative inline-block">
                   <span className="relative z-10">curiosity.</span>
@@ -1346,7 +1346,7 @@ export default function FigmaHomepage() {
                 <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#f6b47d]">
                   A human process, not a formula
                 </p>
-                <h2 className="mt-3.5 font-wix-display text-[2.25rem] font-medium leading-[1.06] tracking-[-0.04em] text-white sm:text-[3.25rem] lg:text-[60px] lg:leading-[62.4px] lg:tracking-[-2.4px]">
+                <h2 className="mt-3.5 font-wix-display text-phi-h2 font-medium text-white">
                   How a conversation
                   <br />
                   moves forward.
@@ -1464,7 +1464,7 @@ export default function FigmaHomepage() {
             <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#765c9c] dark:text-[#c7b1ea]">
               Possibilities, not promises
             </p>
-            <h2 className="mt-3.5 font-wix-display text-[2.25rem] font-medium leading-[1.06] tracking-[-0.04em] text-[#29253a] sm:text-[3.25rem] lg:text-[60px] lg:leading-[62.4px] lg:tracking-[-2.4px] dark:text-white">
+            <h2 className="mt-3.5 font-wix-display text-phi-h2 font-medium text-[#29253a] dark:text-white">
               What can change through
               <br />
               <span className="relative inline-block">
@@ -1618,7 +1618,7 @@ export default function FigmaHomepage() {
                 <p className="font-wix-text text-[11px] font-bold uppercase leading-[16.5px] tracking-[1.32px] text-[#765c9c] dark:text-[#c7b1ea]">
                   Possibilities, not promises
                 </p>
-                <h2 className="mt-3.5 font-wix-display text-[2.25rem] font-medium leading-[1.06] tracking-[-0.04em] text-[#29253a] sm:text-[3.25rem] lg:text-[60px] lg:leading-[62.4px] lg:tracking-[-2.4px] dark:text-white">
+                <h2 className="mt-3.5 font-wix-display text-phi-h2 font-medium text-[#29253a] dark:text-white">
                   Voices from students
                   <br />
                   &amp; <span className="relative inline-block">alumni.<BrushUnderline /></span>
@@ -1851,7 +1851,7 @@ export default function FigmaHomepage() {
                 <p className="font-wix-text text-[11px] font-bold uppercase tracking-[1.32px] text-[#f6b47d]">
                   Common questions
                 </p>
-                <h2 className="mt-3 font-wix-display text-[2.25rem] font-medium leading-[1.1] text-white sm:text-[2.85rem]">
+                <h2 className="mt-3 font-wix-display text-phi-h2 font-medium text-white">
                   Frequently asked questions
                 </h2>
                 <p className="mt-4 max-w-sm font-wix-text text-[14px] leading-[1.7] text-[#c9c3d5]">
@@ -1921,7 +1921,7 @@ export default function FigmaHomepage() {
             <p className="font-wix-text text-[11px] font-bold uppercase tracking-[1.36px] text-[#765c9c]">
               A gentle place to begin
             </p>
-            <h2 className="mt-3.5 font-wix-display text-[2.25rem] font-medium leading-[1.1] tracking-[-0.03em] text-[#29253a] sm:text-[3.35rem]">
+            <h2 className="mt-3.5 font-wix-display text-phi-h2 font-medium text-[#29253a]">
               Your first step doesn&rsquo;t have to be a big one.
             </h2>
             <p className="mt-3.5 font-wix-text text-[18px] text-[#686579]">

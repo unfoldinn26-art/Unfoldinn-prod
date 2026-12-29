@@ -50,14 +50,14 @@ export default function PageHero({
             )}
             <RevealItem
               as="h1"
-              className="max-w-[72rem] font-wix-display text-[clamp(2.1rem,5vw,4.25rem)] font-medium leading-[1.06] tracking-[-0.03em] text-[#29253a] break-words"
+              className="max-w-[72rem] font-wix-display text-phi-h1 font-medium text-[#29253a] break-words"
             >
               {title}
             </RevealItem>
             {lede && (
               <RevealItem
                 as="p"
-                className="mt-5 max-w-[60ch] font-wix-text text-[1rem] leading-[1.65] text-[#4c465d] sm:text-[1.0625rem]"
+                className="mt-5 max-w-[60ch] font-wix-text text-[1rem] leading-[1.618] text-[#4c465d] sm:text-[1.0625rem]"
               >
                 {lede}
               </RevealItem>

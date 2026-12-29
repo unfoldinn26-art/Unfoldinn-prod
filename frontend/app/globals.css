@@ -17,11 +17,46 @@
     overflow-x: clip;
   }
 
+  :root {
+    --phi: 1.618;
+    --text-phi-base: 1rem;
+    --text-phi-h4: clamp(1.125rem, 1.4vw, 1.272rem);
+    --text-phi-h3: clamp(1.272rem, 2.2vw, 1.618rem);
+    --text-phi-h2: clamp(1.85rem, 3.4vw, 2.618rem);
+    --text-phi-h1: clamp(2.35rem, 5vw, 4.236rem);
+    --leading-phi: 1.618;
+  }
+
   body {
     @apply bg-paper text-ink font-wix-text antialiased;
     font-feature-settings: 'ss01', 'cv11';
     overflow-x: clip;
     width: 100%;
+  }
+
+  .public-site {
+    font-size: var(--text-phi-base);
+    line-height: var(--leading-phi);
+  }
+
+  .public-site h1 {
+    font-size: var(--text-phi-h1);
+    line-height: 1.06;
+  }
+
+  .public-site h2 {
+    font-size: var(--text-phi-h2);
+    line-height: 1.1;
+  }
+
+  .public-site h3 {
+    font-size: var(--text-phi-h3);
+    line-height: 1.22;
+  }
+
+  .public-site h4 {
+    font-size: var(--text-phi-h4);
+    line-height: 1.35;
   }
 
   h1, h2, h3, h4 {
@@ -63,12 +98,13 @@
   /* Mono metadata label. */
   .meta,
   .eyebrow {
-    @apply font-mono text-[0.625rem] sm:text-[0.6875rem] uppercase tracking-[0.14em];
+    @apply font-mono text-[0.75rem] uppercase tracking-[0.14em];
     color: #b45309;
   }
 
   .text-display-lg {
-    @apply text-3xl sm:text-4xl md:text-6xl leading-[1.08] sm:leading-[1.06] tracking-[-0.02em];
+    font-size: var(--text-phi-h1);
+    @apply leading-[1.06] tracking-[-0.035em];
   }
 
   .card-editorial {
@@ -85,7 +121,7 @@
 
   /* Editorial body copy. */
   .lede {
-    @apply text-[1rem] sm:text-[1.0625rem] leading-[1.65] text-ink-2 max-w-[62ch];
+    @apply text-[1rem] sm:text-[1.0625rem] leading-[1.618] text-ink-2 max-w-[62ch];
   }
 
   /* Form field on paper. Min-height 44px & 16px font prevents iOS Safari auto-zoom */

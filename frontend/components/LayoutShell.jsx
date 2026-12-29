@@ -32,7 +32,7 @@ export default function LayoutShell({ children }) {
         <UserAuthProvider>
           <ScrollProgressBar />
           <CommandPalette />
-          <div className="flex min-h-[100dvh] flex-col">
+          <div className="public-site flex min-h-[100dvh] flex-col">
             <a
               href="#main-content"
               className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[200] focus:rounded-full focus:bg-[#29253a] focus:px-5 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"

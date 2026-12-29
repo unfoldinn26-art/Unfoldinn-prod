@@ -14,14 +14,14 @@ export default function SectionHead({ meta, title, lede, className = '', titleCl
       )}
       <RevealItem
         as="h2"
-        className={`max-w-[22ch] font-wix-display text-[clamp(1.85rem,4vw,3.25rem)] font-medium leading-[1.08] tracking-[-0.03em] text-[#29253a] ${titleClassName}`}
+        className={`max-w-[22ch] font-wix-display text-phi-h2 font-medium text-[#29253a] ${titleClassName}`}
       >
         {title}
       </RevealItem>
       {lede && (
         <RevealItem
           as="p"
-          className="mt-4 sm:mt-5 max-w-[58ch] font-wix-text text-[1rem] leading-[1.65] text-[#686579]"
+          className="mt-4 sm:mt-5 max-w-[58ch] font-wix-text text-[1rem] leading-[1.618] text-[#686579]"
         >
           {lede}
         </RevealItem>

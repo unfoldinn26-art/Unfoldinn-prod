@@ -101,6 +101,14 @@ module.exports = {
         'wix-text': ['var(--font-wix-text)', 'var(--font-sans)', 'sans-serif'],
         shantell: ['var(--font-shantell)', 'cursive', 'sans-serif'],
       },
+      fontSize: {
+        'phi-xs': ['0.75rem', { lineHeight: '1.5', letterSpacing: '0.12em' }],
+        'phi-base': ['1rem', { lineHeight: '1.618' }],
+        'phi-h4': ['clamp(1.125rem, 1.4vw, 1.272rem)', { lineHeight: '1.35', letterSpacing: '-0.015em' }],
+        'phi-h3': ['clamp(1.272rem, 2.2vw, 1.618rem)', { lineHeight: '1.22', letterSpacing: '-0.02em' }],
+        'phi-h2': ['clamp(1.85rem, 3.4vw, 2.618rem)', { lineHeight: '1.1', letterSpacing: '-0.03em' }],
+        'phi-h1': ['clamp(2.35rem, 5vw, 4.236rem)', { lineHeight: '1.06', letterSpacing: '-0.035em' }],
+      },
       transitionTimingFunction: {
         editorial: 'cubic-bezier(0.32, 0.72, 0, 1)',
       },
