@@ -333,10 +333,12 @@ export default function FigmaHomepage() {
       if (!video.duration || Number.isNaN(video.duration)) return;
       const rect = section.getBoundingClientRect();
       const vh = window.innerHeight || 800;
-      const totalTravel = vh + rect.height;
-      const rawProgress = (vh - rect.top) / Math.max(totalTravel, 1);
+      const startY = vh * 0.95;
+      const endY = Math.min(96, vh * 0.14);
+      const totalTravel = Math.max(startY - endY, 1);
+      const rawProgress = (startY - rect.top) / totalTravel;
       const progress = Math.max(0, Math.min(1, rawProgress));
-      targetTime = progress * video.duration;
+      targetTime = progress * Math.max(video.duration - 0.02, 0);
     };
 
     const tick = () => {
