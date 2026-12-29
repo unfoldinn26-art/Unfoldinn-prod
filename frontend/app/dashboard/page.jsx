@@ -419,26 +419,26 @@ function MenteeDashboardContent() {
                 e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`);
                 e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`);
               }}
-              className="spotlight-card group text-left rounded-2xl border border-line dark:border-white/10 bg-white dark:bg-[#1a1628] p-5 shadow-sm hover:border-[#D97724]/50 dark:hover:border-[#f6b47d]/45 flex flex-col justify-between gap-4"
+              className="spotlight-card group text-left rounded-2xl border border-line dark:!border-white/12 bg-white dark:!bg-[#1d192b] p-5 shadow-sm hover:border-[#D97724]/50 dark:hover:!border-[#f6b47d]/50 flex flex-col justify-between gap-4"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f5f0ff] dark:bg-[#2a2342] text-[#765c9c] dark:text-[#c7b1ea]">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f5f0ff] dark:!bg-[#2d2547] text-[#765c9c] dark:!text-[#c7b1ea]">
                     <Calendar className="w-4 h-4" aria-hidden="true" />
                   </span>
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted dark:text-[#b4acc6]">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted dark:!text-[#b4acc6]">
                     Mentoring Sessions
                   </span>
                 </div>
-                <span className="rounded-full bg-paper-2 dark:bg-white/5 border border-line/60 dark:border-white/10 px-2.5 py-0.5 text-[11px] font-medium text-ink-2 dark:text-[#d7d1e4] tabular-nums">
+                <span className="rounded-full bg-paper-2 dark:!bg-white/10 border border-line/60 dark:!border-white/10 px-2.5 py-0.5 text-[11px] font-medium text-ink-2 dark:!text-[#e5dfef] tabular-nums">
                   {completedCount} completed
                 </span>
               </div>
               <div className="flex items-baseline justify-between gap-2">
-                <p className="font-wix-display text-3xl font-semibold text-ink dark:text-white tabular-nums leading-none">
+                <p className="font-wix-display text-3xl font-semibold text-ink dark:!text-white tabular-nums leading-none">
                   {sessions.length}
                 </p>
-                <span className="text-xs font-medium text-muted dark:text-[#b4acc6] group-hover:text-ink dark:group-hover:text-white transition-colors">
+                <span className="text-xs font-medium text-muted dark:!text-[#b4acc6] group-hover:text-ink dark:group-hover:!text-white transition-colors">
                   View history →
                 </span>
               </div>
@@ -454,18 +454,18 @@ function MenteeDashboardContent() {
                 e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`);
                 e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`);
               }}
-              className="spotlight-card group text-left rounded-2xl border border-line dark:border-white/10 bg-white dark:bg-[#1a1628] p-5 shadow-sm hover:border-[#D97724]/50 dark:hover:border-[#f6b47d]/45 flex flex-col justify-between gap-4"
+              className="spotlight-card group text-left rounded-2xl border border-line dark:!border-white/12 bg-white dark:!bg-[#1d192b] p-5 shadow-sm hover:border-[#D97724]/50 dark:hover:!border-[#f6b47d]/50 flex flex-col justify-between gap-4"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sprout-soft dark:bg-emerald-500/15 text-sprout-deep dark:text-emerald-300">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sprout-soft dark:!bg-emerald-500/20 text-sprout-deep dark:!text-emerald-300">
                     <Layers className="w-4 h-4" aria-hidden="true" />
                   </span>
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted dark:text-[#b4acc6]">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted dark:!text-[#b4acc6]">
                     Session Credits
                   </span>
                 </div>
-                <span className="rounded-full bg-paper-2 dark:bg-white/5 border border-line/60 dark:border-white/10 px-2.5 py-0.5 text-[11px] font-medium text-ink-2 dark:text-[#d7d1e4] truncate max-w-[140px]">
+                <span className="rounded-full bg-paper-2 dark:!bg-white/10 border border-line/60 dark:!border-white/10 px-2.5 py-0.5 text-[11px] font-medium text-ink-2 dark:!text-[#e5dfef] truncate max-w-[140px]">
                   {activeSubscription ? activeSubscription.planName : 'Pay-per-session'}
                 </span>
               </div>
@@ -473,13 +473,13 @@ function MenteeDashboardContent() {
                 <p
                   className={`font-wix-display text-3xl font-semibold tabular-nums leading-none ${
                     remainingCredits > 0
-                      ? 'text-sprout-deep dark:text-emerald-300'
-                      : 'text-ink dark:text-white'
+                      ? 'text-sprout-deep dark:!text-emerald-300'
+                      : 'text-ink dark:!text-white'
                   }`}
                 >
                   {remainingCredits}
                 </p>
-                <span className="text-xs font-medium text-muted dark:text-[#b4acc6] group-hover:text-ink dark:group-hover:text-white transition-colors">
+                <span className="text-xs font-medium text-muted dark:!text-[#b4acc6] group-hover:text-ink dark:group-hover:!text-white transition-colors">
                   {remainingCredits > 0 ? 'Redeem now →' : 'Add credits →'}
                 </span>
               </div>
@@ -493,27 +493,27 @@ function MenteeDashboardContent() {
                 e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`);
                 e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`);
               }}
-              className="spotlight-card rounded-2xl border border-line dark:border-white/10 bg-white dark:bg-[#1a1628] p-5 shadow-sm hover:border-[#D97724]/50 dark:hover:border-[#f6b47d]/45 flex flex-col justify-between gap-4"
+              className="spotlight-card rounded-2xl border border-line dark:!border-white/12 bg-white dark:!bg-[#1d192b] p-5 shadow-sm hover:border-[#D97724]/50 dark:hover:!border-[#f6b47d]/50 flex flex-col justify-between gap-4"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-100/80 dark:bg-[#D97724]/20 text-[#B56727] dark:text-[#f6b47d]">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-100/80 dark:!bg-[#D97724]/25 text-[#B56727] dark:!text-[#f6b47d]">
                     <Star className="w-4 h-4" aria-hidden="true" />
                   </span>
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted dark:text-[#b4acc6]">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted dark:!text-[#b4acc6]">
                     Mentorship Plan
                   </span>
                 </div>
-                <span className="rounded-full bg-amber-100/80 dark:bg-[#D97724]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#9A4E10] dark:text-[#f6b47d]">
+                <span className="rounded-full bg-amber-100/80 dark:!bg-[#D97724]/25 px-2.5 py-0.5 text-[11px] font-semibold text-[#9A4E10] dark:!text-[#f6b47d]">
                   {activeSubscription ? 'Active' : 'Popular'}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="font-wix-display text-base font-semibold text-ink dark:text-white truncate">
+                  <p className="font-wix-display text-base font-semibold text-ink dark:!text-white truncate">
                     {activeSubscription ? activeSubscription.planName : '4 Sessions / Month'}
                   </p>
-                  <p className="text-[11px] text-muted dark:text-[#b4acc6] truncate mt-0.5">
+                  <p className="text-[11px] text-muted dark:!text-[#b4acc6] truncate mt-0.5">
                     {activeSubscription
                       ? `Valid until ${formatIstShortDate(activeSubscription.expiresAt)}`
                       : 'Structured monthly guidance'}
@@ -522,7 +522,7 @@ function MenteeDashboardContent() {
                 {activeSubscription ? (
                   <Link
                     href="/book"
-                    className="inline-flex items-center gap-1 rounded-full bg-[#29253a] dark:bg-[#f6b47d] px-3.5 py-1.5 text-xs font-semibold text-white dark:text-[#1e1b2e] hover:opacity-90 transition-opacity shrink-0"
+                    className="inline-flex items-center gap-1 rounded-full bg-ink dark:!bg-[#f6b47d] px-3.5 py-1.5 text-xs font-semibold text-white dark:!text-[#1e1b2e] hover:opacity-90 transition-opacity shrink-0"
                   >
                     Use Credit →
                   </Link>
@@ -530,7 +530,7 @@ function MenteeDashboardContent() {
                   <button
                     type="button"
                     onClick={() => setActiveTab('plans')}
-                    className="inline-flex items-center gap-1 rounded-full bg-amber-100/90 dark:bg-[#f6b47d]/20 border border-[#D97724]/30 dark:border-[#f6b47d]/35 px-3.5 py-1.5 text-xs font-semibold text-[#9A4E10] dark:text-[#f6b47d] hover:bg-amber-200/80 dark:hover:bg-[#f6b47d]/30 transition-colors shrink-0"
+                    className="inline-flex items-center gap-1 rounded-full bg-amber-100/90 dark:!bg-[#f6b47d]/20 border border-[#D97724]/30 dark:!border-[#f6b47d]/40 px-3.5 py-1.5 text-xs font-semibold text-[#9A4E10] dark:!text-[#f6b47d] hover:bg-amber-200/80 dark:hover:!bg-[#f6b47d]/30 transition-colors shrink-0"
                   >
                     View Plans →
                   </button>
@@ -581,7 +581,7 @@ function MenteeDashboardContent() {
         <div
           role="tablist"
           aria-label="Mentee dashboard sections"
-          className="mb-6 flex items-center gap-1 rounded-2xl border border-line/80 dark:border-white/10 bg-white/85 dark:bg-[#181426] p-1.5 shadow-sm overflow-x-auto no-scrollbar"
+          className="mb-6 flex items-center gap-1 rounded-2xl border border-line/80 dark:!border-white/12 bg-white/85 dark:!bg-[#1b1729] p-1.5 shadow-sm overflow-x-auto no-scrollbar"
         >
           {tabs.map((tab, idx) => {
             const Icon = tab.icon;
@@ -602,20 +602,20 @@ function MenteeDashboardContent() {
                 onKeyDown={(e) => handleTabKeyDown(e, idx)}
                 className={`relative inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   active
-                    ? 'text-white dark:text-[#1e1b2e]'
-                    : 'text-muted hover:text-ink dark:text-[#b4acc6] dark:hover:text-white'
+                    ? 'text-white dark:!text-[#1e1b2e]'
+                    : 'text-muted hover:text-ink dark:!text-[#b4acc6] dark:hover:!text-white'
                 }`}
               >
                 {active && (
                   <motion.span
                     layoutId="dashboard-active-tab"
                     transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-xl bg-[#29253a] dark:bg-[#f6b47d] shadow-sm"
+                    className="absolute inset-0 rounded-xl bg-ink dark:!bg-[#f6b47d] shadow-sm"
                   />
                 )}
                 <Icon
                   className={`relative z-10 w-4 h-4 transition-colors ${
-                    active ? 'text-[#f6b47d] dark:text-[#1e1b2e]' : 'text-muted dark:text-[#988fb0]'
+                    active ? 'text-[#f6b47d] dark:!text-[#1e1b2e]' : 'text-muted dark:!text-[#988fb0]'
                   }`}
                   aria-hidden="true"
                 />
@@ -625,11 +625,11 @@ function MenteeDashboardContent() {
                     className={`relative z-10 px-1.5 py-0.5 rounded-full font-mono text-[10px] leading-none tabular-nums ${
                       tab.highlightCount
                         ? active
-                          ? 'bg-white/20 text-white dark:bg-[#1e1b2e]/20 dark:text-[#1e1b2e] font-bold'
-                          : 'bg-signal-soft dark:bg-[#D97724]/25 text-signal-deep dark:text-[#f6b47d] font-bold'
+                          ? 'bg-white/20 text-white dark:!bg-[#1e1b2e]/20 dark:!text-[#1e1b2e] font-bold'
+                          : 'bg-signal-soft dark:!bg-[#D97724]/25 text-signal-deep dark:!text-[#f6b47d] font-bold'
                         : active
-                        ? 'bg-white/20 text-white dark:bg-[#1e1b2e]/20 dark:text-[#1e1b2e]'
-                        : 'bg-paper-2 dark:bg-white/10 text-ink-2 dark:text-[#d7d1e4]'
+                        ? 'bg-white/20 text-white dark:!bg-[#1e1b2e]/20 dark:!text-[#1e1b2e]'
+                        : 'bg-paper-2 dark:!bg-white/10 text-ink-2 dark:!text-[#e5dfef]'
                     }`}
                   >
                     {tab.count}
