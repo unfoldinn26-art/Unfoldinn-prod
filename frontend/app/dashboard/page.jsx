@@ -109,10 +109,12 @@ function MenteeDashboardContent() {
   const [reflectionSavedMsg, setReflectionSavedMsg] = useState('');
   const [reflectionErrorMsg, setReflectionErrorMsg] = useState('');
 
-  // Subscription checkout & DPDP feedback state
+  // Subscription & pending booking checkout + DPDP feedback state
   const isBuyingPlanRef = useRef(false);
+  const isPayingBookingRef = useRef(false);
   const reflectionTimerRef = useRef(null);
   const [buyingPlanCode, setBuyingPlanCode] = useState(null);
+  const [payingBookingId, setPayingBookingId] = useState(null);
   const [checkoutError, setCheckoutError] = useState('');
   const [dpdpExporting, setDpdpExporting] = useState(false);
   const [dpdpErasing, setDpdpErasing] = useState(false);
@@ -292,6 +294,47 @@ function MenteeDashboardContent() {
     } finally {
       isBuyingPlanRef.current = false;
       setBuyingPlanCode(null);
+    }
+  };
+
+  const handleCompletePendingPayment = async (session) => {
+    const bookingId = session?._id || session?.id;
+    if (!bookingId || isPayingBookingRef.current) return;
+    isPayingBookingRef.current = true;
+    setPayingBookingId(bookingId);
+    setDashboardError('');
+
+    try {
+      const idempKey = generateIdempotencyKey(`retry_bk_${bookingId}`);
+      const orderRes = await createPaymentOrder(
+        {
+          bookingId,
+          purpose: 'single_booking',
+          planCode: 'SINGLE_SESSION'
+        },
+        idempKey
+      );
+
+      const { orderId, paymentSessionId, environment } = orderRes.data || {};
+      if (orderRes.alreadyPaid || orderRes.data?.alreadyPaid) {
+        toast('Session payment already confirmed!', { variant: 'success' });
+        await refreshUser();
+        await loadDashboardData();
+        return;
+      }
+
+      await openCashfreeCheckout({
+        paymentSessionId,
+        environment,
+        returnUrl: `${window.location.origin}/book/status?order_id=${encodeURIComponent(orderId || '')}&booking_id=${encodeURIComponent(bookingId)}`
+      });
+    } catch (err) {
+      const msg = err.message || 'Unable to open payment checkout. Please try again.';
+      setDashboardError(msg);
+      toast(msg, { variant: 'error' });
+    } finally {
+      isPayingBookingRef.current = false;
+      setPayingBookingId(null);
     }
   };
 
@@ -691,7 +734,18 @@ function MenteeDashboardContent() {
                     ? Number(session.paymentAmount) > 0
                       ? `Paid (₹${session.paymentAmount})`
                       : 'Paid'
+                    : session.paymentStatus === 'pending'
+                    ? Number(session.paymentAmount) > 0
+                      ? `Payment Pending (₹${session.paymentAmount})`
+                      : 'Payment Pending'
+                    : session.paymentStatus === 'failed'
+                    ? Number(session.paymentAmount) > 0
+                      ? `Payment Failed (₹${session.paymentAmount})`
+                      : 'Payment Failed'
                     : 'Introductory · Complimentary';
+                const isPaymentPending =
+                  session.status === 'pending' &&
+                  (session.paymentStatus === 'pending' || session.paymentStatus === 'failed');
                 const hasMeetLink =
                   session.meetingLink &&
                   session.meetingLink.startsWith('https://meet.google.com/') &&
@@ -819,39 +873,61 @@ function MenteeDashboardContent() {
                         </div>
 
                         <div className="space-y-2.5">
-                          {hasMeetLink ? (
-                            <div className="space-y-1.5">
-                              <a
-                                href={session.meetingLink}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-sprout text-white text-xs font-semibold flex items-center justify-center gap-2 hover:bg-sprout-deep transition-colors"
-                              >
-                                <Video className="w-4 h-4" aria-hidden="true" />
-                                <span>Join Google Meet</span>
-                                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-                              </a>
-                              <p className="text-[11px] text-muted break-all text-center font-mono select-all">
-                                {session.meetingLink}
+                          {isPaymentPending ? (
+                            <div className="space-y-2">
+                              <ActionButton
+                                status={payingBookingId === (session._id || session.id) ? 'loading' : 'idle'}
+                                idleLabel={
+                                  Number(session.paymentAmount) > 0
+                                    ? `Complete Payment (₹${session.paymentAmount}) →`
+                                    : 'Complete Payment →'
+                                }
+                                loadingLabel="Opening Checkout..."
+                                onClick={() => handleCompletePendingPayment(session)}
+                                disabled={Boolean(payingBookingId)}
+                                className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-ink dark:!bg-[#f6b47d] text-white dark:!text-[#1e1b2e] text-xs font-semibold hover:opacity-95 transition-opacity shadow-sm"
+                              />
+                              <p className="text-[11px] text-muted dark:!text-[#b4acc6] text-center leading-snug">
+                                Complete payment to lock your slot &amp; receive your Google Meet link.
                               </p>
                             </div>
-                          ) : session.status === 'confirmed' ? (
-                            <p className="text-[11px] text-ink-2 bg-paper-2 rounded-xl px-3 py-2.5 leading-snug">
-                              Google Meet link will appear here once mentor calendar sync completes.
-                            </p>
-                          ) : null}
+                          ) : (
+                            <>
+                              {hasMeetLink ? (
+                                <div className="space-y-1.5">
+                                  <a
+                                    href={session.meetingLink}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-sprout text-white text-xs font-semibold flex items-center justify-center gap-2 hover:bg-sprout-deep transition-colors"
+                                  >
+                                    <Video className="w-4 h-4" aria-hidden="true" />
+                                    <span>Join Google Meet</span>
+                                    <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </a>
+                                  <p className="text-[11px] text-muted break-all text-center font-mono select-all">
+                                    {session.meetingLink}
+                                  </p>
+                                </div>
+                              ) : session.status === 'confirmed' ? (
+                                <p className="text-[11px] text-ink-2 bg-paper-2 rounded-xl px-3 py-2.5 leading-snug">
+                                  Google Meet link will appear here once mentor calendar sync completes.
+                                </p>
+                              ) : null}
 
-                          <button
-                            type="button"
-                            onClick={() =>
-                              isEditing
-                                ? setEditingSessionId(null)
-                                : handleOpenReflectionEditor(session)
-                            }
-                            className="w-full min-h-[44px] py-2.5 px-4 rounded-full border border-line bg-paper hover:bg-paper-2 hover:border-ink/30 text-ink text-xs font-semibold transition-colors"
-                          >
-                            {isEditing ? 'Close Editor' : 'Update 7-Day Reflection'}
-                          </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  isEditing
+                                    ? setEditingSessionId(null)
+                                    : handleOpenReflectionEditor(session)
+                                }
+                                className="w-full min-h-[44px] py-2.5 px-4 rounded-full border border-line bg-paper hover:bg-paper-2 hover:border-ink/30 text-ink text-xs font-semibold transition-colors"
+                              >
+                                {isEditing ? 'Close Editor' : 'Update 7-Day Reflection'}
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
