@@ -39,22 +39,22 @@
     line-height: var(--leading-phi);
   }
 
-  .public-site h1 {
+  :where(.public-site) h1 {
     font-size: var(--text-phi-h1);
     line-height: 1.06;
   }
 
-  .public-site h2 {
+  :where(.public-site) h2 {
     font-size: var(--text-phi-h2);
     line-height: 1.1;
   }
 
-  .public-site h3 {
+  :where(.public-site) h3 {
     font-size: var(--text-phi-h3);
     line-height: 1.22;
   }
 
-  .public-site h4 {
+  :where(.public-site) h4 {
     font-size: var(--text-phi-h4);
     line-height: 1.35;
   }
@@ -249,11 +249,13 @@ html.dark .text-\[\#29253a\] {
 }
 
 html.dark .text-ink-2,
+html.dark .text-charcoal,
 html.dark .text-\[\#4c465d\] {
   color: #ddd6eb;
 }
 
 html.dark .text-muted,
+html.dark .text-ash,
 html.dark .text-\[\#686579\] {
   color: #b4acc6;
 }
@@ -262,8 +264,21 @@ html.dark .text-\[\#765c9c\] {
   color: #c7b1ea;
 }
 
-html.dark .text-\[\#b56727\] {
+html.dark .text-\[\#b56727\],
+html.dark .text-signal-deep {
   color: #f6b47d;
+}
+
+html.dark .text-sprout-deep {
+  color: #86efac;
+}
+
+html.dark .bg-signal-soft {
+  background-color: rgba(227, 154, 93, 0.18);
+}
+
+html.dark .bg-sprout-soft {
+  background-color: rgba(61, 115, 79, 0.22);
 }
 
 /* Background surfaces (Figma Plum Dark Palette) */
@@ -303,7 +318,7 @@ html.dark [style*="238, 230, 255"] {
   background-image: linear-gradient(153deg, #251f38 0%, #2b233c 62%, #3d2c2e 100%) !important;
 }
 
-/* Preserve dark ink inside bright champagne (#ffe79a) and peach (#f6b47d) badges/circles */
+/* Preserve dark ink inside bright champagne (#ffe79a) and peach (#f6b47d) cards/badges */
 html.dark .bg-\[\#ffe79a\],
 html.dark .bg-\[\#ffe79a\] h1,
 html.dark .bg-\[\#ffe79a\] h2,
@@ -313,20 +328,32 @@ html.dark .bg-\[\#ffe79a\] span,
 html.dark .bg-\[\#ffe79a\] .text-\[\#29253a\],
 html.dark .bg-\[\#ffe79a\] .text-\[\#29253a\]\/80,
 html.dark .bg-\[\#f6b47d\],
+html.dark .bg-\[\#f6b47d\] h1,
+html.dark .bg-\[\#f6b47d\] h2,
+html.dark .bg-\[\#f6b47d\] h3,
+html.dark .bg-\[\#f6b47d\] p,
 html.dark .bg-\[\#f6b47d\] span {
   color: #29253a !important;
 }
 
 /* Dark mode primary pill buttons */
 html.dark a.bg-\[\#29253a\],
-html.dark button.bg-\[\#29253a\] {
+html.dark button.bg-\[\#29253a\],
+html.dark .bg-\[\#f6b47d\] a.bg-\[\#29253a\],
+html.dark .bg-\[\#f6b47d\] a.bg-\[\#29253a\] span {
   background-color: #765c9c;
-  color: #ffffff;
+  color: #ffffff !important;
 }
 
 html.dark a.bg-\[\#29253a\]:hover,
 html.dark button.bg-\[\#29253a\]:hover {
   background-color: #8b6eb5;
+}
+
+/* Invert dark-stroke circular arrow SVGs on dark buttons so they match white text */
+html.dark img[src*="arrow-right-circle-dark"],
+html.dark img[src*="arrow-right-circle-parents"] {
+  filter: invert(1) brightness(1.1);
 }
 
 html.dark .card-editorial {

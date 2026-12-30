@@ -255,7 +255,6 @@ function FigmaPrimaryLink({ href, label, widthClass = 'w-full sm:w-auto sm:min-w
             width={20}
             height={20}
             aria-hidden="true"
-            className="dark:invert"
           />
         </span>
       </Link>
