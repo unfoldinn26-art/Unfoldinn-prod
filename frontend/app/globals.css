@@ -443,27 +443,72 @@ div[id*="g_id"] iframe {
   display: block !important;
 }
 
-/* Continuous horizontal testimonial marquee (never tree-shaken by Tailwind) */
-@keyframes unfoldinn-marquee {
+/* Continuous horizontal testimonial marquee (Safari-safe two-group loop) */
+@keyframes unfoldinn-marquee-group {
   0% {
     transform: translate3d(0, 0, 0);
   }
   100% {
-    transform: translate3d(-50%, 0, 0);
+    transform: translate3d(-100%, 0, 0);
   }
+}
+
+.unfoldinn-marquee-viewport {
+  position: relative;
+  overflow: hidden;
+  transform: translate3d(0, 0, 0);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 24px, black calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, black 24px, black calc(100% - 24px), transparent 100%);
 }
 
 .unfoldinn-marquee-track {
   display: flex;
-  width: max-content;
+  width: 100%;
+  overflow: hidden;
+}
+
+.unfoldinn-marquee-group {
+  display: flex;
+  flex-shrink: 0;
+  gap: 15px;
+  padding-right: 15px;
   will-change: transform;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-  animation: unfoldinn-marquee 28s linear infinite;
+  animation: unfoldinn-marquee-group 30s linear infinite;
 }
 
-.unfoldinn-marquee-track:hover {
+.unfoldinn-marquee-track:hover .unfoldinn-marquee-group {
   animation-play-state: paused;
+}
+
+/* Clarity collage center backdrop (adapts cleanly to Light and Dark mode) */
+.clarity-collage-backdrop {
+  background-image: radial-gradient(
+      140px 140px at 85% 12%,
+      rgba(255, 231, 154, 0.88) 0%,
+      rgba(255, 231, 154, 0) 70%
+    ),
+    linear-gradient(
+      126deg,
+      rgba(238, 230, 255, 0.65) 0%,
+      rgba(245, 233, 242, 0.65) 62%,
+      rgba(248, 209, 173, 0.65) 100%
+    );
+}
+
+html.dark .clarity-collage-backdrop {
+  background-image: radial-gradient(
+      160px 160px at 85% 14%,
+      rgba(246, 180, 125, 0.24) 0%,
+      rgba(246, 180, 125, 0) 72%
+    ),
+    linear-gradient(
+      135deg,
+      rgba(45, 37, 72, 0.85) 0%,
+      rgba(36, 29, 58, 0.88) 58%,
+      rgba(72, 49, 44, 0.72) 100%
+    );
 }
 
 /* ========================================================================= */

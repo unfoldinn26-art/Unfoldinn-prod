@@ -6,6 +6,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowUpRight, CheckCircle2, ChevronDown, Compass, Sparkles, Star, Users, ChevronRight } from 'lucide-react';
 import LogoIntroOverlay from './LogoIntroOverlay';
 import BlurImage from '../ui/BlurImage';
+import { OutcomeIllustration } from './OutcomeIllustrations';
 
 // Authoritative Figma Smart Animate transitions extracted from get_interaction_context (1:3444)
 const FIGMA_EASE_OUT_500 = { duration: 0.5, ease: [0.16, 1, 0.3, 1] };
@@ -267,7 +268,7 @@ function ClarityPromptButton({ item, active, onActivate, reducedMotion }) {
     <motion.div
       whileHover={reducedMotion ? undefined : { y: -3, scale: 1.01 }}
       transition={FIGMA_GENTLE_1280}
-      className="w-full sm:w-[326px]"
+      className="w-full"
     >
       <Link
         href={`/book?topic=${item.topic}`}
@@ -313,7 +314,6 @@ export default function FigmaHomepage() {
   const [pillsSettled, setPillsSettled] = useState(false);
   const [activeProcessStep, setActiveProcessStep] = useState(0);
   const [processHovered, setProcessHovered] = useState(false);
-  const [marqueePaused, setMarqueePaused] = useState(false);
   const [testimonials, setTestimonials] = useState(STUDENT_MARQUEE_CARDS);
   const [openFaq, setOpenFaq] = useState(0);
   const [scrollVideoRef, setScrollVideoRef] = useState(null);
@@ -986,10 +986,10 @@ export default function FigmaHomepage() {
             </p>
           </div>
 
-          <div className="mt-12 grid grid-cols-1 items-start gap-12 xl:grid-cols-[672px_1fr]">
-            {/* Left 2-Column Prompt Stack (4 left + 3 right, gap-x 20px, gap-y 30px) */}
-            <div className="flex flex-col gap-[20px] sm:flex-row sm:items-start">
-              <div className="flex flex-col gap-[24px] sm:gap-[30px]">
+          <div className="mt-10 grid grid-cols-1 items-center gap-10 lg:mt-12 lg:grid-cols-12 lg:gap-10">
+            {/* Left 2-Column Prompt Stack */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 lg:col-span-7">
+              <div className="flex flex-col gap-4 sm:gap-5">
                 {CLARITY_COL_LEFT.map((item) => (
                   <ClarityPromptButton
                     key={item.id}
@@ -1000,7 +1000,7 @@ export default function FigmaHomepage() {
                   />
                 ))}
               </div>
-              <div className="flex flex-col gap-[24px] sm:gap-[30px]">
+              <div className="flex flex-col gap-4 sm:gap-5">
                 {CLARITY_COL_RIGHT.map((item) => (
                   <ClarityPromptButton
                     key={item.id}
@@ -1013,26 +1013,22 @@ export default function FigmaHomepage() {
               </div>
             </div>
 
-            {/* Right 6-Card Floating Illustration Collage (Figma 1:288 -> MOUSE_ENTER CHANGE_TO 1:310, GENTLE 1.28s) */}
+            {/* Right 6-Card Floating Illustration Collage */}
             <motion.div
               onMouseEnter={() => setClarityCollageHovered(true)}
               onMouseLeave={() => setClarityCollageHovered(false)}
-              className="relative hidden sm:block mx-auto h-[420px] w-full max-w-[340px] sm:h-[502px] sm:max-w-[460px]"
+              className="relative hidden sm:block mx-auto h-[420px] w-full max-w-[380px] sm:h-[480px] lg:col-span-5 lg:max-w-[440px] lg:h-[502px]"
             >
-              {/* Center Warm Gradient Backdrop Card (1:290) */}
+              {/* Center Warm Gradient Backdrop Card (adapts to Light & Dark mode) */}
               <div
-                className="absolute top-[45px] right-[10%] left-[22%] h-[320px] rounded-[26px] border-[3.24px] border-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.1)] sm:top-[55px] sm:left-[24%] sm:h-[388px]"
-                style={{
-                  backgroundImage:
-                    'radial-gradient(140px 140px at 85% 12%, rgba(255,231,154,0.88) 0%, rgba(255,231,154,0) 70%), linear-gradient(126deg, rgba(238,230,255,0.65) 0%, rgba(245,233,242,0.65) 62%, rgba(248,209,173,0.65) 100%)',
-                }}
+                className="clarity-collage-backdrop absolute top-[45px] right-[8%] left-[18%] h-[320px] rounded-[26px] border-[3px] border-white dark:!border-[#3a3254] shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:top-[55px] sm:left-[20%] sm:h-[388px]"
               />
 
-              {/* Card 1: Top-Left (195x195, 1:296) */}
+              {/* Card 1: Top-Left */}
               <motion.div
                 animate={!rm && clarityCollageHovered ? { x: -8, y: -8 } : { x: 0, y: 0 }}
                 transition={FIGMA_GENTLE_1280}
-                className="absolute top-0 left-0 h-[142px] w-[142px] overflow-hidden rounded-[19.5px] border-[4px] border-white bg-white shadow-[0_8px_16px_-2px_rgba(0,0,0,0.12)] sm:left-[4%] sm:h-[195px] sm:w-[195px] sm:border-[5px]"
+                className="absolute top-0 left-0 h-[142px] w-[142px] overflow-hidden rounded-[19.5px] border-[4px] border-white bg-white dark:!border-[#3a3254] dark:!bg-[#241f36] shadow-[0_8px_16px_-2px_rgba(0,0,0,0.14)] sm:left-[2%] sm:h-[180px] sm:w-[180px] xl:h-[195px] xl:w-[195px] sm:border-[5px]"
               >
                 <BlurImage
                   src="/images/clarity/clarity-1.webp"
@@ -1042,11 +1038,11 @@ export default function FigmaHomepage() {
                 />
               </motion.div>
 
-              {/* Card 2: Top-Right (150x150, 1:300) */}
+              {/* Card 2: Top-Right */}
               <motion.div
                 animate={!rm && clarityCollageHovered ? { x: 8, y: -6 } : { x: 0, y: 0 }}
                 transition={FIGMA_GENTLE_1280}
-                className="absolute top-[16px] right-0 h-[116px] w-[116px] overflow-hidden rounded-[19.5px] border-[4px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:top-[22px] sm:right-[2%] sm:h-[150px] sm:w-[150px] sm:border-[5px]"
+                className="absolute top-[16px] right-0 h-[116px] w-[116px] overflow-hidden rounded-[19.5px] border-[4px] border-white bg-white dark:!border-[#3a3254] dark:!bg-[#241f36] shadow-[0_16px_20px_-4px_rgba(0,0,0,0.14)] sm:top-[22px] sm:right-[2%] sm:h-[140px] sm:w-[140px] xl:h-[150px] xl:w-[150px] sm:border-[5px]"
               >
                 <BlurImage
                   src="/images/clarity/clarity-2.webp"
@@ -1056,11 +1052,11 @@ export default function FigmaHomepage() {
                 />
               </motion.div>
 
-              {/* Card 3: Center Window Portal (101x99, 1:292) */}
+              {/* Card 3: Center Window Portal */}
               <motion.div
                 animate={!rm && clarityCollageHovered ? { scale: 1.07 } : { scale: 1 }}
                 transition={FIGMA_GENTLE_1280}
-                className="absolute top-[152px] left-[48%] h-[82px] w-[84px] overflow-hidden rounded-[16px] border-[4px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:top-[186px] sm:left-[54%] sm:h-[99px] sm:w-[101px] sm:rounded-[19.5px] sm:border-[5px]"
+                className="absolute top-[152px] left-[46%] h-[82px] w-[84px] overflow-hidden rounded-[16px] border-[4px] border-white bg-white dark:!border-[#3a3254] dark:!bg-[#241f36] shadow-[0_16px_20px_-4px_rgba(0,0,0,0.14)] sm:top-[182px] sm:left-[50%] sm:h-[96px] sm:w-[98px] sm:rounded-[19.5px] sm:border-[5px]"
               >
                 <BlurImage
                   src="/images/clarity/clarity-3.webp"
@@ -1070,11 +1066,11 @@ export default function FigmaHomepage() {
                 />
               </motion.div>
 
-              {/* Card 4: Far-Right Mirror Reflection (114x112, 1:298) */}
+              {/* Card 4: Far-Right Mirror Reflection */}
               <motion.div
                 animate={!rm && clarityCollageHovered ? { x: 10, y: 2 } : { x: 0, y: 0 }}
                 transition={FIGMA_GENTLE_1280}
-                className="absolute top-[162px] right-0 h-[86px] w-[88px] overflow-hidden rounded-[16px] border-[4px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:top-[198px] sm:-right-6 sm:h-[108px] sm:w-[110px] sm:rounded-[19.5px] sm:border-[5px]"
+                className="absolute top-[162px] right-0 h-[86px] w-[88px] overflow-hidden rounded-[16px] border-[4px] border-white bg-white dark:!border-[#3a3254] dark:!bg-[#241f36] shadow-[0_16px_20px_-4px_rgba(0,0,0,0.14)] sm:top-[196px] sm:right-0 sm:h-[104px] sm:w-[106px] sm:rounded-[19.5px] sm:border-[5px]"
               >
                 <BlurImage
                   src="/images/clarity/clarity-4.webp"
@@ -1084,11 +1080,11 @@ export default function FigmaHomepage() {
                 />
               </motion.div>
 
-              {/* Card 5: Bottom-Left Crossroads (189x189, 1:294) */}
+              {/* Card 5: Bottom-Left Crossroads */}
               <motion.div
                 animate={!rm && clarityCollageHovered ? { x: -6, y: 4 } : { x: 0, y: 0 }}
                 transition={FIGMA_GENTLE_1280}
-                className="absolute bottom-[68px] left-0 h-[140px] w-[140px] overflow-hidden rounded-[19.5px] border-[4px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:bottom-[82px] sm:left-[2%] sm:h-[189px] sm:w-[189px] sm:border-[5px]"
+                className="absolute bottom-[68px] left-0 h-[140px] w-[140px] overflow-hidden rounded-[19.5px] border-[4px] border-white bg-white dark:!border-[#3a3254] dark:!bg-[#241f36] shadow-[0_16px_20px_-4px_rgba(0,0,0,0.14)] sm:bottom-[82px] sm:left-[2%] sm:h-[172px] sm:w-[172px] xl:h-[189px] xl:w-[189px] sm:border-[5px]"
               >
                 <BlurImage
                   src="/images/clarity/clarity-5.webp"
@@ -1098,11 +1094,11 @@ export default function FigmaHomepage() {
                 />
               </motion.div>
 
-              {/* Card 6: Bottom-Right Classroom Confidence (190x191, 1:308) */}
+              {/* Card 6: Bottom-Right Classroom Confidence */}
               <motion.div
                 animate={!rm && clarityCollageHovered ? { x: 8, y: 8 } : { x: 0, y: 0 }}
                 transition={FIGMA_GENTLE_1280}
-                className="absolute right-0 -bottom-2 h-[144px] w-[144px] overflow-hidden rounded-[19.5px] border-[4px] border-white bg-white shadow-[0_16px_20px_-4px_rgba(0,0,0,0.12)] sm:-bottom-3 sm:h-[191px] sm:w-[190px] sm:border-[5px]"
+                className="absolute right-0 -bottom-2 h-[144px] w-[144px] overflow-hidden rounded-[19.5px] border-[4px] border-white bg-white dark:!border-[#3a3254] dark:!bg-[#241f36] shadow-[0_16px_20px_-4px_rgba(0,0,0,0.14)] sm:-bottom-3 sm:h-[176px] sm:w-[176px] xl:h-[191px] xl:w-[190px] sm:border-[5px]"
               >
                 <BlurImage
                   src="/images/clarity/clarity-6.webp"
@@ -1475,36 +1471,33 @@ export default function FigmaHomepage() {
           </div>
 
           <div className="mt-8 grid grid-cols-2 gap-3 sm:mt-12 sm:gap-4 lg:grid-cols-5">
-            {OUTCOMES.map((o, idx) => {
-              const Icon = o.icon;
-              return (
-                <motion.article
-                  key={o.num}
-                  whileHover={rm ? undefined : { y: -6, scale: 1.015 }}
-                  transition={FIGMA_GENTLE_1280}
-                  className={`group flex min-h-[148px] flex-col justify-between rounded-[20px] border border-[#e5dfef] bg-white p-4 shadow-[0_2px_10px_rgba(41,37,58,0.03)] transition-all duration-500 hover:border-[#e39a5d]/80 hover:bg-[radial-gradient(circle_at_72%_28%,rgba(255,231,154,0.48)_0%,rgba(255,250,240,0.85)_48%,#ffffff_100%)] hover:shadow-[0_14px_30px_-8px_rgba(227,154,93,0.22)] sm:min-h-[231px] sm:rounded-[22px] sm:p-6 dark:border-[#4b4268] dark:bg-[#1d192b] dark:hover:border-[#f6b47d] dark:hover:bg-[#251f38] ${
-                    idx === OUTCOMES.length - 1 ? 'col-span-2 lg:col-span-1' : ''
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-[11px] font-semibold text-[#765c9c] dark:text-[#c7b1ea]">
-                      {o.num}
-                    </span>
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#f5f0ff] text-[#e39a5d] transition-colors duration-500 group-hover:bg-[#29253a] group-hover:text-[#ffe79a] sm:h-9 sm:w-9 dark:bg-[#262138]">
-                      <Icon className="h-4 w-4" />
-                    </span>
+            {OUTCOMES.map((o, idx) => (
+              <motion.article
+                key={o.num}
+                whileHover={rm ? undefined : { y: -6, scale: 1.015 }}
+                transition={FIGMA_GENTLE_1280}
+                className={`group flex min-h-[168px] flex-col justify-between rounded-[20px] border border-[#e5dfef] bg-white p-4 shadow-[0_2px_10px_rgba(41,37,58,0.03)] transition-all duration-500 hover:border-[#e39a5d]/80 hover:bg-[radial-gradient(circle_at_72%_28%,rgba(255,231,154,0.48)_0%,rgba(255,250,240,0.85)_48%,#ffffff_100%)] hover:shadow-[0_14px_30px_-8px_rgba(227,154,93,0.22)] sm:min-h-[244px] sm:rounded-[22px] sm:p-6 dark:!border-[#4b4268] dark:!bg-[#1d192b] dark:hover:!border-[#f6b47d] dark:hover:bg-[radial-gradient(circle_at_75%_25%,rgba(246,180,125,0.22)_0%,rgba(45,36,64,0.96)_55%,#1d192b_100%)] dark:hover:shadow-[0_14px_30px_-8px_rgba(0,0,0,0.5)] ${
+                  idx === OUTCOMES.length - 1 ? 'col-span-2 lg:col-span-1' : ''
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-mono text-[11px] font-semibold text-[#765c9c] dark:!text-[#c7b1ea]">
+                    {o.num}
+                  </span>
+                  <div className="transition-transform duration-500 ease-out group-hover:scale-105 group-hover:-rotate-2">
+                    <OutcomeIllustration id={o.num} className="h-11 w-11 sm:h-12 sm:w-12" />
                   </div>
-                  <div className="mt-4 sm:mt-8">
-                    <h3 className="font-wix-display text-[18px] font-medium text-[#29253a] sm:text-[22px] dark:text-white">
-                      {o.title}
-                    </h3>
-                    <p className="mt-1.5 font-wix-text text-[12px] leading-[1.55] text-[#686579] sm:mt-2 sm:text-[13px] sm:leading-[1.6] dark:text-[#c9c3d5]">
-                      {o.desc}
-                    </p>
-                  </div>
-                </motion.article>
-              );
-            })}
+                </div>
+                <div className="mt-4 sm:mt-7">
+                  <h3 className="font-wix-display text-[18px] font-medium text-[#29253a] sm:text-[22px] dark:!text-white">
+                    {o.title}
+                  </h3>
+                  <p className="mt-1.5 font-wix-text text-[12px] leading-[1.55] text-[#686579] sm:mt-2 sm:text-[13px] sm:leading-[1.6] dark:!text-[#c9c3d5]">
+                    {o.desc}
+                  </p>
+                </div>
+              </motion.article>
+            ))}
           </div>
         </motion.section>
 
@@ -1631,7 +1624,7 @@ export default function FigmaHomepage() {
                   {['P', 'V', 'J', 'A'].map((initial, i) => (
                     <span
                       key={initial + i}
-                      className="flex h-[37px] w-[37px] items-center justify-center rounded-full border-2 border-white bg-[#29253a] font-wix-display text-xs font-semibold text-[#f6b47d] shadow-sm"
+                      className="flex h-[37px] w-[37px] items-center justify-center rounded-full border-2 border-white dark:!border-[#241e36] bg-[#29253a] font-wix-display text-xs font-semibold text-[#f6b47d] shadow-sm"
                     >
                       {initial}
                     </span>
@@ -1725,99 +1718,93 @@ export default function FigmaHomepage() {
                 </motion.div>
               </motion.div>
 
-              {/* Right Continuous Horizontal Student Carousel / Marquee (Component 1: 211x276 cards, LINEAR) */}
-              <div
-                onMouseEnter={() => setMarqueePaused(true)}
-                onMouseLeave={() => setMarqueePaused(false)}
-                onTouchStart={() => setMarqueePaused(true)}
-                onTouchEnd={() => setMarqueePaused(false)}
-                className="overflow-hidden lg:col-span-7"
-              >
+              {/* Right Continuous Horizontal Student Carousel / Marquee (Safari-safe two-group loop) */}
+              <div className="min-w-0 w-full lg:col-span-7">
                 {(() => {
                   const repeatCount = Math.max(1, Math.ceil(4 / Math.max(testimonials.length, 1)));
                   const baseSet = Array.from({ length: repeatCount }, () => testimonials).flat();
-                  const loopItems = [...baseSet, ...baseSet];
+
+                  const renderCard = (s, idx, isDuplicate) => {
+                    const storySlug = encodeURIComponent(
+                      String(s.name || '')
+                        .toLowerCase()
+                        .trim()
+                        .replace(/[^a-z0-9]+/g, '-')
+                        .replace(/(^-|-$)/g, '')
+                    );
+
+                    return (
+                      <Link
+                        key={`${isDuplicate ? 'dup' : 'orig'}-${s.name}-${idx}`}
+                        href={`/voices?story=${storySlug}`}
+                        aria-label={isDuplicate ? undefined : `Read ${s.name}'s full story`}
+                        aria-hidden={isDuplicate ? 'true' : undefined}
+                        tabIndex={isDuplicate ? -1 : undefined}
+                        style={{ WebkitBackfaceVisibility: 'hidden', backfaceVisibility: 'hidden' }}
+                        className="group relative block h-[276px] w-[211px] shrink-0 overflow-hidden rounded-[20px] bg-[#29253a] text-white shadow-sm isolate"
+                      >
+                        {s.img && !s.img.startsWith('/images/students/') ? (
+                          <img
+                            src={s.img}
+                            alt={s.name}
+                            loading="eager"
+                            decoding="async"
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none';
+                            }}
+                            className="absolute inset-0 h-full w-full object-cover opacity-90 grayscale transition-all duration-700 group-hover:scale-105 group-hover:grayscale-0"
+                          />
+                        ) : (
+                          <div className="absolute inset-0 flex h-full w-full items-center justify-center bg-gradient-to-br from-[#3a3354] via-[#29253a] to-[#1e1a2b]">
+                            <span className="font-wix-display text-5xl font-semibold text-white/20">
+                              {String(s.name || 'U').charAt(0)}
+                            </span>
+                          </div>
+                        )}
+
+                        <div className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-[#29253a] via-[#29253a]/40 to-transparent" />
+
+                        <div className="absolute top-4 right-4 z-20 flex h-[24px] w-[24px] items-center justify-center rounded-full bg-white/25 transition-transform duration-300 group-hover:scale-110 group-hover:bg-white/40">
+                          <img
+                            loading="eager"
+                            decoding="async"
+                            src="/icons/arrow-up-right-white.svg"
+                            alt=""
+                            width={12}
+                            height={12}
+                            aria-hidden="true"
+                          />
+                        </div>
+
+                        <div className="absolute inset-x-4 bottom-4 z-20">
+                          <p className="line-clamp-3 font-wix-text text-[11.5px] leading-[1.45] text-[#e5dfef]">
+                            &ldquo;{s.quote}&rdquo;
+                          </p>
+                          <div className="mt-2.5 flex items-center justify-between gap-2">
+                            <div className="font-wix-display text-[14.5px] font-semibold leading-tight text-white">
+                              {s.name}
+                            </div>
+                            <div aria-hidden="true" className="flex items-center gap-1 shrink-0">
+                              <span className="h-1.5 w-3 rounded-full bg-[#ffe79a]" />
+                              <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
+                              <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
+                            </div>
+                          </div>
+                        </div>
+                      </Link>
+                    );
+                  };
 
                   return (
-                    <div
-                      className="unfoldinn-marquee-track gap-[15px] pr-[15px]"
-                      style={{
-                        animationPlayState: marqueePaused ? 'paused' : 'running',
-                      }}
-                    >
-                      {loopItems.map((s, idx) => {
-                        const storySlug = encodeURIComponent(
-                          String(s.name || '')
-                            .toLowerCase()
-                            .trim()
-                            .replace(/[^a-z0-9]+/g, '-')
-                            .replace(/(^-|-$)/g, '')
-                        );
-                        const isDuplicate = idx >= baseSet.length;
-
-                        return (
-                          <Link
-                            key={`${s.name}-${idx}`}
-                            href={`/voices?story=${storySlug}`}
-                            aria-label={isDuplicate ? undefined : `Read ${s.name}'s full story`}
-                            aria-hidden={isDuplicate ? 'true' : undefined}
-                            tabIndex={isDuplicate ? -1 : undefined}
-                            style={{ WebkitBackfaceVisibility: 'hidden', backfaceVisibility: 'hidden' }}
-                            className="group relative block h-[276px] w-[211px] shrink-0 overflow-hidden rounded-[20px] bg-[#29253a] text-white shadow-sm isolate"
-                          >
-                            {s.img && !s.img.startsWith('/images/students/') ? (
-                              <img
-                                src={s.img}
-                                alt={s.name}
-                                loading="eager"
-                                decoding="async"
-                                onError={(e) => {
-                                  e.currentTarget.style.display = 'none';
-                                }}
-                                className="absolute inset-0 h-full w-full object-cover opacity-90 grayscale transition-all duration-700 group-hover:scale-105 group-hover:grayscale-0"
-                              />
-                            ) : (
-                              <div className="absolute inset-0 flex h-full w-full items-center justify-center bg-gradient-to-br from-[#3a3354] via-[#29253a] to-[#1e1a2b]">
-                                <span className="font-wix-display text-5xl font-semibold text-white/20">
-                                  {String(s.name || 'U').charAt(0)}
-                                </span>
-                              </div>
-                            )}
-
-                            <div className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-[#29253a] via-[#29253a]/40 to-transparent" />
-
-                            {/* Top-right 24px circular arrow indicator */}
-                            <div className="absolute top-4 right-4 z-20 flex h-[24px] w-[24px] items-center justify-center rounded-full bg-white/25 transition-transform duration-300 group-hover:scale-110 group-hover:bg-white/40">
-                              <img
-                                loading="eager"
-                                decoding="async"
-                                src="/icons/arrow-up-right-white.svg"
-                                alt=""
-                                width={12}
-                                height={12}
-                                aria-hidden="true"
-                              />
-                            </div>
-
-                            {/* Bottom copy & subtle indicator dots */}
-                            <div className="absolute inset-x-4 bottom-4 z-20">
-                              <p className="line-clamp-3 font-wix-text text-[11.5px] leading-[1.45] text-[#e5dfef]">
-                                &ldquo;{s.quote}&rdquo;
-                              </p>
-                              <div className="mt-2.5 flex items-center justify-between gap-2">
-                                <div className="font-wix-display text-[14.5px] font-semibold leading-tight text-white">
-                                  {s.name}
-                                </div>
-                                <div aria-hidden="true" className="flex items-center gap-1 shrink-0">
-                                  <span className="h-1.5 w-3 rounded-full bg-[#ffe79a]" />
-                                  <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
-                                  <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
-                                </div>
-                              </div>
-                            </div>
-                          </Link>
-                        );
-                      })}
+                    <div className="unfoldinn-marquee-viewport">
+                      <div key={testimonials.length} className="unfoldinn-marquee-track">
+                        <div className="unfoldinn-marquee-group">
+                          {baseSet.map((s, idx) => renderCard(s, idx, false))}
+                        </div>
+                        <div className="unfoldinn-marquee-group" aria-hidden="true">
+                          {baseSet.map((s, idx) => renderCard(s, idx, true))}
+                        </div>
+                      </div>
                     </div>
                   );
                 })()}

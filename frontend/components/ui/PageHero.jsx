@@ -72,7 +72,7 @@ export default function PageHero({
                 alt={imageAlt}
                 loading="eager"
                 fetchPriority="high"
-                wrapperClassName="rounded-[24px] border-[4px] border-white/80 shadow-[0_14px_30px_-8px_rgba(41,37,58,0.16)]"
+                wrapperClassName="rounded-[24px] border-[4px] border-white/80 dark:!border-white/15 shadow-[0_14px_30px_-8px_rgba(41,37,58,0.16)]"
                 aspectClass="aspect-[4/3]"
                 className="h-full w-full object-cover"
               />
