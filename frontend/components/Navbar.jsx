@@ -20,9 +20,14 @@ const navLinks = [
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const pathname = usePathname();
   const { user, isAuthenticated, remainingCredits } = useUserAuth();
   const { isDark } = useTheme();
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [user?.avatar]);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -92,11 +97,20 @@ export default function Navbar() {
             {isAuthenticated ? (
               <Link
                 href="/dashboard"
-                className="hidden sm:inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[#e5dfef] bg-white/80 dark:border-[#4b4268] dark:bg-[#1d192b] px-3.5 py-1.5 font-wix-text text-[13px] font-semibold text-[#29253a] dark:text-white transition-colors hover:border-[#29253a]/40"
+                className="hidden sm:inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[#e5dfef] bg-white/80 dark:border-[#4b4268] dark:bg-[#1d192b] pl-2 pr-3.5 py-1 font-wix-text text-[13px] font-semibold text-[#29253a] dark:text-white transition-colors hover:border-[#29253a]/40 dark:hover:border-[#f6b47d]/50"
               >
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#f6b47d]/30 text-[10px] font-bold text-[#29253a] dark:text-[#f6b47d]">
-                  {firstName.charAt(0).toUpperCase()}
-                </span>
+                {user?.avatar && !avatarFailed ? (
+                  <img
+                    src={user.avatar}
+                    alt={firstName}
+                    onError={() => setAvatarFailed(true)}
+                    className="h-6 w-6 rounded-full object-cover ring-1 ring-[#e39a5d]/40 shrink-0"
+                  />
+                ) : (
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#f6b47d]/30 text-[10px] font-bold text-[#29253a] dark:text-[#f6b47d] shrink-0">
+                    {firstName.charAt(0).toUpperCase()}
+                  </span>
+                )}
                 <span>{firstName}</span>
                 {remainingCredits > 0 && (
                   <span className="rounded-full bg-sprout-soft px-2 py-0.5 font-mono text-[10px] font-bold text-sprout-deep">
@@ -217,9 +231,21 @@ export default function Navbar() {
                 <Link
                   href="/dashboard"
                   onClick={() => setIsOpen(false)}
-                  className="flex w-full items-center justify-center rounded-full border border-[#29253a]/20 dark:border-[#4b4268] bg-white dark:bg-[#1d192b] px-6 py-3.5 font-wix-text text-sm font-semibold text-[#29253a] dark:text-white"
+                  className="flex w-full items-center justify-center gap-2.5 rounded-full border border-[#29253a]/20 dark:border-[#4b4268] bg-white dark:bg-[#1d192b] px-6 py-3 font-wix-text text-sm font-semibold text-[#29253a] dark:text-white"
                 >
-                  Go to Dashboard ({firstName})
+                  {user?.avatar && !avatarFailed ? (
+                    <img
+                      src={user.avatar}
+                      alt={firstName}
+                      onError={() => setAvatarFailed(true)}
+                      className="h-6 w-6 rounded-full object-cover ring-1 ring-[#e39a5d]/40 shrink-0"
+                    />
+                  ) : (
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#f6b47d]/30 text-[10px] font-bold text-[#29253a] dark:text-[#f6b47d] shrink-0">
+                      {firstName.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <span>Go to Dashboard ({firstName})</span>
                 </Link>
               ) : (
                 <Link
