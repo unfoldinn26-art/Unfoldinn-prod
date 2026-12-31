@@ -1620,14 +1620,43 @@ export default function FigmaHomepage() {
               {/* Social Proof Avatars (Figma 1:2989) */}
               <div className="flex items-center gap-3.5 pb-2">
                 <div className="flex -space-x-2.5">
-                  {['P', 'V', 'J', 'A'].map((initial, i) => (
-                    <span
-                      key={initial + i}
-                      className="flex h-[37px] w-[37px] items-center justify-center rounded-full border-2 border-white dark:!border-[#241e36] bg-[#29253a] font-wix-display text-xs font-semibold text-[#f6b47d] shadow-sm"
-                    >
-                      {initial}
-                    </span>
-                  ))}
+                  {(() => {
+                    const withPhotos = testimonials.filter(
+                      (t) => t?.img && !t.img.startsWith('/images/students/')
+                    );
+                    const withoutPhotos = testimonials.filter(
+                      (t) => !t?.img || t.img.startsWith('/images/students/')
+                    );
+                    const avatarItems = [...withPhotos, ...withoutPhotos].slice(0, 4);
+
+                    return avatarItems.map((person, i) => {
+                      const hasLivePhoto =
+                        person?.img && !person.img.startsWith('/images/students/');
+                      const initial = String(person?.name || 'U').trim().charAt(0).toUpperCase();
+
+                      return (
+                        <span
+                          key={`${person?.name || 'voice'}-${i}`}
+                          title={person?.name || 'Unfoldinn Mentee'}
+                          className="relative flex h-[37px] w-[37px] items-center justify-center overflow-hidden rounded-full border-2 border-white dark:!border-[#241e36] bg-[#29253a] font-wix-display text-xs font-semibold text-[#f6b47d] shadow-sm"
+                        >
+                          <span aria-hidden="true">{initial}</span>
+                          {hasLivePhoto && (
+                            <img
+                              src={person.img}
+                              alt={person.name}
+                              loading="lazy"
+                              decoding="async"
+                              onError={(e) => {
+                                e.currentTarget.style.display = 'none';
+                              }}
+                              className="absolute inset-0 h-full w-full object-cover"
+                            />
+                          )}
+                        </span>
+                      );
+                    });
+                  })()}
                 </div>
                 <span className="font-wix-text text-[14px] font-semibold text-[#29253a] dark:text-white">
                   Trusted by 3k+ Students Globally

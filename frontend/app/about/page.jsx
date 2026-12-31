@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import PageHero from '../../components/ui/PageHero';
 import SectionHead from '../../components/ui/SectionHead';
+import AboutReflectionsGrid from '../../components/about/AboutReflectionsGrid';
 
 export const metadata = {
   title: 'About Deepak Sogani | Founder & Mentor',
@@ -147,29 +148,7 @@ export default function AboutPage() {
             title="Reflections from young people Deepak has mentored."
           />
 
-          <div className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-            {STUDENT_REFLECTIONS.map((r) => (
-              <div
-                key={r.name}
-                className="flex flex-col justify-between rounded-[24px] border border-[#e5dfef] bg-white p-6"
-              >
-                <div>
-                  <span className="inline-block rounded-full bg-[#eee6ff] px-3 py-1 font-wix-text text-[11px] font-semibold text-[#524588]">
-                    {r.category}
-                  </span>
-                  <p className="mt-4 font-wix-text text-[14px] leading-[1.65] text-[#4c465d]">
-                    “{r.quote}”
-                  </p>
-                </div>
-                <div className="mt-6 border-t border-[#e5dfef] pt-4">
-                  <div className="font-wix-display text-[16px] font-semibold text-[#29253a]">
-                    {r.name}
-                  </div>
-                  <div className="font-wix-text text-[12px] text-[#686579]">{r.role}</div>
-                </div>
-              </div>
-            ))}
-          </div>
+          <AboutReflectionsGrid fallbackReflections={STUDENT_REFLECTIONS} />
         </div>
       </section>
 
