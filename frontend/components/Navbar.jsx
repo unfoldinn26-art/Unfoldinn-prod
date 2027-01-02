@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { User, X } from 'lucide-react';
+import { User, X, Search } from 'lucide-react';
 import Logo from './Logo';
 import ThemeToggle from './ThemeToggle';
 import { useUserAuth } from '../context/UserAuthContext';
@@ -71,12 +71,12 @@ export default function Navbar() {
             <Logo size="sm" variant={isDark ? 'dark' : 'light'} showTagline={false} />
           </Link>
 
-          <nav className="hidden lg:flex items-center gap-6" aria-label="Primary">
+          <nav className="hidden lg:flex items-center lg:gap-4 xl:gap-6" aria-label="Primary">
             {navLinks.map((link) => (
               <Link
                 key={link.path}
                 href={link.path}
-                className={`relative font-wix-text text-[13px] font-semibold leading-[19.5px] transition-colors ${
+                className={`relative font-wix-text text-[13px] font-semibold leading-[19.5px] whitespace-nowrap transition-colors ${
                   isActive(link.path)
                     ? 'text-[#29253a] dark:text-white'
                     : 'text-[#29253a]/80 hover:text-[#29253a] dark:text-[#c9c3d5] dark:hover:text-white'
@@ -93,7 +93,7 @@ export default function Navbar() {
             ))}
           </nav>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 sm:gap-2.5">
             {isAuthenticated ? (
               <Link
                 href="/dashboard"
@@ -111,7 +111,7 @@ export default function Navbar() {
                     {firstName.charAt(0).toUpperCase()}
                   </span>
                 )}
-                <span>{firstName}</span>
+                <span className="max-w-[90px] truncate lg:max-w-none">{firstName}</span>
                 {remainingCredits > 0 && (
                   <span className="rounded-full bg-sprout-soft px-2 py-0.5 font-mono text-[10px] font-bold text-sprout-deep">
                     {remainingCredits} Cr
@@ -121,7 +121,7 @@ export default function Navbar() {
             ) : (
               <Link
                 href="/login"
-                className="hidden sm:inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-3 py-1.5 font-wix-text text-[13px] font-semibold text-[#29253a]/80 transition-colors hover:text-[#29253a] dark:text-[#c9c3d5] dark:hover:text-white"
+                className="hidden sm:inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-3 py-1.5 font-wix-text text-[13px] font-semibold text-[#29253a]/80 transition-colors hover:text-[#29253a] dark:text-[#c9c3d5] dark:hover:text-white whitespace-nowrap"
               >
                 <User className="h-3.5 w-3.5 text-[#e39a5d]" />
                 <span>Sign In</span>
@@ -133,27 +133,30 @@ export default function Navbar() {
               onClick={() => window.dispatchEvent(new CustomEvent('unfoldinn:open-command'))}
               aria-label="Open quick navigation menu"
               title="Quick jump (⌘K / Ctrl+K)"
-              className="hidden md:inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-paper/90 px-3 font-mono text-[11px] text-muted hover:border-ink/40 hover:text-ink transition-colors shadow-sm"
+              className="hidden md:inline-flex h-11 lg:h-10 items-center gap-1.5 rounded-full border border-line bg-paper/90 px-3 font-mono text-[11px] text-muted hover:border-ink/40 hover:text-ink transition-colors shadow-sm"
             >
-              <span>⌘K</span>
+              <Search className="h-4 w-4 lg:h-3.5 lg:w-3.5" aria-hidden="true" />
+              <span className="hidden xl:inline">⌘K</span>
             </button>
 
             <ThemeToggle variant="icon" className="inline-flex" />
 
-            <Link
-              href="/book"
-              className="group hidden sm:inline-flex h-12 items-center justify-center gap-2.5 rounded-[100px] bg-[#29253a] px-6 font-wix-text text-[14px] font-semibold text-white transition-all duration-300 hover:bg-[#3a3451] active:scale-[0.98]"
-            >
-              <span>Start a conversation</span>
-              <img
-                src="/icons/arrow-right-circle-nav.svg"
-                alt=""
-                width={20}
-                height={20}
-                aria-hidden="true"
-                className="h-5 w-5 transition-transform duration-300 group-hover:translate-x-0.5"
-              />
-            </Link>
+            {!isActive('/book') && (
+              <Link
+                href="/book"
+                className="group hidden md:inline-flex h-11 lg:h-12 items-center justify-center gap-2 rounded-[100px] bg-[#29253a] px-4 lg:px-6 font-wix-text text-[13px] lg:text-[14px] font-semibold text-white whitespace-nowrap transition-all duration-300 hover:bg-[#3a3451] active:scale-[0.98]"
+              >
+                <span>Start a conversation</span>
+                <img
+                  src="/icons/arrow-right-circle-nav.svg"
+                  alt=""
+                  width={20}
+                  height={20}
+                  aria-hidden="true"
+                  className="h-5 w-5 transition-transform duration-300 group-hover:translate-x-0.5"
+                />
+              </Link>
+            )}
 
             <button
               type="button"

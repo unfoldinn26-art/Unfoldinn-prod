@@ -26,10 +26,10 @@ const careLinks = [
 export default function Footer() {
   return (
     <footer className="bg-[#29253a] text-[#e5dfef]">
-      <div className="mx-auto max-w-[1280px] px-6 pt-16 pb-10 sm:px-10 md:px-16">
-        <div className="grid grid-cols-1 gap-10 md:grid-cols-12 md:gap-8">
+      <div className="mx-auto max-w-[1280px] px-6 pt-16 pb-24 sm:px-10 md:px-12 lg:px-16 lg:pb-10">
+        <div className="grid grid-cols-1 gap-10 sm:grid-cols-2 md:grid-cols-12 md:gap-8">
           {/* Brand Column */}
-          <div className="md:col-span-5">
+          <div className="sm:col-span-2 md:col-span-5">
             <Logo size="md" variant="dark" showTagline={false} />
             <p className="mt-5 max-w-[300px] font-wix-text text-[12px] leading-[20.4px] text-[#b8b1c8]">
               A personal mentoring space for young people, led by Deepak Sogani in Jaipur.
@@ -41,12 +41,12 @@ export default function Footer() {
             <p className="font-wix-text text-[12px] font-bold leading-[18px] text-white">
               Explore
             </p>
-            <ul className="mt-4 space-y-3">
+            <ul className="mt-3 space-y-1 sm:space-y-1.5 lg:space-y-2">
               {exploreLinks.map((l) => (
                 <li key={l.href}>
                   <Link
                     href={l.href}
-                    className="font-wix-text text-[12px] leading-[18px] text-[#c9c3d5] transition-colors hover:text-[#f6b47d]"
+                    className="inline-flex min-h-[40px] lg:min-h-[28px] items-center py-1 font-wix-text text-[12.5px] leading-[18px] text-[#c9c3d5] transition-colors hover:text-[#f6b47d]"
                   >
                     {l.name}
                   </Link>
@@ -60,11 +60,11 @@ export default function Footer() {
             <p className="font-wix-text text-[12px] font-bold leading-[18px] text-white">
               Connect
             </p>
-            <ul className="mt-4 space-y-3 font-wix-text text-[12px] leading-[18px] text-[#c9c3d5]">
+            <ul className="mt-3 space-y-1 sm:space-y-1.5 lg:space-y-2 font-wix-text text-[12.5px] leading-[18px] text-[#c9c3d5]">
               <li>
                 <a
                   href="mailto:unfoldinn26@gmail.com"
-                  className="transition-colors hover:text-[#f6b47d]"
+                  className="inline-flex min-h-[40px] lg:min-h-[28px] items-center py-1 transition-colors hover:text-[#f6b47d]"
                 >
                   unfoldinn26@gmail.com
                 </a>
@@ -72,7 +72,7 @@ export default function Footer() {
               <li>
                 <a
                   href="tel:+917737220724"
-                  className="transition-colors hover:text-[#f6b47d]"
+                  className="inline-flex min-h-[40px] lg:min-h-[28px] items-center py-1 transition-colors hover:text-[#f6b47d]"
                 >
                   +91 77372 20724
                 </a>
@@ -80,12 +80,12 @@ export default function Footer() {
               <li>
                 <Link
                   href="/contact"
-                  className="transition-colors hover:text-[#f6b47d]"
+                  className="inline-flex min-h-[40px] lg:min-h-[28px] items-center py-1 transition-colors hover:text-[#f6b47d]"
                 >
                   Contact us
                 </Link>
               </li>
-              <li>Jaipur, India</li>
+              <li className="py-1">Jaipur, India</li>
             </ul>
           </div>
 
@@ -94,12 +94,12 @@ export default function Footer() {
             <p className="font-wix-text text-[12px] font-bold leading-[18px] text-white">
               Care
             </p>
-            <ul className="mt-4 space-y-3">
+            <ul className="mt-3 space-y-1 sm:space-y-1.5 lg:space-y-2">
               {careLinks.map((l) => (
                 <li key={l.href}>
                   <Link
                     href={l.href}
-                    className="font-wix-text text-[12px] leading-[18px] text-[#c9c3d5] transition-colors hover:text-[#f6b47d]"
+                    className="inline-flex min-h-[40px] lg:min-h-[28px] items-center py-1 font-wix-text text-[12.5px] leading-[18px] text-[#c9c3d5] transition-colors hover:text-[#f6b47d]"
                   >
                     {l.name}
                   </Link>
