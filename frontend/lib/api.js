@@ -73,7 +73,7 @@ export async function fetchAPI(endpoint, options = {}, _retryCount = 0) {
         data.message ||
         (res.status === 503
           ? 'Service is warming up. Please try again in a moment.'
-          : 'Something went wrong')
+          : `Request failed (HTTP ${res.status}). Please try again.`)
     );
     error.statusCode = res.status;
     error.code = data.code || null;

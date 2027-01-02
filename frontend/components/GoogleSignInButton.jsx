@@ -57,7 +57,7 @@ export default function GoogleSignInButton({
           size: 'large',
           width: buttonWidth,
           text: 'continue_with',
-          shape: 'rectangular'
+          shape: 'pill'
         });
         setGsiReady(true);
         setScriptFailed(false);
@@ -116,12 +116,10 @@ export default function GoogleSignInButton({
     return (
       <div ref={outerRef} className="w-full flex flex-col items-center">
         <div
-          className={`w-full flex justify-center overflow-hidden rounded-full border transition-colors ${
+          className={`w-full flex justify-center overflow-hidden ${
             gsiReady
-              ? isDark
-                ? 'h-[40px] bg-[#131314] border-white/15'
-                : 'h-[40px] bg-white border-slate-200/80'
-              : 'h-0 opacity-0 pointer-events-none border-transparent'
+              ? 'h-[44px] items-center'
+              : 'h-0 opacity-0 pointer-events-none'
           }`}
         >
           <div

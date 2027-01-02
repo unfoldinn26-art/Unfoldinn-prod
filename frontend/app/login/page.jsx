@@ -38,8 +38,10 @@ function LoginPageContent() {
   };
 
   return (
-    <div className="min-h-screen bg-paper pt-24 sm:pt-28 pb-16 px-4 flex items-center justify-center">
-      <InteractiveAuthCards defaultMode={defaultMode} onAuthenticated={handleAuthenticated} />
+    <div className="min-h-screen bg-paper pt-28 sm:pt-32 pb-20 px-4 flex flex-col items-center">
+      <div className="my-auto w-full flex justify-center">
+        <InteractiveAuthCards defaultMode={defaultMode} onAuthenticated={handleAuthenticated} />
+      </div>
     </div>
   );
 }
