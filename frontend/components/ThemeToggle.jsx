@@ -76,7 +76,7 @@ export default function ThemeToggle({ variant = 'icon', className = '' }) {
       onClick={(e) => toggleTheme(e)}
       aria-label={isDark ? 'Switch to Light mode' : 'Switch to Dark mode'}
       title={isDark ? 'Switch to Light mode' : 'Switch to Dark mode'}
-      className={`relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-line bg-paper/90 hover:border-ink/40 text-ink transition-all duration-300 ease-editorial active:scale-95 shadow-sm overflow-hidden ${className}`}
+      className={`relative inline-flex h-11 w-11 sm:h-10 sm:w-10 items-center justify-center rounded-full border border-line bg-paper/90 hover:border-ink/40 text-ink transition-all duration-300 ease-editorial active:scale-95 shadow-sm overflow-hidden ${className}`}
     >
       <span
         className={`inline-flex items-center justify-center transition-transform duration-300 ${

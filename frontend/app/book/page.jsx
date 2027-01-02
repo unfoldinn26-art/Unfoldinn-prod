@@ -93,6 +93,7 @@ function BookPageContent() {
 
   // Interactive step-by-step booking state (ONLY session-specific questions!)
   const [stepIdx, setStepIdx] = useState(0);
+  const [showAllTopics, setShowAllTopics] = useState(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -768,24 +769,41 @@ function BookPageContent() {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {(isReturningSession ? [...FOLLOWUP_PROMPTS, ...TOPIC_PROMPTS] : TOPIC_PROMPTS).map((prompt) => {
-                  const active = sessionForm.topic === prompt;
-                  return (
-                    <InteractiveCard
-                      key={prompt}
-                      selected={active}
-                      onClick={() => {
-                        setSessionForm((p) => ({ ...p, topic: prompt }));
-                        setStatus((s) => ({ ...s, error: null }));
-                      }}
-                      className="text-xs sm:text-sm font-medium"
-                    >
-                      {prompt}
-                    </InteractiveCard>
-                  );
-                })}
-              </div>
+              {(() => {
+                const allPrompts = isReturningSession ? [...FOLLOWUP_PROMPTS, ...TOPIC_PROMPTS] : TOPIC_PROMPTS;
+                const visiblePrompts = showAllTopics ? allPrompts : allPrompts.slice(0, 6);
+                return (
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {visiblePrompts.map((prompt) => {
+                        const active = sessionForm.topic === prompt;
+                        return (
+                          <InteractiveCard
+                            key={prompt}
+                            selected={active}
+                            onClick={() => {
+                              setSessionForm((p) => ({ ...p, topic: prompt }));
+                              setStatus((s) => ({ ...s, error: null }));
+                            }}
+                            className="text-xs sm:text-sm font-medium"
+                          >
+                            {prompt}
+                          </InteractiveCard>
+                        );
+                      })}
+                    </div>
+                    {allPrompts.length > 6 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllTopics((v) => !v)}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline py-1"
+                      >
+                        {showAllTopics ? 'Show fewer topics' : 'Show all topics'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
@@ -1040,7 +1058,7 @@ function BookPageContent() {
           )}
 
           {/* Card Navigation Footer */}
-          <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-white/10">
+          <div className="sticky bottom-3 z-30 flex items-center justify-between bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-3 py-2.5 rounded-2xl shadow-lg border border-slate-200/80 dark:border-white/10 sm:static sm:bg-transparent sm:dark:bg-transparent sm:backdrop-blur-none sm:px-0 sm:py-0 sm:pt-3 sm:rounded-none sm:shadow-none sm:border-0 sm:border-t sm:border-slate-100 sm:dark:border-white/10">
             <button
               type="button"
               onClick={() => {
