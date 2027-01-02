@@ -115,7 +115,6 @@ function MenteeDashboardContent() {
   const reflectionTimerRef = useRef(null);
   const [buyingPlanCode, setBuyingPlanCode] = useState(null);
   const [payingBookingId, setPayingBookingId] = useState(null);
-  const [expandedNotes, setExpandedNotes] = useState({});
   const [checkoutError, setCheckoutError] = useState('');
   const [dpdpExporting, setDpdpExporting] = useState(false);
   const [dpdpErasing, setDpdpErasing] = useState(false);
@@ -758,18 +757,16 @@ function MenteeDashboardContent() {
                     className="rounded-2xl border border-line bg-white p-5 sm:p-7 space-y-5"
                   >
                     {/* Consolidated Header Row */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-line">
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                        <span className="inline-flex items-center gap-1.5">
-                          <span className="font-mono text-xs font-bold text-ink">
-                            Session #{displayNum}
-                          </span>
-                          {bookingRef && (
-                            <span className="font-mono text-xs text-muted">
-                              · {bookingRef}
-                            </span>
-                          )}
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-line">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="font-mono text-xs font-bold text-ink">
+                          Session #{displayNum}
                         </span>
+                        {bookingRef && (
+                          <span className="font-mono text-xs text-muted">
+                            {bookingRef}
+                          </span>
+                        )}
                         <span
                           className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold capitalize ${badgeClass}`}
                         >
@@ -807,38 +804,16 @@ function MenteeDashboardContent() {
                           </div>
                         )}
 
-                        {session.sharedNotes && (() => {
-                          const noteKey = session._id || session.id || displayNum;
-                          const isLong = session.sharedNotes.length > 220;
-                          const isExpanded = !!expandedNotes[noteKey];
-                          const shownNotes = isLong && !isExpanded
-                            ? `${session.sharedNotes.slice(0, 220).trimEnd()}…`
-                            : session.sharedNotes;
-                          return (
-                            <div className="pl-4 border-l-2 border-signal">
-                              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-signal-deep font-semibold mb-1">
-                                Mentor Summary &amp; Perspective Notes
-                              </p>
-                              <p className="text-sm text-ink leading-relaxed whitespace-pre-wrap">
-                                {shownNotes}
-                              </p>
-                              {isLong && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setExpandedNotes((prev) => ({
-                                      ...prev,
-                                      [noteKey]: !prev[noteKey],
-                                    }))
-                                  }
-                                  className="mt-1.5 text-xs font-semibold text-signal-deep hover:underline py-1"
-                                >
-                                  {isExpanded ? 'Show less' : 'Read full notes'}
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })()}
+                        {session.sharedNotes && (
+                          <div className="pl-4 border-l-2 border-signal">
+                            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-signal-deep font-semibold mb-1">
+                              Mentor Summary &amp; Perspective Notes
+                            </p>
+                            <p className="text-sm text-ink leading-relaxed whitespace-pre-wrap">
+                              {session.sharedNotes}
+                            </p>
+                          </div>
+                        )}
 
                         {session.actionAgreed && (
                           <div className="pl-4 border-l-2 border-sprout">
@@ -1370,7 +1345,7 @@ function MenteeDashboardContent() {
                     placeholder={`Type ${user.email}`}
                     className="min-h-[40px] px-3 py-1.5 rounded-full bg-white text-ink text-xs border border-line focus:outline-none focus:ring-2 focus:ring-signal/40 min-w-[200px]"
                   />
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-2">
                     <HoldToConfirmButton
                       disabled={dpdpErasing || eraseConfirmEmail.trim().toLowerCase() !== String(user.email || '').trim().toLowerCase()}
                       loading={dpdpErasing}
@@ -1391,9 +1366,6 @@ function MenteeDashboardContent() {
                     >
                       Cancel
                     </button>
-                    <span className="text-[11px] text-signal-deep/80 font-medium">
-                      Hold 1.3s to erase permanently
-                    </span>
                   </div>
                 </div>
               )}

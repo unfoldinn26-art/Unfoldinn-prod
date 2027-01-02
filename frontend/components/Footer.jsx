@@ -26,7 +26,7 @@ const careLinks = [
 export default function Footer() {
   return (
     <footer className="bg-[#29253a] text-[#e5dfef]">
-      <div className="mx-auto max-w-[1280px] px-6 pt-16 pb-20 md:pb-10 sm:px-10 md:px-16">
+      <div className="mx-auto max-w-[1280px] px-6 pt-16 pb-10 sm:px-10 md:px-16">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-12 md:gap-8">
           {/* Brand Column */}
           <div className="md:col-span-5">
@@ -41,12 +41,12 @@ export default function Footer() {
             <p className="font-wix-text text-[12px] font-bold leading-[18px] text-white">
               Explore
             </p>
-            <ul className="mt-3 space-y-1.5 sm:space-y-2">
+            <ul className="mt-4 space-y-3">
               {exploreLinks.map((l) => (
                 <li key={l.href}>
                   <Link
                     href={l.href}
-                    className="inline-flex min-h-[36px] sm:min-h-[28px] items-center py-1 font-wix-text text-[12.5px] leading-[18px] text-[#c9c3d5] transition-colors hover:text-[#f6b47d]"
+                    className="font-wix-text text-[12px] leading-[18px] text-[#c9c3d5] transition-colors hover:text-[#f6b47d]"
                   >
                     {l.name}
                   </Link>
@@ -60,11 +60,11 @@ export default function Footer() {
             <p className="font-wix-text text-[12px] font-bold leading-[18px] text-white">
               Connect
             </p>
-            <ul className="mt-3 space-y-1.5 sm:space-y-2 font-wix-text text-[12.5px] leading-[18px] text-[#c9c3d5]">
+            <ul className="mt-4 space-y-3 font-wix-text text-[12px] leading-[18px] text-[#c9c3d5]">
               <li>
                 <a
                   href="mailto:unfoldinn26@gmail.com"
-                  className="inline-flex min-h-[36px] sm:min-h-[28px] items-center py-1 transition-colors hover:text-[#f6b47d]"
+                  className="transition-colors hover:text-[#f6b47d]"
                 >
                   unfoldinn26@gmail.com
                 </a>
@@ -72,7 +72,7 @@ export default function Footer() {
               <li>
                 <a
                   href="tel:+917737220724"
-                  className="inline-flex min-h-[36px] sm:min-h-[28px] items-center py-1 transition-colors hover:text-[#f6b47d]"
+                  className="transition-colors hover:text-[#f6b47d]"
                 >
                   +91 77372 20724
                 </a>
@@ -80,12 +80,12 @@ export default function Footer() {
               <li>
                 <Link
                   href="/contact"
-                  className="inline-flex min-h-[36px] sm:min-h-[28px] items-center py-1 transition-colors hover:text-[#f6b47d]"
+                  className="transition-colors hover:text-[#f6b47d]"
                 >
                   Contact us
                 </Link>
               </li>
-              <li className="py-1">Jaipur, India</li>
+              <li>Jaipur, India</li>
             </ul>
           </div>
 
@@ -94,12 +94,12 @@ export default function Footer() {
             <p className="font-wix-text text-[12px] font-bold leading-[18px] text-white">
               Care
             </p>
-            <ul className="mt-3 space-y-1.5 sm:space-y-2">
+            <ul className="mt-4 space-y-3">
               {careLinks.map((l) => (
                 <li key={l.href}>
                   <Link
                     href={l.href}
-                    className="inline-flex min-h-[36px] sm:min-h-[28px] items-center py-1 font-wix-text text-[12.5px] leading-[18px] text-[#c9c3d5] transition-colors hover:text-[#f6b47d]"
+                    className="font-wix-text text-[12px] leading-[18px] text-[#c9c3d5] transition-colors hover:text-[#f6b47d]"
                   >
                     {l.name}
                   </Link>

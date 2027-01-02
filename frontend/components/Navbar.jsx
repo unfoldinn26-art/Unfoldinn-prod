@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { User, X, Search } from 'lucide-react';
+import { User, X } from 'lucide-react';
 import Logo from './Logo';
 import ThemeToggle from './ThemeToggle';
 import { useUserAuth } from '../context/UserAuthContext';
@@ -133,30 +133,27 @@ export default function Navbar() {
               onClick={() => window.dispatchEvent(new CustomEvent('unfoldinn:open-command'))}
               aria-label="Open quick navigation menu"
               title="Quick jump (⌘K / Ctrl+K)"
-              className="hidden md:inline-flex h-10 items-center gap-1.5 rounded-full border border-line bg-paper/90 px-3 font-mono text-[11px] text-muted hover:border-ink/40 hover:text-ink transition-colors shadow-sm"
+              className="hidden md:inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-paper/90 px-3 font-mono text-[11px] text-muted hover:border-ink/40 hover:text-ink transition-colors shadow-sm"
             >
-              <Search className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden lg:inline">⌘K</span>
+              <span>⌘K</span>
             </button>
 
             <ThemeToggle variant="icon" className="inline-flex" />
 
-            {!isActive('/book') && (
-              <Link
-                href="/book"
-                className="group hidden sm:inline-flex h-12 items-center justify-center gap-2.5 rounded-[100px] bg-[#29253a] px-6 font-wix-text text-[14px] font-semibold text-white transition-all duration-300 hover:bg-[#3a3451] active:scale-[0.98]"
-              >
-                <span>Start a conversation</span>
-                <img
-                  src="/icons/arrow-right-circle-nav.svg"
-                  alt=""
-                  width={20}
-                  height={20}
-                  aria-hidden="true"
-                  className="h-5 w-5 transition-transform duration-300 group-hover:translate-x-0.5"
-                />
-              </Link>
-            )}
+            <Link
+              href="/book"
+              className="group hidden sm:inline-flex h-12 items-center justify-center gap-2.5 rounded-[100px] bg-[#29253a] px-6 font-wix-text text-[14px] font-semibold text-white transition-all duration-300 hover:bg-[#3a3451] active:scale-[0.98]"
+            >
+              <span>Start a conversation</span>
+              <img
+                src="/icons/arrow-right-circle-nav.svg"
+                alt=""
+                width={20}
+                height={20}
+                aria-hidden="true"
+                className="h-5 w-5 transition-transform duration-300 group-hover:translate-x-0.5"
+              />
+            </Link>
 
             <button
               type="button"

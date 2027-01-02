@@ -1618,7 +1618,7 @@ export default function FigmaHomepage() {
               </div>
 
               {/* Social Proof Avatars (Figma 1:2989) */}
-              <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 pb-2">
+              <div className="flex items-center gap-3.5 pb-2">
                 <div className="flex -space-x-2.5">
                   {(() => {
                     const withPhotos = testimonials.filter(
