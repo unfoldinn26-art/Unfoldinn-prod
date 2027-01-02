@@ -171,7 +171,7 @@ async function verifyGoogleCredential({ credential }) {
 // @route   POST /api/auth/google
 // @desc    Sign in or sign up with Google OAuth (1-click login)
 // @access  Public
-router.post('/google', authLimiter, async (req, res) => {
+router.post('/google', authLimiter, async (req, res, next) => {
   try {
     const { credential } = req.body;
     const googleProfile = await verifyGoogleCredential({ credential });
@@ -344,7 +344,7 @@ async function verifyAppleCredential({ identityToken, nonce, user: appleUserPayl
 // @route   POST /api/auth/apple
 // @desc    Sign in or sign up with Sign in with Apple
 // @access  Public
-router.post('/apple', authLimiter, async (req, res) => {
+router.post('/apple', authLimiter, async (req, res, next) => {
   try {
     const { identityToken, credential, idToken, nonce, user: appleUserPayload } = req.body || {};
     const tokenString = identityToken || idToken || credential;
